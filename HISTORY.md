@@ -849,3 +849,44 @@ Rules:
 - Risks/TODOs:
   - Re = 1000 accuracy is limited by upwind convection; a bounded higher-order scheme
     (deferred correction or blended upwind/central) is the next accuracy step.
+
+## 2026-11-28 (Europe/Warsaw) - Faster Linear Solves: Cached Pressure LU, CG for Momentum
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - Measured first (wall time of the two cavity cases). Both `MomentumSolver::solve` and `PressureSolver::solve` built a new
+    `Eigen::SparseLU`, ran `analyzePattern` and `factorize` on every call.
+  - The pressure-correction matrix depends only on the mesh and the boundary closure, so
+    `PressureSolver::factorizeMatrix()` assembles and factorises it once; `solve()` reuses
+    it and `setBoundaryFaces()` drops it. Bit-identical results.
+  - The scalar-ν momentum matrix depends on dt, ν and α_u as well. It is rebuilt only when
+    their bit patterns change (`MomentumSolver::MatrixKey`). In the Re = 100 cavity that is
+    once per run; at Re = 1000 on 64 x 64 the CFL clamp changes `dt_eff` every iteration.
+  - The momentum system is symmetric positive-definite, so it is now solved with Eigen's
+    `ConjugateGradient` and an `IncompleteCholesky` preconditioner, warm-started from u^k,
+    relative tolerance `MOMENTUM_CG_TOLERANCE = 1e-12` (about 2.3 iterations per solve at
+    Re = 1000). If CG does not converge, the step logs a warning and uses SparseLU.
+    Reference: Saad (2003), Alg. 9.1. The variable-ν (SA) overload still uses SparseLU.
+- Measurements (Release, MSVC, same machine):
+  - Re = 100, 32 x 32 (`case_validate.cfg`, 2000): 10.1 s → 0.9 s (cache) → 1.1 s (CG).
+  - Re = 1000, 64 x 64 (`case_validate_re1000.cfg`, 20000): 189 s → 102 s (cache) → 37 s (CG).
+  - Validation metrics, centreline and residual history are identical to before for both
+    cavity cases (CG agrees with LU to every printed digit).
+  - `PoiseuilleChannel` levels 0 to 3 reproduce the 2026-10-27 RMSE values exactly; level 3
+    (Ny = 64) takes 99 s instead of 460 s.
+- Files changed:
+  - `src/solver/PressureSolver.{hpp,cpp}`, `src/solver/MomentumSolver.{hpp,cpp}`
+  - `README.md`, `tests/validation/CMakeLists.txt`, `ROADMAP.md`, `CHANGELOG.md`
+  - `tests/validation/test_poiseuille_channel.cpp`, `cases/channel_flow/case_validate.cfg`
+- Validation:
+  - `ctest -C Release -LE slow`: 249/249 passed (1 skipped).
+  - `GhiaRe100` 1.0 s and `GhiaRe1000` 34 s, both passed.
+  - `PoiseuilleChannel` then fitted a fifth level (Ny = 128) in its budget for the first
+    time and failed: observed order 1.62 < 1.75 for Ny 64 → 128 (RMSE 5.83e-5). With
+    solver tolerances 100× tighter it was 1.69 (5.63e-5), so not iteration error. The
+    RMSE fits C·h² + F with a grid-independent floor F ≈ 1.6e-5. New key
+    `validation.max_levels = 4` keeps the study on the levels it was validated on;
+    with it `PoiseuilleChannel` passed in 109 s (was about 8.5 min).
+- Risks/TODOs:
+  - The Poiseuille error floor (ROADMAP.md, section 3): most likely the flow is not fully
+    developed at the sample station.

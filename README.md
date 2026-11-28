@@ -408,9 +408,10 @@ meet the tolerance on the finest level only.
 After the last level, the observed order of accuracy of the two finest levels,
 p = log2(E_coarse / E_fine), must lie between `validation.min_order` and
 `validation.max_order`. The finest RMSE must be below `validation.max_rel_rmse`,
-and the finest Q error at x = 1 H below `validation.max_q_error`. The first three levels always run. A further level
-runs only if its predicted time fits the budget set by the environment variable
-`LGFLOW_VALIDATION_BUDGET_S` (default 1800 s). The CTest timeout is 2400 s, so a
+and the finest Q error at x = 1 H below `validation.max_q_error`. The first three levels always run and at most four
+(`validation.max_levels`). The fourth runs only if its predicted time fits the
+budget set by the environment variable `LGFLOW_VALIDATION_BUDGET_S` (default
+1800 s). The CTest timeout is 2400 s, so a
 larger budget also needs `ctest --timeout <s>`.
 
 ```bash
@@ -429,10 +430,17 @@ Measured on 2026-10-27 (Release, MSVC, default budget). Q error columns are
 
 The observed order is 1.94, 1.96 and 1.92 for the successive pairs. It is
 second order, as expected from the central-differenced diffusion term, which
-dominates in fully developed flow, where convection vanishes. The default budget
-runs four levels, about 8.5 minutes in total. A fifth level (Ny = 128) would take
-an estimated 1.5 hours. To skip the test in a quick run, use
-`ctest -LE slow`.
+dominates in fully developed flow, where convection vanishes. The four levels
+took about 8.5 minutes in total then, and take about 2 minutes since the
+linear-solver change of 2026-11-28.
+
+A fifth level (Ny = 128, 2026-11-28) gives a relative RMSE of 5.8e-5 and an
+observed order of only 1.62 for the finest pair. The errors fit C·h² plus a
+grid-independent floor of about 1.6e-5, and a 100 times tighter stopping
+tolerance barely moves it, so it is not iteration error. The likeliest cause is
+that the flow is not quite fully developed at the sample station. That is why
+the study stops at four levels; `ROADMAP.md` tracks the check. To skip the test
+in a quick run, use `ctest -LE slow`.
 
 ## Test suite
 

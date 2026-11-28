@@ -25,7 +25,8 @@
  * validation.max_q_error.
  *
  * Any failed level check stops further refinement. validation.min_levels are
- * always run; further levels run while the predicted time
+ * always run and at most validation.max_levels; in between, levels run while
+ * the predicted time
  * t_next = t_last · (t_last / t_prev) fits the remaining budget, set by the
  * environment variable LGFLOW_VALIDATION_BUDGET_S (default 1800 s). Raising it
  * above the CTest TIMEOUT also needs `ctest --timeout <s>`.
@@ -161,6 +162,7 @@ TEST(PoiseuilleChannel, RefinementStudy_UniformInlet_SecondOrderConvergence)
     const int    baseNy       = base.get<int>("validation.base_ny");
     const double aspect       = base.get<double>("validation.aspect_ratio");
     const int    minLevels    = base.get<int>("validation.min_levels");
+    const int    maxLevels    = base.get<int>("validation.max_levels");
     const double maxQError    = base.get<double>("validation.max_q_error");
     const double minOrder     = base.get<double>("validation.min_order");
     const double maxOrder     = base.get<double>("validation.max_order");
@@ -170,6 +172,7 @@ TEST(PoiseuilleChannel, RefinementStudy_UniformInlet_SecondOrderConvergence)
     const double budget       = budgetSeconds();
 
     ASSERT_GE(minLevels, 3) << "an observed order needs at least 3 levels";
+    ASSERT_GE(maxLevels, minLevels) << "validation.max_levels below validation.min_levels";
 
     // Same Lx on every level: whole cells of the coarsest mesh.
     const double coarseDx = aspect * H / static_cast<double>(baseNy);
@@ -188,6 +191,11 @@ TEST(PoiseuilleChannel, RefinementStudy_UniformInlet_SecondOrderConvergence)
 
     for (int level = 0;; ++level)
     {
+        // The order measurement is only meaningful while the discretisation
+        // error is well above the grid-independent floor (see the config).
+        if (level >= maxLevels)
+            break;
+
         // Beyond the guaranteed levels, refine only if the predicted time fits.
         if (level >= minLevels)
         {

@@ -25,8 +25,8 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 | Section | Open | Next |
 |---|---|---|
 | 1. Project basics | 4 | push the branch, first green CI run, tag 0.1.0 |
-| 2. Speed | 2 | profile one Re = 1000 run |
-| 3. Verification | 2 | manufactured-solution order test |
+| 2. Speed | 2 | profile again (the main solver change is done) |
+| 3. Verification | 3 | manufactured-solution order test |
 | 4. Accuracy | 1 | bounded higher-order convection (new physics, ask first) |
 | 5. Work in progress (Milestones 5 and 6) | 5 | decide: validate or fence off |
 | 6. Usability | 4 | GUI on the Holding Point design system |
@@ -83,6 +83,13 @@ the code solves its own equations to the order it claims.
       refinement, the way `PoiseuilleChannel` does. Roache (2002), *Code verification by
       the method of manufactured solutions*, J. Fluids Eng. 124(1). Labelled `slow` if it
       takes more than a minute. **M**
+- [ ] **The Poiseuille error floor.** Since the 2026-11-28 speed-up a fifth level
+      (Ny = 128) fits the time budget. Its RMSE (5.8e-5) fits C·h² + F with a
+      grid-independent floor F ≈ 1.6e-5, which pulls the observed order of the finest
+      pair to 1.62. A 100× tighter stopping tolerance changed it only to 5.6e-5, so it is
+      not iteration error. Most likely the flow is not fully developed at x = 0.9 Lx.
+      Check by lengthening the domain (or sampling against the outlet profile), then
+      lift `validation.max_levels = 4` in `cases/channel_flow/case_validate.cfg`. **S–M**
 - [ ] **`lgflow --check`:** a short self-test in the shipped binary (a coarse cavity with
       a known L2 error band and a few exact operator checks) whose exit code is the
       number of failures, so a packaged build can show its numbers are right without the
