@@ -24,7 +24,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 
 | Section | Open | Next |
 |---|---|---|
-| 1. Project basics | 2 | Windows release zip in CI |
+| 1. Project basics | 2 | trim the release zip's DLLs |
 | 2. Speed | 2 | profile again (the main solver change is done) |
 | 3. Verification | 3 | manufactured-solution order test |
 | 4. Accuracy | 1 | bounded higher-order convection (new physics, ask first) |
@@ -48,11 +48,12 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 ## 1. Project basics
 
 Done 2026-11-28: GPL licence, CI (green on GCC, Clang and MSVC on its first run),
-this roadmap, the changelog, tag `v0.1.0`.
+this roadmap, the changelog, tag `v0.1.0`, and the release workflow
+(`.github/workflows/release.yml`) that attaches a Windows x64 zip to each tag's release.
 
-- [ ] A GitHub release for each tag with a Windows zip of `lgflow`, `lgflow_ui` (with the
-      SFML DLLs) and `cases/`. Built in CI on MSVC, which does not use `-march=native`,
-      so the binary runs on any x64 machine. **S–M**
+- [ ] **Trim the release zip.** The DLL copy globs the whole vcpkg `bin/` folder, so the
+      zip also carries DLLs `lgflow_ui` never loads (OpenSSL, libssh2, FLAC, ogg,
+      pthreads). Copy only what `dumpbin /dependents` reports. **S**
 - [ ] The README's two `TODO` notes: the SFML 3 install route (vcpkg port, Linux and
       macOS packages) and measured results for `channel_unstruct` and `flat_plate` (the
       second waits on section 5). **S**
