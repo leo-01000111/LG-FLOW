@@ -5,6 +5,7 @@
 #include <Eigen/SparseLU>
 
 #include <cmath>
+#include <memory>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -26,6 +27,9 @@ void PressureSolver::setBoundaryFaces(std::vector<PressureBoundaryFace> pressure
 
     // The correction p' vanishes on fixed-pressure faces regardless of the
     // prescribed p there, so the correction gradient uses p'_b = 0.
+    m_factorization.reset();  // the matrix depends on the closure
+    m_matrix.resize(0, 0);
+
     m_correctionFaces = m_pressureFaces;
     m_hasFixedFace    = false;
     for (PressureBoundaryFace& bf : m_correctionFaces)
@@ -83,104 +87,21 @@ double PressureSolver::solve(Field<Eigen::Vector2d>& velocityField,
         b[cellId] = -(rho / dt) * divU[cellId] * V;
     }
 
-    // --- Step 2: Assemble sparse Poisson-like pressure-correction matrix ---
-    // 5-point stencil, cell-centred, face-normal diffusion form.
-    // For each interior face f with owner o and neighbour n:
-    //   a_f = faceArea / distance(centre_o, centre_n)
-    //   A[o,o] += a_f;  A[n,n] += a_f
-    //   A[o,n] -= a_f;  A[n,o] -= a_f
-    // Boundary faces (n == -1): zero-normal-gradient → no off-diagonal coupling.
-    // Reference: Ferziger, Peric & Street, 4th ed., eq. 7.23
-    using Triplet = Eigen::Triplet<double>;
-    std::vector<Triplet> triplets;
-    triplets.reserve(static_cast<std::size_t>(5 * N));
-
-    std::vector<double> diag(static_cast<std::size_t>(N), 0.0);
-
-    // Build reference-cell lookup: isRef[c] = true → row c uses identity equation.
-    // Fixed-pressure faces anchor p'; without any (closed domain, or no
-    // boundary faces set) cell 0 is pinned.
-    std::vector<bool> isRef(static_cast<std::size_t>(N), false);
+    // Reference-cell row (all-wall domains): identity equation p'[0] = 0,
+    // see factorizeMatrix().
     if (!m_hasFixedFace)
-        isRef[0] = true;
+        b[0] = 0.0;
 
-    const int nFaces = m_mesh->numFaces();
-    for (int f = 0; f < nFaces; ++f)
-    {
-        const auto [o, n] = m_mesh->getNeighbors(f);
-        if (n < 0)
-            continue;  // boundary face: zero-gradient, no coupling
+    // --- Steps 2-4: Solve A * x = b with the cached factorisation ---
+    // A depends only on the mesh and the boundary closure, not on dt, rho or
+    // the fields, so it is assembled and LU-factorised once and reused by
+    // every SIMPLE iteration (setBoundaryFaces() drops the cache).
+    if (!m_factorization)
+        factorizeMatrix();
 
-        const int io  = o / Ny;
-        const int jo  = o % Ny;
-        const int in_ = n / Ny;
-        const int jn  = n % Ny;
+    const Eigen::VectorXd x = m_factorization->solve(b);
 
-        const Eigen::Vector2d xo = m_mesh->getCellCenter(io, jo);
-        const Eigen::Vector2d xn = m_mesh->getCellCenter(in_, jn);
-
-        const double area = m_mesh->getFaceArea(f);
-        const double dist = (xn - xo).norm();
-        const double aF   = area / dist;
-
-        diag[static_cast<std::size_t>(o)] += aF;
-        diag[static_cast<std::size_t>(n)] += aF;
-
-        // Reference-cell rows use identity equations (added below); skip their
-        // off-diagonal entries.  Column entries to reference cells in other rows
-        // are harmless: the identity row forces p'[ref] = 0 so those terms
-        // contribute zero to the equation of the non-reference neighbour.
-        if (!isRef[static_cast<std::size_t>(o)])
-            triplets.emplace_back(o, n, -aF);
-        if (!isRef[static_cast<std::size_t>(n)])
-            triplets.emplace_back(n, o, -aF);
-    }
-
-    // Fixed-pressure boundary faces: p'_b = 0 at half-cell distance d_b,
-    // so a_b = A_f / d_b goes on the owner's diagonal with no RHS term.
-    for (const PressureBoundaryFace& bf : m_pressureFaces)
-        if (bf.kind == PressureBCKind::FIXED)
-            diag[static_cast<std::size_t>(bf.owner)] += bf.area / bf.distance;
-
-    // --- Step 3: Fix pure-Neumann singularity ---
-    // A reference cell r gets an identity row (p'[r] = 0), which pins the
-    // pressure correction at that cell and removes the rank deficiency of the
-    // purely Neumann system. Only needed when no fixed-pressure face exists
-    // (all-wall domains); outlet faces already anchor p' through a_b.
-    for (int cellId = 0; cellId < N; ++cellId)
-    {
-        if (isRef[static_cast<std::size_t>(cellId)])
-        {
-            triplets.emplace_back(cellId, cellId, 1.0);
-            b[cellId] = 0.0;
-        }
-        else
-        {
-            triplets.emplace_back(cellId, cellId, diag[static_cast<std::size_t>(cellId)]);
-        }
-    }
-
-    Eigen::SparseMatrix<double> A(N, N);
-    A.setFromTriplets(triplets.begin(), triplets.end());
-    A.makeCompressed();
-
-    // --- Step 4: Solve A * x = b (SparseLU direct solver) ---
-    // SparseLU is used instead of BiCGSTAB because the row-0 identity fix
-    // creates an asymmetric matrix that is difficult for iterative solvers
-    // at large mesh sizes (64x64 and above). SparseLU gives exact results
-    // for the sparse 5-point Laplacian stencil without iteration count risk.
-    // Reference: Eigen documentation — SparseLU.
-    Eigen::SparseLU<Eigen::SparseMatrix<double>> directSolver;
-    directSolver.analyzePattern(A);
-    directSolver.factorize(A);
-
-    if (directSolver.info() != Eigen::Success)
-        throw std::runtime_error(
-            "PressureSolver::solve: SparseLU factorization failed (singular matrix?)");
-
-    const Eigen::VectorXd x = directSolver.solve(b);
-
-    if (directSolver.info() != Eigen::Success)
+    if (m_factorization->info() != Eigen::Success)
         throw std::runtime_error(
             "PressureSolver::solve: SparseLU solve step failed");
 
@@ -270,7 +191,7 @@ double PressureSolver::solve(Field<Eigen::Vector2d>& velocityField,
     }
 
     // --- Step 9: Residual ||A x − b||_2 ---
-    const Eigen::VectorXd residualVec = A * x - b;
+    const Eigen::VectorXd residualVec = m_matrix * x - b;
     const double residual = residualVec.norm();
 
     if (!std::isfinite(residual))
@@ -278,4 +199,107 @@ double PressureSolver::solve(Field<Eigen::Vector2d>& velocityField,
             "PressureSolver::solve: non-finite residual norm");
 
     return residual;
+}
+
+void PressureSolver::factorizeMatrix()
+{
+    const int N  = m_mesh->numCells();
+    const int Ny = m_mesh->Ny();
+
+    // --- Step 2: Assemble sparse Poisson-like pressure-correction matrix ---
+    // 5-point stencil, cell-centred, face-normal diffusion form.
+    // For each interior face f with owner o and neighbour n:
+    //   a_f = faceArea / distance(centre_o, centre_n)
+    //   A[o,o] += a_f;  A[n,n] += a_f
+    //   A[o,n] -= a_f;  A[n,o] -= a_f
+    // Boundary faces (n == -1): zero-normal-gradient → no off-diagonal coupling.
+    // Reference: Ferziger, Peric & Street, 4th ed., eq. 7.23
+    using Triplet = Eigen::Triplet<double>;
+    std::vector<Triplet> triplets;
+    triplets.reserve(static_cast<std::size_t>(5 * N));
+
+    std::vector<double> diag(static_cast<std::size_t>(N), 0.0);
+
+    // Build reference-cell lookup: isRef[c] = true → row c uses identity equation.
+    // Fixed-pressure faces anchor p'; without any (closed domain, or no
+    // boundary faces set) cell 0 is pinned.
+    std::vector<bool> isRef(static_cast<std::size_t>(N), false);
+    if (!m_hasFixedFace)
+        isRef[0] = true;
+
+    const int nFaces = m_mesh->numFaces();
+    for (int f = 0; f < nFaces; ++f)
+    {
+        const auto [o, n] = m_mesh->getNeighbors(f);
+        if (n < 0)
+            continue;  // boundary face: zero-gradient, no coupling
+
+        const int io  = o / Ny;
+        const int jo  = o % Ny;
+        const int in_ = n / Ny;
+        const int jn  = n % Ny;
+
+        const Eigen::Vector2d xo = m_mesh->getCellCenter(io, jo);
+        const Eigen::Vector2d xn = m_mesh->getCellCenter(in_, jn);
+
+        const double area = m_mesh->getFaceArea(f);
+        const double dist = (xn - xo).norm();
+        const double aF   = area / dist;
+
+        diag[static_cast<std::size_t>(o)] += aF;
+        diag[static_cast<std::size_t>(n)] += aF;
+
+        // Reference-cell rows use identity equations (added below); skip their
+        // off-diagonal entries.  Column entries to reference cells in other rows
+        // are harmless: the identity row forces p'[ref] = 0 so those terms
+        // contribute zero to the equation of the non-reference neighbour.
+        if (!isRef[static_cast<std::size_t>(o)])
+            triplets.emplace_back(o, n, -aF);
+        if (!isRef[static_cast<std::size_t>(n)])
+            triplets.emplace_back(n, o, -aF);
+    }
+
+    // Fixed-pressure boundary faces: p'_b = 0 at half-cell distance d_b,
+    // so a_b = A_f / d_b goes on the owner's diagonal with no RHS term.
+    for (const PressureBoundaryFace& bf : m_pressureFaces)
+        if (bf.kind == PressureBCKind::FIXED)
+            diag[static_cast<std::size_t>(bf.owner)] += bf.area / bf.distance;
+
+    // --- Step 3: Fix pure-Neumann singularity ---
+    // A reference cell r gets an identity row (p'[r] = 0), which pins the
+    // pressure correction at that cell and removes the rank deficiency of the
+    // purely Neumann system. Only needed when no fixed-pressure face exists
+    // (all-wall domains); outlet faces already anchor p' through a_b.
+    for (int cellId = 0; cellId < N; ++cellId)
+    {
+        if (isRef[static_cast<std::size_t>(cellId)])
+        {
+            triplets.emplace_back(cellId, cellId, 1.0);
+        }
+        else
+        {
+            triplets.emplace_back(cellId, cellId, diag[static_cast<std::size_t>(cellId)]);
+        }
+    }
+
+    Eigen::SparseMatrix<double> A(N, N);
+    A.setFromTriplets(triplets.begin(), triplets.end());
+    A.makeCompressed();
+
+    // --- Step 4: LU factorisation (SparseLU direct solver) ---
+    // SparseLU is used instead of BiCGSTAB because the row-0 identity fix
+    // creates an asymmetric matrix that is difficult for iterative solvers
+    // at large mesh sizes (64x64 and above). SparseLU gives exact results
+    // for the sparse 5-point Laplacian stencil without iteration count risk.
+    // Reference: Eigen documentation — SparseLU.
+    auto factorization = std::make_unique<Eigen::SparseLU<Eigen::SparseMatrix<double>>>();
+    factorization->analyzePattern(A);
+    factorization->factorize(A);
+
+    if (factorization->info() != Eigen::Success)
+        throw std::runtime_error(
+            "PressureSolver::solve: SparseLU factorization failed (singular matrix?)");
+
+    m_matrix        = std::move(A);
+    m_factorization = std::move(factorization);
 }

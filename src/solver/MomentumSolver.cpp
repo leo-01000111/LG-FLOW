@@ -5,7 +5,10 @@
 #include <Eigen/Sparse>
 #include <Eigen/SparseLU>
 
+#include <bit>
 #include <cmath>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -26,6 +29,7 @@ void MomentumSolver::setBoundaryFaces(std::vector<VelocityBoundaryFace> velocity
 
     m_velocityFaces = std::move(velocityFaces);
     m_pressureFaces = std::move(pressureFaces);
+    m_factorization.reset();  // Dirichlet faces change the matrix diagonal
 
     const int Nx = m_mesh->Nx();
     const int Ny = m_mesh->Ny();
@@ -226,9 +230,21 @@ void MomentumSolver::solve(Field<Eigen::Vector2d>&       uStar,
     // added below, zero-gradient boundary faces carry no viscous flux.
     // The matrix is symmetric and diagonally dominant → SPD.
     // Reference: Ferziger & Perić (2020) eq. 7.17.
+    //
+    // The matrix depends only on the mesh, the boundary closure, dt, ν and α_u
+    // (convection and pressure are explicit), so its LU factorisation is kept
+    // and reused while those inputs are unchanged. The diagonal is still
+    // recomputed every call because the under-relaxation term on the RHS needs
+    // a_P; that is O(N) and cheap next to a factorisation.
+    const MatrixKey key{std::bit_cast<std::uint64_t>(dt),
+                        std::bit_cast<std::uint64_t>(nu),
+                        std::bit_cast<std::uint64_t>(alphaU)};
+    const bool rebuild = !m_factorization || m_factorizationKey != key;
+
     using Triplet = Eigen::Triplet<double>;
     std::vector<Triplet> triplets;
-    triplets.reserve(static_cast<std::size_t>(5 * N));
+    if (rebuild)
+        triplets.reserve(static_cast<std::size_t>(5 * N));
 
     std::vector<double> diag(static_cast<std::size_t>(N), 0.0);
     Eigen::VectorXd bX(N), bY(N);
@@ -264,8 +280,11 @@ void MomentumSolver::solve(Field<Eigen::Vector2d>&       uStar,
         diag[static_cast<std::size_t>(o)] += aF;
         diag[static_cast<std::size_t>(n)] += aF;
 
-        triplets.emplace_back(o, n, -aF);
-        triplets.emplace_back(n, o, -aF);
+        if (rebuild)
+        {
+            triplets.emplace_back(o, n, -aF);
+            triplets.emplace_back(n, o, -aF);
+        }
     }
 
     // Dirichlet boundary faces (walls, inlets): viscous flux between the cell
@@ -299,28 +318,35 @@ void MomentumSolver::solve(Field<Eigen::Vector2d>&       uStar,
         }
     }
 
-    // Fill diagonal entries.
-    for (int c = 0; c < N; ++c)
-        triplets.emplace_back(c, c, diag[static_cast<std::size_t>(c)]);
+    if (rebuild)
+    {
+        // Fill diagonal entries.
+        for (int c = 0; c < N; ++c)
+            triplets.emplace_back(c, c, diag[static_cast<std::size_t>(c)]);
 
-    Eigen::SparseMatrix<double> A(N, N);
-    A.setFromTriplets(triplets.begin(), triplets.end());
-    A.makeCompressed();
+        Eigen::SparseMatrix<double> A(N, N);
+        A.setFromTriplets(triplets.begin(), triplets.end());
+        A.makeCompressed();
 
-    // ── Solve A x = b for ux and uy ──────────────────────────────────────────
-    // SparseLU: direct solver, handles the symmetric positive-definite 5-point
-    // stencil without iteration count risk.
-    // Reference: Eigen documentation — SparseLU.
-    //
-    // Note: the factorization is shared between ux and uy because both components
-    // use the same coefficient matrix A.
-    Eigen::SparseLU<Eigen::SparseMatrix<double>> linSolver;
-    linSolver.analyzePattern(A);
-    linSolver.factorize(A);
+        // SparseLU: direct solver, handles the symmetric positive-definite
+        // 5-point stencil without iteration count risk.
+        // Reference: Eigen documentation — SparseLU.
+        //
+        // Note: the factorization is shared between ux and uy because both
+        // components use the same coefficient matrix A.
+        auto factorization =
+            std::make_unique<Eigen::SparseLU<Eigen::SparseMatrix<double>>>();
+        factorization->analyzePattern(A);
+        factorization->factorize(A);
 
-    if (linSolver.info() != Eigen::Success)
-        throw std::runtime_error(
-            "MomentumSolver::solve: SparseLU factorization failed (singular matrix?)");
+        if (factorization->info() != Eigen::Success)
+            throw std::runtime_error(
+                "MomentumSolver::solve: SparseLU factorization failed (singular matrix?)");
+
+        m_factorization    = std::move(factorization);
+        m_factorizationKey = key;
+    }
+    Eigen::SparseLU<Eigen::SparseMatrix<double>>& linSolver = *m_factorization;
 
     const Eigen::VectorXd xSolX = linSolver.solve(bX);
     if (linSolver.info() != Eigen::Success)

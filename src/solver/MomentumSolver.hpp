@@ -5,6 +5,11 @@
 #include "core/Mesh.hpp"
 
 #include <Eigen/Dense>
+#include <Eigen/SparseCore>
+#include <Eigen/SparseLU>
+
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -146,4 +151,27 @@ private:
     /// West/east indexed by j (size Ny), south/north by i (size Nx).
     std::vector<std::optional<Eigen::Vector2d>> m_westValue, m_eastValue;
     std::vector<std::optional<Eigen::Vector2d>> m_southValue, m_northValue;
+
+    /**
+     * @brief Inputs the scalar-ν momentum matrix depends on, besides the mesh
+     *        and the boundary closure.
+     *
+     * Stored as the bit patterns of dt, ν and α_u: this is a cache identity
+     * check ("is this exactly the matrix already factorised?"), not a numerical
+     * comparison, so no tolerance applies.
+     */
+    struct MatrixKey
+    {
+        std::uint64_t dt{0};
+        std::uint64_t nu{0};
+        std::uint64_t alphaU{0};
+        bool operator==(const MatrixKey&) const = default;
+    };
+
+    /// LU factorisation of the scalar-ν momentum matrix, reused while
+    /// m_factorizationKey matches; empty until the first solve() and after
+    /// setBoundaryFaces(). Held by pointer because Eigen's sparse solvers are
+    /// not copyable. The variable-ν overload does not use it.
+    std::unique_ptr<Eigen::SparseLU<Eigen::SparseMatrix<double>>> m_factorization;
+    MatrixKey m_factorizationKey;
 };

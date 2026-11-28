@@ -5,6 +5,10 @@
 #include "core/Mesh.hpp"
 
 #include <Eigen/Dense>
+#include <Eigen/SparseCore>
+#include <Eigen/SparseLU>
+
+#include <memory>
 #include <vector>
 
 /**
@@ -77,7 +81,23 @@ public:
                           std::vector<VelocityBoundaryFace> velocityFaces);
 
 private:
+    /**
+     * @brief Assembles the pressure-correction matrix into m_matrix and
+     *        LU-factorises it into m_factorization.
+     *
+     * The matrix depends only on the mesh and the boundary closure, so solve()
+     * calls this once and reuses the factorisation on every later call.
+     * @throws std::runtime_error if the factorisation fails.
+     */
+    void factorizeMatrix();
+
     const Mesh* m_mesh;
+
+    /// LU factorisation of the pressure-correction matrix; empty until the first
+    /// solve() and after setBoundaryFaces(). Held by pointer because Eigen's
+    /// sparse solvers are not copyable.
+    std::unique_ptr<Eigen::SparseLU<Eigen::SparseMatrix<double>>> m_factorization;
+    Eigen::SparseMatrix<double> m_matrix;  ///< The factorised matrix, for the residual
 
     std::vector<PressureBoundaryFace> m_pressureFaces;    ///< Empty → legacy closure
     std::vector<VelocityBoundaryFace> m_velocityFaces;    ///< Same order as m_pressureFaces
