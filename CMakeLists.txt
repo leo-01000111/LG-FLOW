@@ -5,6 +5,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(LGFLOW_WERROR "Treat compiler warnings as errors (GCC/Clang; MSVC always uses /WX)" OFF)
+
 # ── Compiler warnings and flags (per compiler ID) ────────────────────────────
 #
 # Each branch sets warnings-as-errors plus appropriate optimization flags.
@@ -25,6 +27,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_link_options(
         $<$<CONFIG:Debug>:-fsanitize=address,undefined>
     )
+    if(LGFLOW_WERROR)
+        add_compile_options(-Werror)
+    endif()
 elseif(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
     add_compile_options(
         /W4             # highest standard warning level

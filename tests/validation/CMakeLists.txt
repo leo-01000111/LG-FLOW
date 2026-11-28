@@ -33,7 +33,9 @@ add_test(
     COMMAND lgflow_validation_tests
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
-set_tests_properties(GhiaRe100 PROPERTIES TIMEOUT 120)
+# Labelled "validation" but not "slow": under 2 min in Release, too slow for
+# a Debug build with sanitizers, so Debug CI jobs skip it with -LE validation.
+set_tests_properties(GhiaRe100 PROPERTIES TIMEOUT 120 LABELS "validation")
 
 # ── Ghia Re=1000 cavity (64x64 upwind, ~3 min) ───────────────────────────────
 # Runs the validation executable itself: exit code 2 when a threshold in

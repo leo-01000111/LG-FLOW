@@ -437,7 +437,9 @@ A Release `ctest` run on 2026-10-27, excluding the slow `PoiseuilleChannel`
 (`ctest -C Release -E PoiseuilleChannel`), passed 250 of 250 tests in 198 s,
 171 s of it `GhiaRe1000`. One test,
 `SpallartAllmaras.NavierStokesSolver_Integration_OneStep`, is skipped.
-`ctest -LE slow` skips both slow validation cases.
+`ctest -LE slow` skips both slow validation cases. `GhiaRe100` is labelled
+`validation` but not `slow`; `ctest -LE validation` skips all three, which is
+what the Debug CI jobs do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
 There are no tests that run the unstructured solver or the Gmsh reader on a full
 case.
