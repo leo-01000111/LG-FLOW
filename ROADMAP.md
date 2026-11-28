@@ -24,7 +24,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 
 | Section | Open | Next |
 |---|---|---|
-| 1. Project basics | 4 | push the branch, first green CI run, tag 0.1.0 |
+| 1. Project basics | 2 | Windows release zip in CI |
 | 2. Speed | 2 | profile again (the main solver change is done) |
 | 3. Verification | 3 | manufactured-solution order test |
 | 4. Accuracy | 1 | bounded higher-order convection (new physics, ask first) |
@@ -47,10 +47,9 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 
 ## 1. Project basics
 
-- [ ] Push `chore/project-basics`, watch the first CI run and fix what it finds.
-      GCC and Clang build with `-DLGFLOW_WERROR=ON` there for the first time, so warnings
-      MSVC never showed may appear. **S**
-- [ ] Merge to `main` and tag `v0.1.0`; set the date in `CHANGELOG.md`. **S**
+Done 2026-11-28: GPL licence, CI (green on GCC, Clang and MSVC on its first run),
+this roadmap, the changelog, tag `v0.1.0`.
+
 - [ ] A GitHub release for each tag with a Windows zip of `lgflow`, `lgflow_ui` (with the
       SFML DLLs) and `cases/`. Built in CI on MSVC, which does not use `-march=native`,
       so the binary runs on any x64 machine. **S–M**
