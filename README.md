@@ -522,4 +522,9 @@ generated from the `mesh.*` keys instead.
 
 ## License
 
-Proprietary / Research Use Only. Contact the author for licensing details.
+Copyright © 2026 Leon Górecki
+
+LG-Flow is free software under the GNU General Public License, version 3 or
+later (GPL-3.0-or-later). See [LICENSE](LICENSE). You may use, study, share and
+change it, but if you distribute a modified or derived version it must stay
+open under the same licence, with its source code.
