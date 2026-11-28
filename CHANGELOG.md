@@ -4,6 +4,21 @@ All notable changes to LG-Flow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version has a
 single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.1.0.
 
+## [Unreleased]
+
+### Added
+
+- GUI case browser: `lgflow_ui` lists every structured `*.cfg` under `cases/`
+  (unstructured `mesh.file` configs and ones without `mesh.Nx`/`mesh.Ny` are
+  skipped), titled by the new optional `case.title` key, in a scrollable list.
+- Release workflow: each `v*` tag gets a GitHub release with a Windows x64 zip
+  of the executables, their DLLs and `cases/`.
+
+### Fixed
+
+- `Config::get<std::string>` returned only the first word of a value with
+  spaces; it now returns the whole value.
+
 ## [0.1.0] - 2026-11-28
 
 ### Added

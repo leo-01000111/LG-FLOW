@@ -47,6 +47,17 @@ namespace UILayout {
     // Button height inside side panel
     constexpr float BtnH          =  40.f;
 
+    // Case list (scrollable region inside the side panel)
+    constexpr float CaseListTop   =  84.f;   // offset from SideY
+    constexpr float CaseListH     = 154.f;   // fits 5 rows plus a peek of the 6th
+    constexpr float CaseRowH      =  26.f;
+    constexpr float CaseRowGap    =   2.f;
+    constexpr float CaseRowPadX   =   8.f;   // label inset inside a row
+    constexpr float CaseFontSize  =  11.f;
+    constexpr float CaseScrollStep =  28.f;  // pixels per mouse-wheel notch
+    constexpr float ScrollBarW    =   4.f;
+    constexpr float ScrollBarGap  =   4.f;   // between rows and scroll bar
+
     // Points per corner arc (quality knob)
     constexpr int   ArcPts        =  10;
 }

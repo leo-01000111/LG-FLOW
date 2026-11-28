@@ -29,7 +29,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 | 3. Verification | 3 | manufactured-solution order test |
 | 4. Accuracy | 1 | bounded higher-order convection (new physics, ask first) |
 | 5. Work in progress (Milestones 5 and 6) | 5 | decide: validate or fence off |
-| 6. Usability | 4 | GUI on the Holding Point design system |
+| 6. Usability | 3 | GUI on the Holding Point design system |
 | 7. Site | 1 | after 2 to 4 |
 
 ---
@@ -127,13 +127,14 @@ default OFF) until it is. Decide which first (see the questions below).
 
 ## 6. Usability
 
+Done 2026-11-28: the case browser (every structured `*.cfg` under `cases/`, titled by
+`case.title`).
+
 - [ ] **GUI on the Holding Point design system** (`design/holding-point/` in the site
       repo: tokens, Archivo and Martian Mono, Day and Night themes). **L**
 - [ ] **Validation shown in the GUI:** the Ghia centreline points over the computed
       profile, and the Poiseuille profile for the channel, so ParaView is not needed to
       see whether a run is right. **M**
-- [ ] **A case browser** that lists every `case.cfg` under `cases/` instead of the two
-      hard-coded cases. **S–M**
 - [ ] **Binary (appended, base64 or raw) `.vtu` output** as an option; ASCII files get
       large on fine meshes. **S**
 

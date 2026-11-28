@@ -6,6 +6,7 @@
 #include "UIColors.hpp"
 #include "UILayout.hpp"
 
+#include "io/CaseCatalog.hpp"
 #include "solver/NavierStokesSolver.hpp"
 #include "utils/Config.hpp"
 #include "utils/Logger.hpp"
@@ -186,14 +187,17 @@ int main(int /*argc*/, char* argv[])
         } catch (...) {}
     }
 
-    const std::vector<std::pair<std::string,std::string>> cases = {
-        {"Lid-Driven Cavity Re=100", "cases/lid_driven_cavity/case_validate.cfg"},
-        {"Channel Flow Re=100",      "cases/channel_flow/case.cfg"},
-    };
+    // Every structured case config under cases/ (see CaseCatalog for the filter).
+    const std::vector<CaseEntry> cases = CaseCatalog::scan("cases");
 
-    std::vector<std::string> caseNames;
-    for (const auto& [name, _] : cases)
-        caseNames.push_back(name);
+    std::vector<std::string>            caseNames;
+    std::vector<SidePanel::CaseParams>  caseDefaults;
+    for (const auto& c : cases) {
+        caseNames.push_back(c.title);
+        caseDefaults.push_back({c.Nx, c.Ny, c.Re, c.maxIter});
+    }
+    if (cases.empty())
+        Logger::get().warn("No runnable cases found in cases/");
 
     // Window
     sf::ContextSettings settings;
@@ -231,11 +235,13 @@ int main(int /*argc*/, char* argv[])
         {UILayout::PlotW, UILayout::PlotH}};
     ResidualPlot plot(plotBounds, font);
 
-    sidePanel.setCases(caseNames);
-    sidePanel.setCaseDefaults({
-        {32, 32,  100.0, 3000},   // Lid-Driven Cavity
-        {64, 16,  100.0, 3000},   // Channel Flow
-    });
+    if (cases.empty()) {
+        // Disabled placeholder entry; Run stays disabled.
+        sidePanel.setCases({"No cases found in cases/"}, false);
+    } else {
+        sidePanel.setCases(caseNames);
+        sidePanel.setCaseDefaults(caseDefaults);
+    }
 
     // State
     SolverState  state;
@@ -258,6 +264,7 @@ int main(int /*argc*/, char* argv[])
 
     sidePanel.onRunPressed = [&]() {
         if (state.running.load()) return;
+        if (selectedCase < 0 || static_cast<std::size_t>(selectedCase) >= cases.size()) return;
         {
             std::lock_guard<std::mutex> lk(state.mtx);
             state.velHistory.clear();
@@ -275,7 +282,7 @@ int main(int /*argc*/, char* argv[])
         ov.Ny      = params.Ny;
         ov.Re      = params.Re;
         ov.maxIter = params.maxIter;
-        const std::string cfgPath = cases[static_cast<std::size_t>(selectedCase)].second;
+        const std::string cfgPath = cases[static_cast<std::size_t>(selectedCase)].path;
         if (solverThr.joinable()) solverThr.join();
         solverThr = std::thread(solverThread, cfgPath, &state, ov);
     };

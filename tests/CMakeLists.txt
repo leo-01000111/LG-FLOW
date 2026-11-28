@@ -19,6 +19,7 @@ add_executable(lgflow_tests
     test_unstructured_field.cpp
     test_wall_distance.cpp
     test_spalart_allmaras.cpp
+    test_case_catalog.cpp
 )
 
 target_link_libraries(lgflow_tests

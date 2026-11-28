@@ -9,8 +9,10 @@
 #include <SFML/Graphics/RenderTarget.hpp>
 #include <SFML/Graphics/RenderWindow.hpp>
 #include <SFML/Graphics/Text.hpp>
+#include <SFML/Graphics/View.hpp>
 #include <SFML/Window/Event.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <functional>
@@ -134,9 +136,18 @@ public:
         rebuild();
     }
 
-    void setCases(const std::vector<std::string>& names)
+    /**
+     * @brief Sets the entries of the scrollable case list.
+     * @param names      Display titles (truncated with an ellipsis if too long).
+     * @param selectable false shows the entries greyed out and disables Run
+     *                   (used for the "no cases found" placeholder).
+     */
+    void setCases(const std::vector<std::string>& names, bool selectable = true)
     {
-        m_caseNames = names;
+        m_caseNames      = names;
+        m_caseSelectable = selectable;
+        m_caseScroll     = 0.f;
+        m_selectedCase   = 0;
         rebuild();
     }
 
@@ -144,7 +155,8 @@ public:
     void setCaseDefaults(std::vector<CaseParams> defaults)
     {
         m_caseDefaults = std::move(defaults);
-        if (!m_caseDefaults.empty())
+        if (m_caseSelectable &&
+            static_cast<std::size_t>(m_selectedCase) < m_caseDefaults.size())
             applyParams(m_caseDefaults[static_cast<std::size_t>(m_selectedCase)]);
     }
 
@@ -164,7 +176,7 @@ public:
     {
         for (auto& btn : m_caseBtns) {
             btn.update(dt);
-            btn.onMouseMove(mousePos);
+            btn.onMouseMove(toCaseContent(mousePos));
         }
         for (auto& btn : m_modeBtns) {
             btn.update(dt);
@@ -183,8 +195,9 @@ public:
     {
         if (const auto* mp = event.getIf<sf::Event::MouseButtonPressed>()) {
             const sf::Vector2f pos = window.mapPixelToCoords(mp->position);
+            const sf::Vector2f cpos = toCaseContent(pos);
             for (int i = 0; i < static_cast<int>(m_caseBtns.size()); ++i) {
-                if (m_caseBtns[static_cast<std::size_t>(i)].onMousePress(pos)) {
+                if (m_caseBtns[static_cast<std::size_t>(i)].onMousePress(cpos)) {
                     m_selectedCase = i;
                     for (auto& b : m_caseBtns) b.selected = false;
                     m_caseBtns[static_cast<std::size_t>(i)].selected = true;
@@ -219,9 +232,14 @@ public:
         }
         if (const auto* mm = event.getIf<sf::Event::MouseMoved>()) {
             const sf::Vector2f pos = window.mapPixelToCoords(mm->position);
-            for (auto& btn : m_caseBtns) btn.onMouseMove(pos);
+            for (auto& btn : m_caseBtns) btn.onMouseMove(toCaseContent(pos));
             for (auto& btn : m_modeBtns) btn.onMouseMove(pos);
             m_runBtn.onMouseMove(pos);
+        }
+        if (const auto* mw = event.getIf<sf::Event::MouseWheelScrolled>()) {
+            const sf::Vector2f pos = window.mapPixelToCoords(mw->position);
+            if (m_caseRegion.contains(pos))
+                scrollCases(-mw->delta * UILayout::CaseScrollStep);
         }
         if (const auto* te = event.getIf<sf::Event::TextEntered>()) {
             for (auto& inp : m_inputs) inp.handleText(te->unicode);
@@ -267,9 +285,7 @@ public:
                          UILayout::SideY + 66.f});
         target.draw(lbl);
 
-        // Case buttons
-        for (const auto& btn : m_caseBtns)
-            btn.draw(target, m_font);
+        drawCaseList(target);
 
         // Section label — params
         sf::Text plbl(m_font, "PARAMS", 10u);
@@ -303,7 +319,12 @@ public:
 private:
     const sf::Font&           m_font;
     std::vector<std::string>  m_caseNames;
-    std::vector<Button>       m_caseBtns;
+    std::vector<std::string>  m_caseLabels;       // truncated to fit a row
+    std::vector<Button>       m_caseBtns;         // bounds in unscrolled content space
+    sf::FloatRect             m_caseRegion;       // visible list area (panel space)
+    float                     m_caseScroll    = 0.f;
+    float                     m_caseContentH  = 0.f;
+    bool                      m_caseSelectable = true;
     std::vector<Button>       m_modeBtns;
     Button                    m_runBtn;
     std::array<TextInput, 4>  m_inputs;
@@ -314,6 +335,108 @@ private:
     float                     m_displayLabelY = 0.f;
     float                     m_paramsLabelY  = 0.f;
     float                     m_blinkTimer    = 0.f;
+
+    [[nodiscard]] float maxCaseScroll() const
+    {
+        return std::max(0.f, m_caseContentH - m_caseRegion.size.y);
+    }
+
+    void scrollCases(float delta)
+    {
+        m_caseScroll = std::clamp(m_caseScroll + delta, 0.f, maxCaseScroll());
+    }
+
+    // Maps a panel-space mouse position into list content space. Positions outside
+    // the visible region map far away so no row reports hover or click.
+    [[nodiscard]] sf::Vector2f toCaseContent(sf::Vector2f pos) const
+    {
+        if (!m_caseRegion.contains(pos))
+            return {-1.0e9f, -1.0e9f};
+        return {pos.x, pos.y + m_caseScroll};
+    }
+
+    // Shortens text with a trailing "..." until it fits maxWidth at the list font size.
+    [[nodiscard]] std::string truncateToWidth(const std::string& text, float maxWidth) const
+    {
+        const auto fits = [&](const std::string& str) {
+            sf::Text t(m_font, str, static_cast<unsigned>(UILayout::CaseFontSize));
+            return t.getLocalBounds().size.x <= maxWidth;
+        };
+        if (fits(text)) return text;
+        std::string cut = text;
+        while (!cut.empty() && !fits(cut + "..."))
+            cut.pop_back();
+        return cut + "...";
+    }
+
+    // Draws the case rows clipped to the list region (a sub-view of the current view,
+    // shifted by the scroll offset) and a thin scroll bar when the list overflows.
+    void drawCaseList(sf::RenderTarget& target) const
+    {
+        const sf::View prev = target.getView();
+        const sf::FloatRect vp = prev.getViewport();
+        const sf::Vector2f  sz = prev.getSize();
+        const sf::Vector2f  tl = prev.getCenter() - sz * 0.5f;
+
+        sf::View clip(m_caseRegion);
+        clip.setCenter({m_caseRegion.position.x + m_caseRegion.size.x * 0.5f,
+                        m_caseRegion.position.y + m_caseRegion.size.y * 0.5f + m_caseScroll});
+        clip.setViewport(sf::FloatRect{
+            {vp.position.x + (m_caseRegion.position.x - tl.x) / sz.x * vp.size.x,
+             vp.position.y + (m_caseRegion.position.y - tl.y) / sz.y * vp.size.y},
+            {m_caseRegion.size.x / sz.x * vp.size.x,
+             m_caseRegion.size.y / sz.y * vp.size.y}});
+        target.setView(clip);
+
+        for (std::size_t i = 0; i < m_caseBtns.size(); ++i) {
+            const Button& btn = m_caseBtns[i];
+            const float   h   = btn.hoverAnim.value;
+            const auto lerp8 = [&](uint8_t a, uint8_t b) -> uint8_t {
+                return static_cast<uint8_t>(a + (b - a) * h);
+            };
+            RoundedPanel row;
+            row.bounds = btn.bounds;
+            row.radius = UILayout::RadiusBtn;
+            row.arcPts = UILayout::ArcPts;
+            row.fill   = sf::Color{
+                lerp8(btn.fillBase.r, btn.fillActive.r),
+                lerp8(btn.fillBase.g, btn.fillActive.g),
+                lerp8(btn.fillBase.b, btn.fillActive.b),
+                btn.fillBase.a};
+            if (btn.selected) {
+                row.borderColor = UIColors::Accent;
+                row.borderThick = UILayout::BorderThick;
+            }
+            row.draw(target);
+
+            sf::Text t(m_font, m_caseLabels[i],
+                       static_cast<unsigned>(UILayout::CaseFontSize));
+            t.setFillColor(sf::Color(UIColors::TextPrimary.r, UIColors::TextPrimary.g,
+                                     UIColors::TextPrimary.b, btn.enabled ? 210 : 110));
+            const auto tb = t.getLocalBounds();
+            t.setPosition({btn.bounds.position.x + UILayout::CaseRowPadX - tb.position.x,
+                           btn.bounds.position.y +
+                               (btn.bounds.size.y - tb.size.y) * 0.5f - tb.position.y});
+            target.draw(t);
+        }
+        target.setView(prev);
+
+        // Scroll bar
+        if (maxCaseScroll() > 0.f) {
+            const float trackH = m_caseRegion.size.y;
+            const float thumbH = std::max(16.f, trackH * trackH / m_caseContentH);
+            const float thumbY = m_caseRegion.position.y +
+                (trackH - thumbH) * (m_caseScroll / maxCaseScroll());
+            RoundedPanel thumb;
+            thumb.bounds = {{m_caseRegion.position.x + m_caseRegion.size.x - UILayout::ScrollBarW,
+                             thumbY},
+                            {UILayout::ScrollBarW, thumbH}};
+            thumb.radius = UILayout::ScrollBarW * 0.5f;
+            thumb.arcPts = 4;
+            thumb.fill   = UIColors::ScrollThumb;
+            thumb.draw(target);
+        }
+    }
 
     void applyParams(const CaseParams& p)
     {
@@ -334,18 +457,32 @@ private:
         constexpr float InputH  = 26.f;
         constexpr float InputGap =  5.f;
 
-        // Case buttons
-        float y = UILayout::SideY + 84.f;
-        for (std::size_t i = 0; i < m_caseNames.size(); ++i) {
+        // Case list: compact rows inside a fixed-height, scrollable region
+        m_caseRegion = {{bx, UILayout::SideY + UILayout::CaseListTop},
+                        {bw, UILayout::CaseListH}};
+        const float stride = UILayout::CaseRowH + UILayout::CaseRowGap;
+        const std::size_t n = m_caseNames.size();
+        m_caseContentH = n == 0 ? 0.f : static_cast<float>(n) * stride - UILayout::CaseRowGap;
+        const bool  overflow = m_caseContentH > m_caseRegion.size.y;
+        const float rowW = overflow
+            ? bw - UILayout::ScrollBarW - UILayout::ScrollBarGap : bw;
+        m_caseScroll = std::clamp(m_caseScroll, 0.f, maxCaseScroll());
+
+        m_caseLabels.clear();
+        for (std::size_t i = 0; i < n; ++i) {
             Button btn;
-            btn.bounds     = {{bx, y}, {bw, UILayout::BtnH}};
+            btn.bounds     = {{bx, m_caseRegion.position.y + static_cast<float>(i) * stride},
+                              {rowW, UILayout::CaseRowH}};
             btn.label      = m_caseNames[i];
             btn.fillBase   = UIColors::SurfaceHigh;
             btn.fillActive = UIColors::AccentDim;
-            btn.selected   = (static_cast<int>(i) == m_selectedCase);
+            btn.enabled    = m_caseSelectable;
+            btn.selected   = m_caseSelectable && (static_cast<int>(i) == m_selectedCase);
             m_caseBtns.push_back(btn);
-            y += UILayout::BtnH + UILayout::Gap;
+            m_caseLabels.push_back(
+                truncateToWidth(m_caseNames[i], rowW - 2.f * UILayout::CaseRowPadX));
         }
+        float y = m_caseRegion.position.y + m_caseRegion.size.y;
 
         // PARAMS section
         m_paramsLabelY = y + UILayout::Gap;
@@ -361,7 +498,7 @@ private:
         }
 
         // Apply defaults for the selected case if available
-        if (!m_caseDefaults.empty() &&
+        if (m_caseSelectable &&
             static_cast<std::size_t>(m_selectedCase) < m_caseDefaults.size())
             applyParams(m_caseDefaults[static_cast<std::size_t>(m_selectedCase)]);
 
@@ -389,5 +526,6 @@ private:
         m_runBtn.label     = "Run";
         m_runBtn.fillBase  = sf::Color{40, 80, 50, 255};
         m_runBtn.fillActive = UIColors::Success;
+        m_runBtn.enabled    = m_caseSelectable;
     }
 };

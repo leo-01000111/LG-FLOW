@@ -65,6 +65,7 @@ set(FLOWCORE_SOURCES
     src/solver/Discretization.cpp
     src/io/MeshReader.cpp
     src/io/VTKWriter.cpp
+    src/io/CaseCatalog.cpp
     src/utils/Logger.cpp
     src/utils/Config.cpp
     src/mesh/UnstructuredMesh.cpp

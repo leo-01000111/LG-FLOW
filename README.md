@@ -467,10 +467,10 @@ case.
 `find_package(SFML 3 ...)` succeeds. The solver runs on a worker thread and the
 window shows a live convergence plot (velocity and continuity residuals) and the
 field, refreshed every 25 iterations, with a pressure or velocity colormap and a
-streamline display mode. The side panel selects one of two cases, Lid-Driven
-Cavity Re = 100 (`cases/lid_driven_cavity/case_validate.cfg`) and Channel Flow
-Re = 100 (`cases/channel_flow/case.cfg`), and lets you override `Nx`, `Ny`, Re
-and the iteration limit. It looks for `cases/` in the working directory and then
+streamline display mode. The side panel lists every structured case config
+under `cases/` (those with `mesh.Nx` and `mesh.Ny` and no `mesh.file`), titled by
+the optional `case.title` key and scrollable with the mouse wheel, and lets you
+override `Nx`, `Ny`, Re and the iteration limit. It looks for `cases/` in the working directory and then
 in the source directory compiled into the binary. It does not run the
 unstructured solver or the turbulence cases.
 
@@ -530,7 +530,7 @@ generated from the `mesh.*` keys instead.
 | SIMPLE loop with implicit viscous term, Rhie-Chow, CFL clamp, upwind and central convection | Implemented and unit tested |
 | Lid-driven cavity vs Ghia et al. (1982), Re = 100 and Re = 1000 | Implemented, with thresholds on the L2 errors enforced by `lgflow_validate_lid`, `GhiaRe100` and `GhiaRe1000` (Re = 1000 accuracy limited by upwind convection) |
 | INLET, OUTLET, PARABOLIC_INLET with pressure reference cells; `channel_flow` case | Implemented. Developed profile vs analytical Poiseuille, second-order grid convergence enforced by `PoiseuilleChannel` |
-| GUI (`lgflow_ui`) | Implemented for the two structured cases listed above |
+| GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
 | Unstructured-mesh solver and Gmsh reader | Work in progress. Mesh and field containers have unit tests. The solver has no tests and no validation case. |
 | Spalart-Allmaras model with wall distance | Work in progress. Implemented in the structured solver only. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
