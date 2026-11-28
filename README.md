@@ -520,7 +520,9 @@ generated from the `mesh.*` keys instead.
 
 <!-- TODO: author to add measured results for channel_unstruct and flat_plate once they have been run and checked against a reference. -->
 
-`HISTORY.md` is the engineering log, with one entry per change.
+`HISTORY.md` is the engineering log, with one entry per change. Open work and
+decisions are in [ROADMAP.md](ROADMAP.md); released versions are listed in
+[CHANGELOG.md](CHANGELOG.md).
 
 ## License
 
