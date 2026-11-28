@@ -37,7 +37,7 @@ add_test(
 # a Debug build with sanitizers, so Debug CI jobs skip it with -LE validation.
 set_tests_properties(GhiaRe100 PROPERTIES TIMEOUT 120 LABELS "validation")
 
-# ── Ghia Re=1000 cavity (64x64 upwind, ~3 min) ───────────────────────────────
+# ── Ghia Re=1000 cavity (64x64 upwind, ~35 s) ─────────────────────────────────
 # Runs the validation executable itself: exit code 2 when a threshold in
 # case_validate_re1000.cfg is exceeded, 1 on a fatal error.
 add_test(

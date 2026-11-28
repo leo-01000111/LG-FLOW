@@ -18,7 +18,7 @@ committed as work in progress (see [Project status](#project-status)).
 |---|---|---|
 | CMake | 3.20 or newer | Build system |
 | C++ compiler | GCC 11 / Clang 14 / MSVC 19.29 or newer | C++20 support |
-| [Eigen3](https://eigen.tuxfamily.org) | no minimum set in `find_package` | Linear algebra, sparse LU |
+| [Eigen3](https://eigen.tuxfamily.org) | no minimum set in `find_package` | Linear algebra: sparse LU, conjugate gradient |
 | [GoogleTest](https://github.com/google/googletest) | no minimum set in `find_package` | Unit tests (required by the build) |
 | [SFML](https://www.sfml-dev.org) | 3.x | GUI (`lgflow_ui`), optional |
 
@@ -150,11 +150,16 @@ Both values are written to `history.csv` and the log.
   `mesh.Ly`. Cell index is `i * Ny + j`. Velocity and pressure are both at cell
   centres.
 - Momentum predictor: implicit viscous term, explicit convection and pressure
-  gradient, sparse LU solve (Eigen). Velocity under-relaxation `alpha_u` is
-  built into the matrix diagonal and right-hand side.
+  gradient. Velocity under-relaxation `alpha_u` is built into the matrix
+  diagonal and right-hand side. The matrix is symmetric positive-definite and
+  is solved with Eigen's conjugate gradient (incomplete-Cholesky
+  preconditioner, relative tolerance 1e-12, warm-started from the previous
+  iterate), with sparse LU as a fallback if CG does not converge. It is
+  rebuilt only when `dt_eff`, `nu` or `alpha_u` change.
 - Convection: `upwind` (first-order donor cell) or `central` (face average).
 - Pressure correction: Poisson equation for `p'` with Rhie-Chow face
-  velocities in the divergence, solved with sparse LU.
+  velocities in the divergence, solved with sparse LU. The matrix depends only
+  on the mesh and the boundaries, so it is factorised once per run.
   `solver.pressure_corrections_per_step` repeats this solve within one SIMPLE
   step. The pressure is updated with `alpha_p`.
 - Boundary conditions are applied as boundary-face fluxes: walls and inlets
@@ -348,7 +353,7 @@ files are not found.
 
 ### Re = 1000
 
-CTest `GhiaRe1000` (labels `slow` and `validation`, about 3 minutes) runs
+CTest `GhiaRe1000` (labels `slow` and `validation`, about 35 s) runs
 `lgflow_validate_lid cases/lid_driven_cavity/case_validate_re1000.cfg 20000`
 and fails on a non-zero exit code. The config uses a 64 x 64 mesh with upwind
 convection and sets `validation.max_u_l2 = 0.15`, `validation.max_v_l2 = 0.18`
@@ -361,6 +366,10 @@ Measured on 2026-10-27 (Release, MSVC), upwind convection:
 | 32 x 32 | 0.172 / 0.334 | 0.212 / 0.371 | 4402 | 35 s |
 | 64 x 64 | 0.103 / 0.184 | 0.124 / 0.201 | 5111 | 200 s |
 | 128 x 128 | 0.063 / 0.110 | 0.070 / 0.100 | 9616 | 2371 s |
+
+The times are from before the linear-solver change of 2026-11-28 (factorisation
+reuse and conjugate gradient for momentum), which left these results unchanged
+and brought the 64 x 64 run from 189 s to 37 s on the same machine.
 
 The errors are several times larger than at Re = 100 and fall by only about
 1.7 per mesh doubling. The numerical diffusion of first-order upwind

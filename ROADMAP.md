@@ -60,22 +60,17 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 
 ## 2. Speed
 
-Profile before changing anything (CLAUDE.md, "Memory and performance").
+Done 2026-11-28: the pressure matrix is factorised once per run and the momentum
+system is solved with preconditioned CG (see `HISTORY.md`). Re = 1000 at 64 x 64
+went from 189 s to 37 s with unchanged results. What is left:
 
-- [ ] **Stop refactorising every solve.** `MomentumSolver::solve` and
-      `PressureSolver::solve` build a new `Eigen::SparseLU`, run `analyzePattern` and
-      `factorize` on every call. On a fixed mesh the pattern never changes, so analyse it
-      once in `initialize()`. When `dt` and ν do not change between iterations the
-      pressure matrix and the implicit viscous matrix do not either, so the factorisation
-      can be reused too. Measure the 64 × 64 and 128 × 128 Re = 1000 runs before and
-      after (README: 200 s and 2371 s). Results must not change beyond round-off. **M**
-- [ ] **Iterative solvers from Eigen** (no new dependency): `ConjugateGradient` with
-      `IncompleteCholesky` for the pressure Poisson equation, `BiCGSTAB` with
-      `IncompleteLUT` for momentum. The pressure solver's comment says SparseLU was
-      chosen because the row-0 pin makes the matrix asymmetric; pinning with a symmetric
-      treatment (or fixing p' on the outlet faces only, which is already done when there
-      is an outlet) removes that reason. Keep SparseLU as a config option for
-      comparison. **M**
+- [ ] **The variable-ν momentum path** (Spalart-Allmaras) still assembles and
+      LU-factorises every step. Give it the same CG solver once Milestone 6 is picked up
+      again. **S**
+- [ ] **Profile again before more solver work.** With the pressure solve down to one
+      back-substitution per step, the explicit source, the Rhie-Chow divergence and the
+      gradient loops may now dominate. Only then consider CG for the pressure equation
+      (the cell-0 identity row would need a symmetric pin first). **S–M**
 
 ## 3. Verification
 

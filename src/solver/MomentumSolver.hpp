@@ -5,8 +5,8 @@
 #include "core/Mesh.hpp"
 
 #include <Eigen/Dense>
+#include <Eigen/IterativeLinearSolvers>
 #include <Eigen/SparseCore>
-#include <Eigen/SparseLU>
 
 #include <cstdint>
 #include <memory>
@@ -40,7 +40,8 @@ enum class ConvectionScheme { CENTRAL, UPWIND };
  *   with d_b the half-cell distance to the face, upwind convection uses the face
  *   value as donor, and the pressure gradient uses the face pressure closure.
  *   Without boundary faces, all boundaries are zero-gradient (legacy behaviour).
- * - Linear solver: SparseLU (direct, exact for the 5-point structured stencil).
+ * - Linear solver: conjugate gradient with an incomplete-Cholesky preconditioner
+ *   (SPD system), SparseLU as a fallback; the variable-ν overload uses SparseLU.
  *
  * Reference: Ferziger, Perić & Street, 4th ed. (2020), Section 7.4 (eq. 7.17).
  */
@@ -168,10 +169,28 @@ private:
         bool operator==(const MatrixKey&) const = default;
     };
 
-    /// LU factorisation of the scalar-ν momentum matrix, reused while
-    /// m_factorizationKey matches; empty until the first solve() and after
-    /// setBoundaryFaces(). Held by pointer because Eigen's sparse solvers are
-    /// not copyable. The variable-ν overload does not use it.
-    std::unique_ptr<Eigen::SparseLU<Eigen::SparseMatrix<double>>> m_factorization;
+    /// Preconditioned CG solver for the scalar-ν momentum matrix.
+    using CgSolver = Eigen::ConjugateGradient<Eigen::SparseMatrix<double>,
+                                              Eigen::Lower | Eigen::Upper,
+                                              Eigen::IncompleteCholesky<double>>;
+
+    /// The assembled matrix and the solver set up on it. Kept together on the
+    /// heap because the solver refers to the matrix it was computed on, so the
+    /// matrix must not move while the solver is in use.
+    struct LinearSystem
+    {
+        Eigen::SparseMatrix<double> matrix;
+        CgSolver                    cg;
+    };
+
+    /// Relative residual ||b − A x|| / ||b|| at which the momentum CG stops.
+    /// Tight enough that the validation metrics match SparseLU to every
+    /// printed digit (Ghia Re = 100 and Re = 1000, 2026-11-28).
+    static constexpr double MOMENTUM_CG_TOLERANCE = 1e-12;
+
+    /// Scalar-ν momentum system, reused while m_factorizationKey matches;
+    /// empty until the first solve() and after setBoundaryFaces(). The
+    /// variable-ν overload does not use it.
+    std::unique_ptr<LinearSystem> m_system;
     MatrixKey m_factorizationKey;
 };

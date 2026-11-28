@@ -1,6 +1,7 @@
 #include "solver/MomentumSolver.hpp"
 
 #include "solver/Discretization.hpp"
+#include "utils/Logger.hpp"
 
 #include <Eigen/Sparse>
 #include <Eigen/SparseLU>
@@ -29,7 +30,7 @@ void MomentumSolver::setBoundaryFaces(std::vector<VelocityBoundaryFace> velocity
 
     m_velocityFaces = std::move(velocityFaces);
     m_pressureFaces = std::move(pressureFaces);
-    m_factorization.reset();  // Dirichlet faces change the matrix diagonal
+    m_system.reset();  // Dirichlet faces change the matrix diagonal
 
     const int Nx = m_mesh->Nx();
     const int Ny = m_mesh->Ny();
@@ -232,14 +233,14 @@ void MomentumSolver::solve(Field<Eigen::Vector2d>&       uStar,
     // Reference: Ferziger & Perić (2020) eq. 7.17.
     //
     // The matrix depends only on the mesh, the boundary closure, dt, ν and α_u
-    // (convection and pressure are explicit), so its LU factorisation is kept
-    // and reused while those inputs are unchanged. The diagonal is still
+    // (convection and pressure are explicit), so the matrix and its
+    // preconditioner are kept and reused while those inputs are unchanged. The diagonal is still
     // recomputed every call because the under-relaxation term on the RHS needs
     // a_P; that is O(N) and cheap next to a factorisation.
     const MatrixKey key{std::bit_cast<std::uint64_t>(dt),
                         std::bit_cast<std::uint64_t>(nu),
                         std::bit_cast<std::uint64_t>(alphaU)};
-    const bool rebuild = !m_factorization || m_factorizationKey != key;
+    const bool rebuild = !m_system || m_factorizationKey != key;
 
     using Triplet = Eigen::Triplet<double>;
     std::vector<Triplet> triplets;
@@ -324,39 +325,72 @@ void MomentumSolver::solve(Field<Eigen::Vector2d>&       uStar,
         for (int c = 0; c < N; ++c)
             triplets.emplace_back(c, c, diag[static_cast<std::size_t>(c)]);
 
-        Eigen::SparseMatrix<double> A(N, N);
-        A.setFromTriplets(triplets.begin(), triplets.end());
-        A.makeCompressed();
+        auto system = std::make_unique<LinearSystem>();
+        system->matrix.resize(N, N);
+        system->matrix.setFromTriplets(triplets.begin(), triplets.end());
+        system->matrix.makeCompressed();
 
-        // SparseLU: direct solver, handles the symmetric positive-definite
-        // 5-point stencil without iteration count risk.
-        // Reference: Eigen documentation — SparseLU.
-        //
-        // Note: the factorization is shared between ux and uy because both
-        // components use the same coefficient matrix A.
-        auto factorization =
-            std::make_unique<Eigen::SparseLU<Eigen::SparseMatrix<double>>>();
-        factorization->analyzePattern(A);
-        factorization->factorize(A);
+        // Preconditioned conjugate gradient (incomplete Cholesky). The matrix
+        // is symmetric positive-definite: the viscous coupling is symmetric and
+        // the diagonal is dominated by V/(α_u dt). Warm-started from u^k it
+        // converges in two or three iterations, against a fresh LU
+        // factorisation every time the CFL clamp changes dt.
+        // Reference: Saad (2003), "Iterative Methods for Sparse Linear
+        // Systems", 2nd ed., Alg. 9.1 (preconditioned CG); Eigen documentation —
+        // ConjugateGradient, IncompleteCholesky.
+        system->cg.setTolerance(MOMENTUM_CG_TOLERANCE);
+        system->cg.compute(system->matrix);
+        if (system->cg.info() != Eigen::Success)
+            throw std::runtime_error(
+                "MomentumSolver::solve: incomplete Cholesky preconditioner failed");
 
-        if (factorization->info() != Eigen::Success)
+        m_system           = std::move(system);
+        m_factorizationKey = key;
+    }
+
+    // Warm start from the previous iterate u^k (both components share A).
+    Eigen::VectorXd guessX(N), guessY(N);
+    for (int c = 0; c < N; ++c)
+    {
+        guessX[c] = uOld[c].x();
+        guessY[c] = uOld[c].y();
+    }
+
+    Eigen::VectorXd xSolX = m_system->cg.solveWithGuess(bX, guessX);
+    bool converged = m_system->cg.info() == Eigen::Success;
+    Eigen::VectorXd xSolY;
+    if (converged)
+    {
+        xSolY     = m_system->cg.solveWithGuess(bY, guessY);
+        converged = m_system->cg.info() == Eigen::Success;
+    }
+
+    // Fallback: if CG stalls (it should not on this SPD system), solve the same
+    // system directly rather than continue with an unconverged u*.
+    if (!converged)
+    {
+        Logger::get().warn(
+            "MomentumSolver::solve: conjugate gradient did not converge after "
+            + std::to_string(m_system->cg.iterations())
+            + " iterations; solving this step with SparseLU");
+
+        Eigen::SparseLU<Eigen::SparseMatrix<double>> linSolver;
+        linSolver.analyzePattern(m_system->matrix);
+        linSolver.factorize(m_system->matrix);
+        if (linSolver.info() != Eigen::Success)
             throw std::runtime_error(
                 "MomentumSolver::solve: SparseLU factorization failed (singular matrix?)");
 
-        m_factorization    = std::move(factorization);
-        m_factorizationKey = key;
+        xSolX = linSolver.solve(bX);
+        if (linSolver.info() != Eigen::Success)
+            throw std::runtime_error(
+                "MomentumSolver::solve: SparseLU solve failed for ux");
+
+        xSolY = linSolver.solve(bY);
+        if (linSolver.info() != Eigen::Success)
+            throw std::runtime_error(
+                "MomentumSolver::solve: SparseLU solve failed for uy");
     }
-    Eigen::SparseLU<Eigen::SparseMatrix<double>>& linSolver = *m_factorization;
-
-    const Eigen::VectorXd xSolX = linSolver.solve(bX);
-    if (linSolver.info() != Eigen::Success)
-        throw std::runtime_error(
-            "MomentumSolver::solve: SparseLU solve failed for ux");
-
-    const Eigen::VectorXd xSolY = linSolver.solve(bY);
-    if (linSolver.info() != Eigen::Success)
-        throw std::runtime_error(
-            "MomentumSolver::solve: SparseLU solve failed for uy");
 
     // ── Verify finite solution and write to uStar ─────────────────────────────
     for (int c = 0; c < N; ++c)
