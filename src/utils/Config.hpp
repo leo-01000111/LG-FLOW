@@ -92,6 +92,16 @@ T Config::get(const std::string& key) const
     return value;
 }
 
+/// Strings are returned whole (spaces included), not just the first token.
+template <>
+inline std::string Config::get<std::string>(const std::string& key) const
+{
+    auto it = m_entries.find(key);
+    if (it == m_entries.end())
+        throw std::runtime_error("Config: missing required key '" + key + "'");
+    return it->second;
+}
+
 template <typename T>
 T Config::get(const std::string& key, const T& defaultValue) const
 {
