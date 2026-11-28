@@ -1,0 +1,128 @@
+name: Release
+
+# Builds the Windows x64 zip for a version tag and attaches it to the tag's
+# GitHub release, creating the release from the CHANGELOG section if needed.
+# Run it by hand (workflow_dispatch) to build an existing tag again.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and release (e.g. v0.1.0)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  windows-zip:
+    name: windows x64 zip
+    runs-on: windows-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Create vcpkg binary cache directory
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
+      - name: Cache vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: vcpkg-cache
+          key: vcpkg-x64-windows-eigen3-gtest-sfml-${{ runner.os }}
+      - name: Install dependencies with vcpkg
+        shell: pwsh
+        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install eigen3:x64-windows gtest:x64-windows sfml:x64-windows'
+
+      # MSVC Release uses /O2 /GL and no -march=native, so the binaries run on
+      # any x64 machine.
+      - name: Configure (Release)
+        shell: pwsh
+        run: >
+          cmake -S . -B build
+          -DCMAKE_BUILD_TYPE=Release
+          "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
+          -DVCPKG_TARGET_TRIPLET=x64-windows
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Test
+        run: ctest --test-dir build -C Release -LE slow --output-on-failure
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          $name = "lgflow-$version-windows-x64"
+          $out = Join-Path $env:GITHUB_WORKSPACE $name
+          New-Item -ItemType Directory -Force $out | Out-Null
+
+          $exes = 'lgflow', 'lgflow_ui', 'lgflow_validate_lid', 'lgflow_unstruct', 'lgflow_flat_plate'
+          foreach ($exe in $exes) {
+            $src = "build/Release/$exe.exe"
+            if (-not (Test-Path $src)) { throw "missing $src (is SFML found for lgflow_ui?)" }
+            Copy-Item $src $out
+          }
+          # Runtime DLLs copied next to the executables by the build (SFML and
+          # its freetype chain); the test-only GoogleTest DLLs stay out.
+          Get-ChildItem build/Release -Filter *.dll |
+            Where-Object { $_.Name -notlike 'gtest*' -and $_.Name -notlike 'gmock*' } |
+            Copy-Item -Destination $out
+
+          # App-local MSVC runtime, so no Visual C++ Redistributable install is needed.
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $crt) { throw "MSVC runtime redist folder not found" }
+          Copy-Item "$($crt.FullName)\*.dll" $out
+
+          Copy-Item -Recurse cases $out
+          Copy-Item LICENSE, README.md, CHANGELOG.md $out
+
+          Compress-Archive -Path $out -DestinationPath "$name.zip"
+          "ZIP=$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Get-ChildItem $out | Format-Table Name, Length
+
+      - name: Smoke-test the packaged CLI
+        shell: pwsh
+        run: |
+          $dir = "lgflow-$($env:TAG.TrimStart('v'))-windows-x64"
+          Push-Location $dir
+          # A short Re=100 cavity run from the packaged cases/ folder; only
+          # checks that the zip's executables and DLLs load and run.
+          ./lgflow_validate_lid.exe cases/lid_driven_cavity/case_validate.cfg 50
+          $code = $LASTEXITCODE
+          Pop-Location
+          # Exit 2 means "thresholds not met", expected after 50 iterations.
+          if ($code -ne 0 -and $code -ne 2) { throw "lgflow_validate_lid exited with $code" }
+          exit 0
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ZIP }}
+          path: ${{ env.ZIP }}
+
+      - name: Release notes from CHANGELOG.md
+        shell: pwsh
+        run: |
+          $version = [regex]::Escape($env:TAG.TrimStart('v'))
+          $text = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($text, "(?ms)^## \[$version\][^\n]*\n(.*?)(?=^## \[|\z)")
+          if (-not $m.Success) { throw "no '## [$($env:TAG.TrimStart('v'))]' section in CHANGELOG.md" }
+          $m.Groups[1].Value.Trim() | Out-File notes.md -Encoding utf8
+
+      - name: Publish the GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG $env:ZIP --clobber
+          } else {
+            gh release create $env:TAG $env:ZIP --verify-tag --title "LG-Flow $($env:TAG.TrimStart('v'))" --notes-file notes.md
+          }
