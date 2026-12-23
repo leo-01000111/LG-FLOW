@@ -36,6 +36,9 @@
  * plate hydrodynamic entrance length of Chen (1973), J. Fluids Eng. 95:153,
  *   L_e / D_h = 0.315 / (1 + 0.0175·Re) + 0.011·Re,  D_h = 2H,  Re = U·D_h/ν,
  * coefficients as cited in later entrance-length studies.
+ * L_e leaves 1 % of the development at the centreline, so the factor must be
+ * large enough for the remainder to be negligible at the profile station;
+ * otherwise it shows up as a grid-independent error floor (see the config).
  *
  * Run from FlowCore/ so that cases/ and output/ paths resolve correctly.
  * CTest sets WORKING_DIRECTORY automatically via CMakeLists.txt.
@@ -191,8 +194,8 @@ TEST(PoiseuilleChannel, RefinementStudy_UniformInlet_SecondOrderConvergence)
 
     for (int level = 0;; ++level)
     {
-        // The order measurement is only meaningful while the discretisation
-        // error is well above the grid-independent floor (see the config).
+        // Run-time cap: the next level costs far more than all before it
+        // (see the config).
         if (level >= maxLevels)
             break;
 
