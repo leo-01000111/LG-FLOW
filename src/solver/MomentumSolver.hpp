@@ -69,6 +69,20 @@ public:
                           std::vector<PressureBoundaryFace> pressureFaces);
 
     /**
+     * @brief Sets or clears an explicit volumetric momentum source.
+     *
+     * The source is an acceleration per cell [m/s^2], added to the explicit
+     * right-hand side of every subsequent solve() (both overloads, both
+     * convection schemes), evaluated at cell centres (midpoint rule). It does
+     * not enter the matrix, so the cached factorisation stays valid.
+     * Passing std::nullopt removes the source.
+     *
+     * @param source Field on this solver's mesh, or std::nullopt.
+     * @throws std::invalid_argument if the field is on a different mesh.
+     */
+    void setMomentumSource(std::optional<Field<Eigen::Vector2d>> source);
+
+    /**
      * @brief Solves the momentum predictor; writes result to uStar.
      *
      * Under-relaxation is embedded into the matrix (Patankar 1980, eq. 6.36):
@@ -142,7 +156,17 @@ private:
                                Field<double>&                bSrcX,
                                Field<double>&                bSrcY) const;
 
+    /**
+     * @brief Adds the user momentum source, if any, to the explicit source.
+     * @param bSrcX In/out: x-component source [m/s^2].
+     * @param bSrcY In/out: y-component source [m/s^2].
+     */
+    void addMomentumSource(Field<double>& bSrcX, Field<double>& bSrcY) const;
+
     const Mesh* m_mesh;
+
+    /// User momentum source [m/s^2]; empty means none.
+    std::optional<Field<Eigen::Vector2d>> m_momentumSource;
 
     std::vector<VelocityBoundaryFace> m_velocityFaces;  ///< Empty → legacy zero-gradient
     std::vector<PressureBoundaryFace> m_pressureFaces;  ///< Same order as m_velocityFaces

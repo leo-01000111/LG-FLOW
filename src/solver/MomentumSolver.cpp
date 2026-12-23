@@ -52,6 +52,27 @@ void MomentumSolver::setBoundaryFaces(std::vector<VelocityBoundaryFace> velocity
     }
 }
 
+void MomentumSolver::setMomentumSource(std::optional<Field<Eigen::Vector2d>> source)
+{
+    if (source && &source->mesh() != m_mesh)
+        throw std::invalid_argument("MomentumSolver::setMomentumSource: field mesh mismatch");
+
+    m_momentumSource = std::move(source);
+}
+
+void MomentumSolver::addMomentumSource(Field<double>& bSrcX, Field<double>& bSrcY) const
+{
+    if (!m_momentumSource)
+        return;
+
+    const int N = m_mesh->numCells();
+    for (int c = 0; c < N; ++c)
+    {
+        bSrcX[c] += (*m_momentumSource)[c].x();
+        bSrcY[c] += (*m_momentumSource)[c].y();
+    }
+}
+
 void MomentumSolver::computeExplicitSource(const Field<Eigen::Vector2d>& uOld,
                                            const Field<double>&          pressure,
                                            double                        rho,
@@ -222,6 +243,7 @@ void MomentumSolver::solve(Field<Eigen::Vector2d>&       uStar,
     Field<double> bSrcX(*m_mesh, 0.0);
     Field<double> bSrcY(*m_mesh, 0.0);
     computeExplicitSource(uOld, pressure, rho, scheme, bSrcX, bSrcY);
+    addMomentumSource(bSrcX, bSrcY);
 
     // ── Build implicit viscous matrix ─────────────────────────────────────────
     // For component φ ∈ {ux, uy}:
@@ -434,6 +456,7 @@ void MomentumSolver::solve(Field<Eigen::Vector2d>&       uStar,
     Field<double> bSrcX(*m_mesh, 0.0);
     Field<double> bSrcY(*m_mesh, 0.0);
     computeExplicitSource(uOld, pressure, rho, scheme, bSrcX, bSrcY);
+    addMomentumSource(bSrcX, bSrcY);
 
     // ── Build implicit viscous matrix (variable ν_eff) ────────────────────────
     using Triplet = Eigen::Triplet<double>;

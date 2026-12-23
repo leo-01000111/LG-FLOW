@@ -256,6 +256,12 @@ void NavierStokesSolver::checkInitialized(const char* callerName) const
             "() called before initialize() -- call initialize() first");
 }
 
+void NavierStokesSolver::setMomentumSource(const Field<Eigen::Vector2d>& source)
+{
+    checkInitialized("setMomentumSource");
+    m_momentumSolver->setMomentumSource(source);
+}
+
 void NavierStokesSolver::step(double dt)
 {
     checkInitialized("step");

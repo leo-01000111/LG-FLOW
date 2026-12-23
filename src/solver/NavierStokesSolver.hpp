@@ -81,6 +81,21 @@ public:
     void initialize();
 
     /**
+     * @brief Sets a volumetric momentum source used by every subsequent step().
+     *
+     * Acceleration per cell [m/s^2], added to the explicit right-hand side of
+     * the momentum predictor (e.g. a body force, or a manufactured-solution
+     * source). The field is copied. A later call replaces it; a zero field
+     * removes its effect. initialize() clears it, so set it again after
+     * re-initializing.
+     *
+     * @param source Field on velocity().mesh().
+     * @throws std::logic_error       if called before initialize().
+     * @throws std::invalid_argument  if the field is on a different mesh.
+     */
+    void setMomentumSource(const Field<Eigen::Vector2d>& source);
+
+    /**
      * @brief Advances the solution by one SIMPLE iteration.
      *
      * SIMPLE loop order (must not be reordered without explanation):

@@ -437,3 +437,58 @@ TEST(MomentumSolver, SetBoundaryFaces_MismatchedLists_Throws)
     EXPECT_THROW(solver.setBoundaryFaces(s.bc.buildVelocityFaces(s.mesh), std::move(pf)),
                  std::invalid_argument);
 }
+
+// ── MomentumSolver: momentum source ──────────────────────────────────────────
+
+TEST(MomentumSolver, SetMomentumSource_MeshMismatch_Throws)
+{
+    Mesh mesh  = make4x4Mesh();
+    Mesh other = make4x4Mesh();
+    MomentumSolver ms(mesh);
+
+    EXPECT_THROW(ms.setMomentumSource(zeroVelocity(other)), std::invalid_argument);
+}
+
+TEST(MomentumSolver, SetMomentumSource_UniformFromRest_PredictorIsDtTimesSource)
+{
+    // With u^k = 0, p = 0, zero-gradient boundaries and alphaU = 1, a uniform
+    // u* has no viscous flux, so (V/dt) u* = V*S  ->  u* = dt*S.
+    Mesh mesh = make4x4Mesh();
+    const auto uOld     = zeroVelocity(mesh);
+    const auto pressure = zeroPressure(mesh);
+    const Field<double> nuEff(mesh, 0.01);
+    const Eigen::Vector2d S(2.0, -3.0);
+    const double dt = 0.05;
+
+    for (const ConvectionScheme scheme : {ConvectionScheme::UPWIND, ConvectionScheme::CENTRAL})
+    {
+        MomentumSolver ms(mesh);
+        Field<Eigen::Vector2d> uStar = zeroVelocity(mesh);
+
+        // Solve once without a source so the matrix is already cached.
+        ms.solve(uStar, uOld, pressure, dt, 1.0, 0.01, scheme);
+        ms.setMomentumSource(Field<Eigen::Vector2d>(mesh, S));
+
+        ms.solve(uStar, uOld, pressure, dt, 1.0, 0.01, scheme);
+        for (int c = 0; c < mesh.numCells(); ++c)
+        {
+            EXPECT_NEAR(uStar[c].x(), dt * S.x(), 1e-10);
+            EXPECT_NEAR(uStar[c].y(), dt * S.y(), 1e-10);
+        }
+
+        // Variable-viscosity overload.
+        uStar.setAll(Eigen::Vector2d::Zero());
+        ms.solve(uStar, uOld, pressure, nuEff, dt, 1.0, scheme);
+        for (int c = 0; c < mesh.numCells(); ++c)
+        {
+            EXPECT_NEAR(uStar[c].x(), dt * S.x(), 1e-10);
+            EXPECT_NEAR(uStar[c].y(), dt * S.y(), 1e-10);
+        }
+
+        // Clearing the source restores the unforced predictor.
+        ms.setMomentumSource(std::nullopt);
+        ms.solve(uStar, uOld, pressure, dt, 1.0, 0.01, scheme);
+        for (int c = 0; c < mesh.numCells(); ++c)
+            EXPECT_NEAR(uStar[c].norm(), 0.0, 1e-12);
+    }
+}

@@ -83,3 +83,31 @@ add_test(
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 set_tests_properties(PoiseuilleChannel PROPERTIES TIMEOUT 2400 LABELS "slow;validation")
+
+# ── Manufactured-solution order-of-accuracy study (separate executable) ──────
+# Roache (2002), J. Fluids Eng. 124(1). Central and upwind, 16/32/64 cells.
+add_executable(lgflow_mms_validation
+    test_manufactured_solution.cpp
+)
+
+target_link_libraries(lgflow_mms_validation PRIVATE
+    flowcore_lib
+    GTest::GTest
+    GTest::Main
+)
+
+if(WIN32)
+    add_custom_command(TARGET lgflow_mms_validation POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:lgflow_mms_validation>
+            $<TARGET_FILE_DIR:lgflow_mms_validation>
+        COMMAND_EXPAND_LISTS
+    )
+endif()
+
+add_test(
+    NAME ManufacturedSolution
+    COMMAND lgflow_mms_validation
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
+set_tests_properties(ManufacturedSolution PROPERTIES TIMEOUT 900 LABELS "slow;validation")

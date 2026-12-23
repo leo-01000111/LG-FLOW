@@ -296,3 +296,43 @@ TEST(NavierStokesSolverRun, Run_LooseTolerances_DoesNotStopBeforeReferenceSteps)
 
     std::filesystem::remove_all(tmpDir);
 }
+
+// ── Momentum source ──────────────────────────────────────────────────────────
+
+TEST(NavierStokesSolverRun, SetMomentumSource_BeforeInit_Throws)
+{
+    const Config cfg;
+    NavierStokesSolver solver(cfg);
+    Mesh mesh;
+    mesh.load(16, 16, 1.0, 1.0);
+    const Field<Eigen::Vector2d> source(mesh, Eigen::Vector2d::Zero());
+
+    EXPECT_THROW(solver.setMomentumSource(source), std::logic_error);
+}
+
+TEST(NavierStokesSolverRun, SetMomentumSource_MeshMismatch_Throws)
+{
+    const Config cfg;
+    NavierStokesSolver solver(cfg);
+    solver.initialize();
+    Mesh other;
+    other.load(16, 16, 1.0, 1.0);
+    const Field<Eigen::Vector2d> source(other, Eigen::Vector2d::Zero());
+
+    EXPECT_THROW(solver.setMomentumSource(source), std::invalid_argument);
+}
+
+TEST(NavierStokesSolverRun, SetMomentumSource_Reinitialize_ClearsSource)
+{
+    const Config cfg;  // no BC patches: zero-gradient everywhere
+    NavierStokesSolver solver(cfg);
+    solver.initialize();
+    solver.setMomentumSource(
+        Field<Eigen::Vector2d>(solver.velocity().mesh(), Eigen::Vector2d(1.0, 0.0)));
+    solver.step(0.01);
+    EXPECT_GT(solver.velocity().norm(), 1e-6);
+
+    solver.initialize();
+    solver.step(0.01);
+    EXPECT_NEAR(solver.velocity().norm(), 0.0, 1e-12);
+}
