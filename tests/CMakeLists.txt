@@ -20,6 +20,7 @@ add_executable(lgflow_tests
     test_wall_distance.cpp
     test_spalart_allmaras.cpp
     test_case_catalog.cpp
+    test_self_check.cpp
 )
 
 target_link_libraries(lgflow_tests
@@ -39,5 +40,8 @@ endif()
 
 include(GoogleTest)
 gtest_discover_tests(lgflow_tests)
+
+# The self-test shipped in the solver binary (exit code = failed checks).
+add_test(NAME LgflowSelfCheck COMMAND lgflow --check)
 
 add_subdirectory(validation)

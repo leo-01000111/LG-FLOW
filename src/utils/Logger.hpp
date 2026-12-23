@@ -60,6 +60,12 @@ public:
      */
     void setLevel(LogLevel level);
 
+    /**
+     * @brief Returns the minimum level that is printed.
+     * @return Current minimum severity.
+     */
+    [[nodiscard]] LogLevel level() const;
+
     // Non-copyable singleton
     Logger(const Logger&)            = delete;
     Logger& operator=(const Logger&) = delete;

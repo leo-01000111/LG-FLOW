@@ -22,6 +22,11 @@ void Logger::setLevel(LogLevel level)
     m_minLevel = level;
 }
 
+LogLevel Logger::level() const
+{
+    return m_minLevel;
+}
+
 void Logger::log(LogLevel level, std::string_view message)
 {
     // Filter: messages below the configured minimum level are silently dropped.

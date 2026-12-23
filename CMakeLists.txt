@@ -75,13 +75,25 @@ set(FLOWCORE_SOURCES
     src/solver/UnstructuredNavierStokesSolver.cpp
     src/solver/WallDistance.cpp
     src/solver/SpallartAllmaras.cpp
+    src/validate/SelfCheck.cpp
 )
+
+# SelfCheck embeds the Ghia et al. (1982) Re=100 table so that lgflow --check
+# needs no files; the CSV stays the only copy of the numbers.
+set(LGFLOW_GHIA_CSV ${CMAKE_CURRENT_SOURCE_DIR}/cases/lid_driven_cavity/ghia1982_re100.csv)
+file(READ ${LGFLOW_GHIA_CSV} LGFLOW_GHIA_RE100_CSV)
+configure_file(src/validate/GhiaRe100Data.hpp.in
+    ${CMAKE_CURRENT_BINARY_DIR}/generated/GhiaRe100Data.hpp @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${LGFLOW_GHIA_CSV})
 
 # ── Library target (shared by solver executable and tests) ───────────────────
 add_library(flowcore_lib STATIC ${FLOWCORE_SOURCES})
 
 target_include_directories(flowcore_lib PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+target_include_directories(flowcore_lib PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
 
 target_link_libraries(flowcore_lib PUBLIC Eigen3::Eigen)

@@ -2,8 +2,10 @@
 #include "solver/NavierStokesSolver.hpp"
 #include "utils/Config.hpp"
 #include "utils/Logger.hpp"
+#include "validate/SelfCheck.hpp"
 
 #include <filesystem>
+#include <iostream>
 #include <stdexcept>
 #include <string>
 
@@ -11,6 +13,8 @@
  * @brief Entry point for the LG-Flow solver.
  *
  * Usage: lgflow <config-file>
+ *        lgflow --check    self-test; exit code = number of failed checks
+ *        lgflow --help
  *
  * Loads the configuration, constructs the solver, runs the SIMPLE loop,
  * and writes VTK output on completion.
@@ -18,18 +22,28 @@
 int main(int argc, char* argv[])
 {
     Logger& log = Logger::get();
-    log.info("LG-Flow - 2D incompressible Navier-Stokes solver (stub)");
+    log.info("LG-Flow - 2D incompressible Navier-Stokes solver");
 
+    const std::string usage = "Usage: lgflow <config-file> | --check | --help";
     if (argc < 2)
     {
-        log.error("Usage: lgflow <config-file>");
+        log.error(usage);
         return 1;
     }
 
     const std::string configPath = argv[1];
 
+    if (configPath == "--help")
+    {
+        log.info(usage);
+        return 0;
+    }
+
     try
     {
+        if (configPath == "--check")
+            return SelfCheck::standard().run(std::cout);
+
         // Validate that the config file path exists.
         // Use the error_code overload so no exception is thrown by exists() itself.
         std::error_code ecExists;

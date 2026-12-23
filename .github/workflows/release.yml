@@ -95,6 +95,8 @@ jobs:
           cmake "-DEXE=$PWD/$dir/lgflow_ui.exe" -P cmake/RuntimeDlls.cmake
           if ($LASTEXITCODE -ne 0) { throw "lgflow_ui.exe has missing DLLs in the package" }
           Push-Location $dir
+          ./lgflow.exe --check
+          if ($LASTEXITCODE -ne 0) { throw "lgflow --check: $LASTEXITCODE checks failed" }
           # A short Re=100 cavity run from the packaged cases/ folder; only
           # checks that the zip's executables and DLLs load and run.
           ./lgflow_validate_lid.exe cases/lid_driven_cavity/case_validate.cfg 50
