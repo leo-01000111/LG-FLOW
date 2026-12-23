@@ -2,8 +2,10 @@
 
 #include "core/Field.hpp"
 #include "core/Mesh.hpp"
+#ifdef LGFLOW_EXPERIMENTAL
 #include "mesh/UnstructuredField.hpp"
 #include "mesh/UnstructuredMesh.hpp"
+#endif
 
 #include <Eigen/Dense>
 #include <string>
@@ -20,7 +22,7 @@ enum class VtkFormat
  * @brief Writes simulation fields to VTK UnstructuredGrid (.vtu) format.
  *
  * Structured meshes are written as XML .vtu (ASCII or binary), unstructured
- * meshes as ASCII legacy .vtk. Both open in ParaView without additional
+ * meshes (LGFLOW_EXPERIMENTAL builds only) as ASCII legacy .vtk. Both open in ParaView without additional
  * libraries. Each call to write() produces one time-step snapshot.
  *
  * Field data is written as CELL_DATA arrays (cell-centred FVM convention).
@@ -64,6 +66,7 @@ public:
                const Field<double>&          pressureField,
                const Field<Eigen::Vector2d>& velocityField);
 
+#ifdef LGFLOW_EXPERIMENTAL
     /**
      * @brief Writes pressure and velocity fields to a .vtk file (unstructured mesh).
      *
@@ -84,6 +87,7 @@ public:
                const UnstructuredMesh&                     mesh,
                const UnstructuredField<double>&            pressureField,
                const UnstructuredField<Eigen::Vector2d>&   velocityField);
+#endif
 
 private:
     VtkFormat m_format{VtkFormat::ASCII};  ///< Structured-mesh encoding

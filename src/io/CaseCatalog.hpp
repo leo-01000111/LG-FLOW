@@ -27,7 +27,8 @@ public:
      * @brief Recursively scans a directory for runnable `*.cfg` files.
      *
      * A config is runnable when it defines `mesh.Nx` and `mesh.Ny` and has no
-     * `mesh.file` (unstructured cases). Skipped files are logged once at info
+     * `mesh.file` (unstructured cases). Without LGFLOW_EXPERIMENTAL, configs that ask
+     * for a turbulence model are not runnable either. Skipped files are logged once at info
      * level with the reason; files that fail to parse are logged as warnings.
      * Never throws for bad files or a missing root.
      *

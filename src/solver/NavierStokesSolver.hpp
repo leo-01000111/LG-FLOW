@@ -6,9 +6,12 @@
 #include "io/VTKWriter.hpp"
 #include "solver/MomentumSolver.hpp"
 #include "solver/PressureSolver.hpp"
+#include "utils/Config.hpp"
+
+#ifdef LGFLOW_EXPERIMENTAL
 #include "solver/SpallartAllmaras.hpp"
 #include "solver/WallDistance.hpp"
-#include "utils/Config.hpp"
+#endif
 
 #include <Eigen/Dense>
 #include <optional>
@@ -64,6 +67,9 @@ public:
      *   solver.tolerance_continuity (default 1e-4)
      *
      * @param config Parsed configuration object.
+     * @throws std::invalid_argument on an invalid parameter, or when
+     *         solver.turbulence asks for a model in a build without
+     *         LGFLOW_EXPERIMENTAL.
      */
     explicit NavierStokesSolver(const Config& config);
 
@@ -248,6 +254,7 @@ private:
 
     VTKWriter m_vtkWriter;  ///< VTK output writer; format from output.vtk_format.
 
+#ifdef LGFLOW_EXPERIMENTAL
     // ── SA turbulence model (only active when solver.turbulence = SA) ─────────
     bool                            m_useSA{false};
     double                          m_nuTildeFreestream{0.0}; ///< ν̃ at inflow, default 3·ν
@@ -256,6 +263,25 @@ private:
     std::optional<Field<double>>    m_nuTilde;                ///< SA transported variable [m²/s]
     std::optional<Field<double>>    m_nuT;                    ///< Turbulent viscosity ν_t [m²/s]
     std::optional<SpallartAllmaras> m_saModel;
+#endif
+
+    // ── Turbulence hooks (no-ops / laminar without LGFLOW_EXPERIMENTAL) ──────
+
+    /** @brief Reads the turbulence keys; throws if the model is not built. */
+    void readTurbulenceConfig(const Config& config);
+
+    /** @brief Allocates the turbulence fields; called by initialize(). */
+    void initializeTurbulence();
+
+    /**
+     * @brief Momentum predictor with the viscosity of the active model.
+     * @param uStar Predicted velocity (output).
+     * @param uOld  Velocity of the previous step.
+     */
+    void solveMomentum(Field<Eigen::Vector2d>& uStar, const Field<Eigen::Vector2d>& uOld);
+
+    /** @brief Advances the turbulence transport equation after the velocity commit. */
+    void advanceTurbulence();
 
     /**
      * @brief Guards all methods that require prior initialization.

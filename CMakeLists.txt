@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(LGFLOW_WERROR "Treat compiler warnings as errors (GCC/Clang; MSVC always uses /WX)" OFF)
+option(LGFLOW_EXPERIMENTAL "Build the unvalidated unstructured-mesh and Spalart-Allmaras code" OFF)
 
 # ── Compiler warnings and flags (per compiler ID) ────────────────────────────
 #
@@ -68,15 +69,21 @@ set(FLOWCORE_SOURCES
     src/io/CaseCatalog.cpp
     src/utils/Logger.cpp
     src/utils/Config.cpp
-    src/mesh/UnstructuredMesh.cpp
-    src/mesh/UnstructuredBoundaryCondition.cpp
-    src/io/GmshReader.cpp
-    src/solver/UnstructuredDiscretization.cpp
-    src/solver/UnstructuredNavierStokesSolver.cpp
-    src/solver/WallDistance.cpp
-    src/solver/SpallartAllmaras.cpp
     src/validate/SelfCheck.cpp
 )
+
+# Unstructured mesh and SA turbulence model: not yet validated, off by default.
+if(LGFLOW_EXPERIMENTAL)
+    list(APPEND FLOWCORE_SOURCES
+        src/mesh/UnstructuredMesh.cpp
+        src/mesh/UnstructuredBoundaryCondition.cpp
+        src/io/GmshReader.cpp
+        src/solver/UnstructuredDiscretization.cpp
+        src/solver/UnstructuredNavierStokesSolver.cpp
+        src/solver/WallDistance.cpp
+        src/solver/SpallartAllmaras.cpp
+    )
+endif()
 
 # SelfCheck embeds the Ghia et al. (1982) Re=100 table so that lgflow --check
 # needs no files; the CSV stays the only copy of the numbers.
@@ -98,6 +105,11 @@ target_include_directories(flowcore_lib PRIVATE
 
 target_link_libraries(flowcore_lib PUBLIC Eigen3::Eigen)
 
+# PUBLIC so every target sees the same class layouts as the library.
+if(LGFLOW_EXPERIMENTAL)
+    target_compile_definitions(flowcore_lib PUBLIC LGFLOW_EXPERIMENTAL=1)
+endif()
+
 # ── Solver executable ─────────────────────────────────────────────────────────
 add_executable(lgflow src/main.cpp)
 
@@ -109,13 +121,14 @@ add_executable(lgflow_validate_lid
     src/validate/lid_driven_cavity_validate.cpp)
 target_link_libraries(lgflow_validate_lid PRIVATE flowcore_lib)
 
-# ── Unstructured mesh validation executable ───────────────────────────────────
-add_executable(lgflow_unstruct src/validate/unstructured_channel_validate.cpp)
-target_link_libraries(lgflow_unstruct PRIVATE flowcore_lib)
+# ── Experimental validation executables (unstructured mesh, SA flat plate) ───
+if(LGFLOW_EXPERIMENTAL)
+    add_executable(lgflow_unstruct src/validate/unstructured_channel_validate.cpp)
+    target_link_libraries(lgflow_unstruct PRIVATE flowcore_lib)
 
-# ── Flat plate SA validation executable ──────────────────────────────────────
-add_executable(lgflow_flat_plate src/validate/flat_plate_sa_validate.cpp)
-target_link_libraries(lgflow_flat_plate PRIVATE flowcore_lib)
+    add_executable(lgflow_flat_plate src/validate/flat_plate_sa_validate.cpp)
+    target_link_libraries(lgflow_flat_plate PRIVATE flowcore_lib)
+endif()
 
 # ── GUI executable (SFML) ────────────────────────────────────────────────────
 find_package(SFML 3 COMPONENTS Graphics Window System QUIET)

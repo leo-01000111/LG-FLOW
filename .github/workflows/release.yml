@@ -61,7 +61,7 @@ jobs:
           $out = Join-Path $env:GITHUB_WORKSPACE $name
           New-Item -ItemType Directory -Force $out | Out-Null
 
-          $exes = 'lgflow', 'lgflow_ui', 'lgflow_validate_lid', 'lgflow_unstruct', 'lgflow_flat_plate'
+          $exes = 'lgflow', 'lgflow_ui', 'lgflow_validate_lid'
           foreach ($exe in $exes) {
             $src = "build/Release/$exe.exe"
             if (-not (Test-Path $src)) { throw "missing $src (is SFML found for lgflow_ui?)" }

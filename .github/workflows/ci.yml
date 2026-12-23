@@ -24,6 +24,8 @@ jobs:
           - compiler: gcc
             cc: gcc
             cxx: g++
+            # The one job that builds the experimental code, so it does not rot.
+            cmake_flags: -DLGFLOW_EXPERIMENTAL=ON
           - compiler: clang
             cc: clang
             cxx: clang++
@@ -40,6 +42,7 @@ jobs:
           -DCMAKE_C_COMPILER=${{ matrix.cc }}
           -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
           -DLGFLOW_WERROR=ON
+          ${{ matrix.cmake_flags }}
       - name: Build
         run: cmake --build build
       - name: Test

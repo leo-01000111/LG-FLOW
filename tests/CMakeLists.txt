@@ -15,13 +15,18 @@ add_executable(lgflow_tests
     test_solver_convection.cpp
     test_solver_pressure_corrections.cpp
     test_momentum_solver.cpp
-    test_unstructured_mesh.cpp
-    test_unstructured_field.cpp
-    test_wall_distance.cpp
-    test_spalart_allmaras.cpp
     test_case_catalog.cpp
     test_self_check.cpp
 )
+
+if(LGFLOW_EXPERIMENTAL)
+    target_sources(lgflow_tests PRIVATE
+        test_unstructured_mesh.cpp
+        test_unstructured_field.cpp
+        test_wall_distance.cpp
+        test_spalart_allmaras.cpp
+    )
+endif()
 
 target_link_libraries(lgflow_tests
     PRIVATE

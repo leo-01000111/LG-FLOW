@@ -1,5 +1,6 @@
 #include "io/CaseCatalog.hpp"
 
+#include "solver/Turbulence.hpp"
 #include "utils/Config.hpp"
 #include "utils/Logger.hpp"
 
@@ -54,6 +55,14 @@ std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot)
                                    "' (unstructured mesh, mesh.file is set)");
                 continue;
             }
+#ifndef LGFLOW_EXPERIMENTAL
+            if (requestsSpalartAllmaras(cfg))
+            {
+                Logger::get().info("CaseCatalog: skipping '" + path +
+                                   "' (turbulence model needs LGFLOW_EXPERIMENTAL)");
+                continue;
+            }
+#endif
             if (!cfg.has("mesh.Nx") || !cfg.has("mesh.Ny"))
             {
                 Logger::get().info("CaseCatalog: skipping '" + path +
