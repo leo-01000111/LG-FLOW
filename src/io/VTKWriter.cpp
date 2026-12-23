@@ -1,9 +1,19 @@
 #include "io/VTKWriter.hpp"
 
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cctype>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <iomanip>
+#include <numeric>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 // Reference: VTK XML File Formats, version 0.1
 //   https://vtk.org/wp-content/uploads/2015/04/file-formats.pdf
@@ -11,6 +21,78 @@
 //
 // Layout: one VTK_VERTEX (type=1) per mesh cell centre (z=0).
 // Cell data: "pressure" scalar, "velocity" 3-component vector (Vx, Vy, 0).
+//
+// Binary variant: format="binary", i.e. inline base64 (RFC 4648 §4), in a file
+// of version 1.0 with header_type="UInt64". Each uncompressed array is ONE
+// base64 stream of the UInt64 byte count of the values followed by the values
+// themselves; header and data are not encoded separately (that is only done for
+// compressed data). Reference: vtkXMLWriter::WriteBinaryData, VTK source
+// IO/XML/vtkXMLWriter.cxx. Values are stored in native byte order, which
+// byte_order declares.
+
+namespace
+{
+
+/// Base64 encoding with '=' padding (RFC 4648 §4).
+std::string toBase64(std::span<const std::byte> bytes)
+{
+    static constexpr char ALPHABET[] =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+    std::string text;
+    text.reserve((bytes.size() + 2) / 3 * 4);
+
+    for (std::size_t k = 0; k < bytes.size(); k += 3)
+    {
+        const std::size_t count = std::min<std::size_t>(3, bytes.size() - k);
+
+        // Three bytes (zero-filled at the end) make four 6-bit digits.
+        std::uint32_t group = 0;
+        for (std::size_t b = 0; b < 3; ++b)
+        {
+            group <<= 8;
+            if (b < count)
+                group |= std::to_integer<std::uint32_t>(bytes[k + b]);
+        }
+
+        // count bytes need count + 1 digits; the rest is padding.
+        for (std::size_t d = 0; d < 4; ++d)
+            text += d <= count ? ALPHABET[(group >> (18 - 6 * d)) & 0x3F] : '=';
+    }
+    return text;
+}
+
+/// Writes one binary DataArray body: base64 of [UInt64 byte count][values].
+template <typename T>
+void writeBinaryBody(std::ostream& out, const std::vector<T>& values)
+{
+    const std::uint64_t byteCount = values.size() * sizeof(T);
+
+    std::vector<std::byte> buffer(sizeof(byteCount) + static_cast<std::size_t>(byteCount));
+    std::memcpy(buffer.data(), &byteCount, sizeof(byteCount));
+    if (byteCount > 0)
+        std::memcpy(buffer.data() + sizeof(byteCount), values.data(),
+                    static_cast<std::size_t>(byteCount));
+
+    out << "          " << toBase64(buffer) << "\n";
+}
+
+}  // namespace
+
+VtkFormat VTKWriter::parseFormat(std::string_view name)
+{
+    std::string upper(name);
+    std::ranges::transform(upper, upper.begin(), [](unsigned char ch) {
+        return static_cast<char>(std::toupper(ch));
+    });
+    if (upper == "ASCII")
+        return VtkFormat::ASCII;
+    if (upper == "BINARY")
+        return VtkFormat::BINARY;
+    throw std::invalid_argument(
+        "VTKWriter: output.vtk_format must be 'ascii' or 'binary' (got '"
+        + std::string(name) + "')");
+}
 
 void VTKWriter::write(const std::string&            filename,
                       const Mesh&                   mesh,
@@ -43,10 +125,18 @@ void VTKWriter::write(const std::string&            filename,
 
     out << std::scientific << std::setprecision(8);
 
+    const bool  binary = m_format == VtkFormat::BINARY;
+    const char* format = binary ? "binary" : "ascii";
+
     // ── XML header and opening tags ──────────────────────────────────────────
     out << "<?xml version=\"1.0\"?>\n";
-    out << "<VTKFile type=\"UnstructuredGrid\" version=\"0.1\""
-           " byte_order=\"LittleEndian\">\n";
+    if (binary)
+        out << "<VTKFile type=\"UnstructuredGrid\" version=\"1.0\" byte_order=\""
+            << (std::endian::native == std::endian::little ? "LittleEndian" : "BigEndian")
+            << "\" header_type=\"UInt64\">\n";
+    else
+        out << "<VTKFile type=\"UnstructuredGrid\" version=\"0.1\""
+               " byte_order=\"LittleEndian\">\n";
     out << "  <UnstructuredGrid>\n";
     out << "    <Piece NumberOfPoints=\"" << Nc
         << "\" NumberOfCells=\"" << Nc << "\">\n";
@@ -55,14 +145,27 @@ void VTKWriter::write(const std::string&            filename,
     // Row-major traversal matches the cell indexing: cell(i,j) → i*Ny+j.
     out << "      <Points>\n";
     out << "        <DataArray type=\"Float64\" NumberOfComponents=\"3\""
-           " format=\"ascii\">\n";
-    for (int i = 0; i < Nx; ++i)
+           " format=\"" << format << "\">\n";
+    if (binary)
     {
-        for (int j = 0; j < Ny; ++j)
-        {
-            const Eigen::Vector2d c = mesh.getCellCenter(i, j);
-            out << "          " << c.x() << " " << c.y() << " 0.0\n";
-        }
+        std::vector<double> xyz;
+        xyz.reserve(3 * static_cast<std::size_t>(Nc));
+        for (int i = 0; i < Nx; ++i)
+            for (int j = 0; j < Ny; ++j)
+            {
+                const Eigen::Vector2d c = mesh.getCellCenter(i, j);
+                xyz.insert(xyz.end(), {c.x(), c.y(), 0.0});
+            }
+        writeBinaryBody(out, xyz);
+    }
+    else
+    {
+        for (int i = 0; i < Nx; ++i)
+            for (int j = 0; j < Ny; ++j)
+            {
+                const Eigen::Vector2d c = mesh.getCellCenter(i, j);
+                out << "          " << c.x() << " " << c.y() << " 0.0\n";
+            }
     }
     out << "        </DataArray>\n";
     out << "      </Points>\n";
@@ -72,24 +175,37 @@ void VTKWriter::write(const std::string&            filename,
 
     // connectivity: point k belongs to cell k (identity mapping)
     out << "        <DataArray type=\"Int32\" Name=\"connectivity\""
-           " format=\"ascii\">\n          ";
-    for (int k = 0; k < Nc; ++k)
-        out << " " << k;
-    out << "\n        </DataArray>\n";
+           " format=\"" << format << "\">\n";
+    // ASCII integer arrays are one indented line of space-separated values.
+    const auto writeIntegers = [&](const auto& values) {
+        if (binary)
+        {
+            writeBinaryBody(out, values);
+            return;
+        }
+        out << "          ";
+        for (const auto value : values)
+            out << " " << static_cast<int>(value);
+        out << "\n";
+    };
+
+    std::vector<std::int32_t> integers(static_cast<std::size_t>(Nc));
+    std::iota(integers.begin(), integers.end(), 0);
+    writeIntegers(integers);
+    out << "        </DataArray>\n";
 
     // offsets: cell k ends at point index k+1
     out << "        <DataArray type=\"Int32\" Name=\"offsets\""
-           " format=\"ascii\">\n          ";
-    for (int k = 1; k <= Nc; ++k)
-        out << " " << k;
-    out << "\n        </DataArray>\n";
+           " format=\"" << format << "\">\n";
+    std::iota(integers.begin(), integers.end(), 1);
+    writeIntegers(integers);
+    out << "        </DataArray>\n";
 
     // types: VTK_VERTEX = 1
     out << "        <DataArray type=\"UInt8\" Name=\"types\""
-           " format=\"ascii\">\n          ";
-    for (int k = 0; k < Nc; ++k)
-        out << " 1";
-    out << "\n        </DataArray>\n";
+           " format=\"" << format << "\">\n";
+    writeIntegers(std::vector<std::uint8_t>(static_cast<std::size_t>(Nc), 1));
+    out << "        </DataArray>\n";
 
     out << "      </Cells>\n";
 
@@ -98,24 +214,47 @@ void VTKWriter::write(const std::string&            filename,
 
     // Pressure (scalar [Pa])
     out << "        <DataArray type=\"Float64\" Name=\"pressure\""
-           " NumberOfComponents=\"1\" format=\"ascii\">\n";
-    for (int i = 0; i < Nx; ++i)
+           " NumberOfComponents=\"1\" format=\"" << format << "\">\n";
+    if (binary)
     {
-        for (int j = 0; j < Ny; ++j)
-            out << "          " << pressureField(i, j) << "\n";
+        std::vector<double> p;
+        p.reserve(static_cast<std::size_t>(Nc));
+        for (int i = 0; i < Nx; ++i)
+            for (int j = 0; j < Ny; ++j)
+                p.push_back(pressureField(i, j));
+        writeBinaryBody(out, p);
+    }
+    else
+    {
+        for (int i = 0; i < Nx; ++i)
+            for (int j = 0; j < Ny; ++j)
+                out << "          " << pressureField(i, j) << "\n";
     }
     out << "        </DataArray>\n";
 
     // Velocity (3-component vector: Vx, Vy, 0 [m/s])
     out << "        <DataArray type=\"Float64\" Name=\"velocity\""
-           " NumberOfComponents=\"3\" format=\"ascii\">\n";
-    for (int i = 0; i < Nx; ++i)
+           " NumberOfComponents=\"3\" format=\"" << format << "\">\n";
+    if (binary)
     {
-        for (int j = 0; j < Ny; ++j)
-        {
-            const Eigen::Vector2d& v = velocityField(i, j);
-            out << "          " << v.x() << " " << v.y() << " 0.0\n";
-        }
+        std::vector<double> uvw;
+        uvw.reserve(3 * static_cast<std::size_t>(Nc));
+        for (int i = 0; i < Nx; ++i)
+            for (int j = 0; j < Ny; ++j)
+            {
+                const Eigen::Vector2d& v = velocityField(i, j);
+                uvw.insert(uvw.end(), {v.x(), v.y(), 0.0});
+            }
+        writeBinaryBody(out, uvw);
+    }
+    else
+    {
+        for (int i = 0; i < Nx; ++i)
+            for (int j = 0; j < Ny; ++j)
+            {
+                const Eigen::Vector2d& v = velocityField(i, j);
+                out << "          " << v.x() << " " << v.y() << " 0.0\n";
+            }
     }
     out << "        </DataArray>\n";
 

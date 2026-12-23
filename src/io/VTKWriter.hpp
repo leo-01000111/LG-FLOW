@@ -7,12 +7,21 @@
 
 #include <Eigen/Dense>
 #include <string>
+#include <string_view>
+
+/** @brief Encoding of the data arrays in structured-mesh .vtu files. */
+enum class VtkFormat
+{
+    ASCII,   ///< Text, 9 significant digits
+    BINARY   ///< Inline base64 of the raw values, full precision
+};
 
 /**
  * @brief Writes simulation fields to VTK UnstructuredGrid (.vtu) format.
  *
- * Output is ASCII legacy VTK so it can be opened in ParaView without
- * additional libraries. Each call to write() produces one time-step snapshot.
+ * Structured meshes are written as XML .vtu (ASCII or binary), unstructured
+ * meshes as ASCII legacy .vtk. Both open in ParaView without additional
+ * libraries. Each call to write() produces one time-step snapshot.
  *
  * Field data is written as CELL_DATA arrays (cell-centred FVM convention).
  *
@@ -22,6 +31,20 @@ class VTKWriter
 {
 public:
     VTKWriter() = default;
+
+    /**
+     * @brief Creates a writer with the given structured-mesh encoding.
+     * @param format Encoding used by the structured write().
+     */
+    explicit VTKWriter(VtkFormat format) : m_format(format) {}
+
+    /**
+     * @brief Parses the value of the config key output.vtk_format.
+     * @param name "ascii" or "binary", in any letter case.
+     * @return The matching format.
+     * @throws std::invalid_argument for any other value.
+     */
+    [[nodiscard]] static VtkFormat parseFormat(std::string_view name);
 
     /**
      * @brief Writes pressure and velocity fields to a .vtu file (structured mesh).
@@ -61,4 +84,7 @@ public:
                const UnstructuredMesh&                     mesh,
                const UnstructuredField<double>&            pressureField,
                const UnstructuredField<Eigen::Vector2d>&   velocityField);
+
+private:
+    VtkFormat m_format{VtkFormat::ASCII};  ///< Structured-mesh encoding
 };

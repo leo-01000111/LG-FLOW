@@ -118,6 +118,9 @@ NavierStokesSolver::NavierStokesSolver(const Config& config)
                 " (got '" + config.get<std::string>("solver.convection_scheme", "") + "')");
     }
 
+    m_vtkWriter = VTKWriter(VTKWriter::parseFormat(
+        config.get<std::string>("output.vtk_format", std::string("ascii"))));
+
     // CFL safety parameters.
     m_maxCflConv = config.get<double>("solver.max_cfl_conv", 0.5);
     m_maxCflDiff = config.get<double>("solver.max_cfl_diff", 0.5);

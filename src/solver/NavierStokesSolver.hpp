@@ -246,7 +246,7 @@ private:
     /// Momentum solver; empty until initialize() (requires loaded mesh).
     std::optional<MomentumSolver> m_momentumSolver;
 
-    VTKWriter m_vtkWriter;  ///< VTK output writer (stub until Milestone 2).
+    VTKWriter m_vtkWriter;  ///< VTK output writer; format from output.vtk_format.
 
     // ── SA turbulence model (only active when solver.turbulence = SA) ─────────
     bool                            m_useSA{false};

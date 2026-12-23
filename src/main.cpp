@@ -82,7 +82,8 @@ int main(int argc, char* argv[])
         }
 
         // Write VTK output
-        VTKWriter writer;
+        VTKWriter writer(VTKWriter::parseFormat(
+            config.get<std::string>("output.vtk_format", "ascii")));
         writer.write(outDir + "/result.vtu",
                      solver.velocity().mesh(),
                      solver.pressure(),
