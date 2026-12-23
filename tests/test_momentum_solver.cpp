@@ -4,7 +4,9 @@
 #include "core/Mesh.hpp"
 #include "core/Field.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <gtest/gtest.h>
 #include <stdexcept>
 #include <utility>
@@ -460,7 +462,8 @@ TEST(MomentumSolver, SetMomentumSource_UniformFromRest_PredictorIsDtTimesSource)
     const Eigen::Vector2d S(2.0, -3.0);
     const double dt = 0.05;
 
-    for (const ConvectionScheme scheme : {ConvectionScheme::UPWIND, ConvectionScheme::CENTRAL})
+    for (const ConvectionScheme scheme :
+         {ConvectionScheme::UPWIND, ConvectionScheme::CENTRAL, ConvectionScheme::VAN_LEER})
     {
         MomentumSolver ms(mesh);
         Field<Eigen::Vector2d> uStar = zeroVelocity(mesh);
@@ -491,4 +494,195 @@ TEST(MomentumSolver, SetMomentumSource_UniformFromRest_PredictorIsDtTimesSource)
         for (int c = 0; c < mesh.numCells(); ++c)
             EXPECT_NEAR(uStar[c].norm(), 0.0, 1e-12);
     }
+}
+
+// ── MomentumSolver: van Leer TVD convection ──────────────────────────────────
+
+namespace
+{
+/// Flow at constant speed along one axis, carrying a scalar profile in the
+/// other velocity component. The profile varies only along the flow, so the
+/// exact convection term is speed · dφ/ds and the cross-flow faces cancel.
+struct AdvectionLine
+{
+    static constexpr int N = 12;
+
+    int    axis;   ///< Flow axis (0 = x, 1 = y)
+    double speed;  ///< Signed flow speed [m/s]
+    Mesh   mesh;
+
+    AdvectionLine(int flowAxis, double flowSpeed) : axis(flowAxis), speed(flowSpeed)
+    {
+        // Lx != Ly so that mixing up dx and dy would show.
+        if (axis == 0)
+            mesh.load(N, 4, 1.0, 2.0);
+        else
+            mesh.load(4, N, 2.0, 1.0);
+    }
+
+    [[nodiscard]] static double spacing() { return 1.0 / N; }
+    [[nodiscard]] static double centre(int k) { return (k + 0.5) * spacing(); }
+
+    [[nodiscard]] Eigen::Vector2d velocity(double phi) const
+    {
+        return axis == 0 ? Eigen::Vector2d(speed, phi) : Eigen::Vector2d(phi, speed);
+    }
+
+    [[nodiscard]] Field<Eigen::Vector2d> field(const std::vector<double>& profile) const
+    {
+        Field<Eigen::Vector2d> u(mesh, Eigen::Vector2d::Zero());
+        for (int i = 0; i < mesh.Nx(); ++i)
+            for (int j = 0; j < mesh.Ny(); ++j)
+                u(i, j) = velocity(profile[static_cast<std::size_t>(axis == 0 ? i : j)]);
+        return u;
+    }
+
+    /// Carried component in cell k along the flow, on cross-flow line m.
+    [[nodiscard]] double carried(const Field<Eigen::Vector2d>& u, int k, int m) const
+    {
+        return axis == 0 ? u(k, m).y() : u(m, k).x();
+    }
+
+    /// One explicit convection step: nu = 0, p = 0, alphaU = 1, so
+    /// u* = u - dt (u.grad)u.
+    [[nodiscard]] Field<Eigen::Vector2d> advance(MomentumSolver&               solver,
+                                                 const Field<Eigen::Vector2d>& u,
+                                                 double                        dt,
+                                                 ConvectionScheme              scheme) const
+    {
+        Field<Eigen::Vector2d> uStar(mesh, Eigen::Vector2d::Zero());
+        solver.solve(uStar, u, Field<double>(mesh, 0.0), dt, 1.0, 0.0, scheme);
+        return uStar;
+    }
+};
+
+/// Linear profile phi = 3 s at the cell centres.
+std::vector<double> linearProfile()
+{
+    std::vector<double> p;
+    for (int k = 0; k < AdvectionLine::N; ++k)
+        p.push_back(3.0 * AdvectionLine::centre(k));
+    return p;
+}
+}  // namespace
+
+TEST(MomentumSolver, VanLeer_LinearField_ExactDerivativeInInterior)
+{
+    const double dt = 0.01;
+    for (const int axis : {0, 1})
+        for (const double speed : {2.0, -2.0})
+        {
+            const AdvectionLine line(axis, speed);
+            MomentumSolver      solver(line.mesh);
+            const auto          u     = line.field(linearProfile());
+            const auto          uStar = line.advance(solver, u, dt, ConvectionScheme::VAN_LEER);
+
+            // Without boundary faces the far-upwind cell is missing for the
+            // face next to each end, so two cells per end are not exact.
+            for (int k = 2; k < AdvectionLine::N - 2; ++k)
+                for (int m = 0; m < 4; ++m)
+                {
+                    const double conv =
+                        (line.carried(u, k, m) - line.carried(uStar, k, m)) / dt;
+                    EXPECT_NEAR(conv, speed * 3.0, 1e-9)
+                        << "axis " << axis << " speed " << speed << " cell " << k;
+                }
+        }
+}
+
+TEST(MomentumSolver, VanLeer_LinearFieldDirichletEnds_ExactDerivativeInAllCells)
+{
+    // Dirichlet faces carrying the exact end values: the half-cell ghost
+    // construction reproduces the linear field, so no cell loses accuracy.
+    const double dt = 0.01;
+    for (const int axis : {0, 1})
+        for (const double speed : {2.0, -2.0})
+        {
+            const AdvectionLine line(axis, speed);
+            BoundaryCondition   bc;
+            bc.addPatch(axis == 0 ? "left" : "bottom",
+                        {BoundaryType::INLET, line.velocity(0.0)});
+            bc.addPatch(axis == 0 ? "right" : "top",
+                        {BoundaryType::INLET, line.velocity(3.0)});
+            MomentumSolver solver(line.mesh);
+            solver.setBoundaryFaces(bc.buildVelocityFaces(line.mesh),
+                                    bc.buildPressureFaces(line.mesh));
+
+            const auto u     = line.field(linearProfile());
+            const auto uStar = line.advance(solver, u, dt, ConvectionScheme::VAN_LEER);
+            for (int k = 0; k < AdvectionLine::N; ++k)
+                for (int m = 0; m < 4; ++m)
+                {
+                    const double conv =
+                        (line.carried(u, k, m) - line.carried(uStar, k, m)) / dt;
+                    EXPECT_NEAR(conv, speed * 3.0, 1e-9)
+                        << "axis " << axis << " speed " << speed << " cell " << k;
+                }
+        }
+}
+
+TEST(MomentumSolver, VanLeer_StepProfile_NoNewExtremaAndSharperThanUpwind)
+{
+    // Explicit Euler with this limiter is TVD for CFL <= 1/2 (Sweby 1984).
+    // Several steps are taken: on the initial jump the limiter is zero, so the
+    // limited correction only acts once the front has spread over a few cells.
+    constexpr int    STEPS = 6;
+    constexpr double TOL   = 1e-10;
+    const double     dt    = 0.5 * AdvectionLine::spacing();
+    for (const int axis : {0, 1})
+        for (const double speed : {1.0, -1.0})
+        {
+            const AdvectionLine line(axis, speed);
+            std::vector<double> step(static_cast<std::size_t>(AdvectionLine::N), 0.0);
+            // Three cells of upstream state, far enough from the outflow end.
+            for (int k = 0; k < 3; ++k)
+                step[static_cast<std::size_t>(speed > 0.0 ? k : AdvectionLine::N - 1 - k)] = 1.0;
+
+            MomentumSolver solver(line.mesh);
+            auto tvd    = line.field(step);
+            auto upwind = tvd;
+            for (int s = 0; s < STEPS; ++s)
+            {
+                tvd    = line.advance(solver, tvd, dt, ConvectionScheme::VAN_LEER);
+                upwind = line.advance(solver, upwind, dt, ConvectionScheme::UPWIND);
+
+                double variation = 0.0;
+                for (int k = 0; k < AdvectionLine::N; ++k)
+                {
+                    EXPECT_GE(line.carried(tvd, k, 0), -TOL)      << "step " << s << " cell " << k;
+                    EXPECT_LE(line.carried(tvd, k, 0), 1.0 + TOL) << "step " << s << " cell " << k;
+                    if (k > 0)
+                        variation += std::abs(line.carried(tvd, k, 0) - line.carried(tvd, k - 1, 0));
+                }
+                EXPECT_LE(variation, 1.0 + TOL) << "step " << s;
+            }
+
+            double maxJumpTvd = 0.0, maxJumpUpwind = 0.0;
+            for (int k = 1; k < AdvectionLine::N; ++k)
+            {
+                maxJumpTvd = std::max(
+                    maxJumpTvd, std::abs(line.carried(tvd, k, 0) - line.carried(tvd, k - 1, 0)));
+                maxJumpUpwind = std::max(
+                    maxJumpUpwind,
+                    std::abs(line.carried(upwind, k, 0) - line.carried(upwind, k - 1, 0)));
+            }
+            EXPECT_GT(maxJumpTvd, 1.2 * maxJumpUpwind) << "axis " << axis << " speed " << speed;
+        }
+}
+
+TEST(MomentumSolver, VanLeer_DivergentFlux_UniformComponentUnchanged)
+{
+    // u = (1 + x, 5): div(u) = 1, but a uniform component has no gradient. The
+    // -phi_P sum(F_f) part of the scheme must cancel the flux imbalance.
+    Mesh mesh = make4x4Mesh();
+    MomentumSolver solver(mesh);
+    Field<Eigen::Vector2d> u = zeroVelocity(mesh);
+    for (int i = 0; i < mesh.Nx(); ++i)
+        for (int j = 0; j < mesh.Ny(); ++j)
+            u(i, j) = Eigen::Vector2d(1.0 + mesh.getCellCenter(i, j).x(), 5.0);
+
+    Field<Eigen::Vector2d> uStar = zeroVelocity(mesh);
+    solver.solve(uStar, u, zeroPressure(mesh), 0.1, 1.0, 0.0, ConvectionScheme::VAN_LEER);
+    for (int c = 0; c < mesh.numCells(); ++c)
+        EXPECT_NEAR(uStar[c].y(), 5.0, 1e-10) << "cell " << c;
 }

@@ -16,6 +16,22 @@
 #include <utility>
 #include <vector>
 
+namespace
+{
+
+/// Limited correction ½ ψ(r) b of the van Leer scheme, with a = φ_C − φ_U,
+/// b = φ_D − φ_C and r = a/b. For r > 0, ½ ψ(r) b = r b/(1 + r) = a b/(a + b),
+/// half the harmonic mean of the two differences; for r <= 0 the limiter is
+/// zero. a·b > 0 implies a + b ≠ 0, so no division by zero is possible.
+/// Reference: van Leer (1974), J. Comput. Phys. 14.
+double vanLeerCorrection(double a, double b)
+{
+    const double product = a * b;
+    return product > 0.0 ? product / (a + b) : 0.0;
+}
+
+}  // namespace
+
 MomentumSolver::MomentumSolver(const Mesh& mesh)
     : m_mesh(&mesh)
 {
@@ -123,6 +139,17 @@ void MomentumSolver::computeExplicitSource(const Field<Eigen::Vector2d>& uOld,
         return;
     }
 
+    if (scheme == ConvectionScheme::VAN_LEER)
+    {
+        for (int c = 0; c < N; ++c)
+        {
+            bSrcX[c] = -(1.0 / rho) * gradP[c].x();
+            bSrcY[c] = -(1.0 / rho) * gradP[c].y();
+        }
+        subtractVanLeerConvection(uOld, bSrcX, bSrcY);
+        return;
+    }
+
     // First-order upwind (donor-cell) differencing.
     // For φ and direction x: if u_x ≥ 0, backward diff; if u_x < 0, forward diff.
     // At a Dirichlet boundary face the donor is the face value at half-cell
@@ -213,6 +240,109 @@ void MomentumSolver::computeExplicitSource(const Field<Eigen::Vector2d>& uOld,
 
         bSrcX[c] = -(ux_c * dux_dx + uy_c * dux_dy) - (1.0 / rho) * gradP[c].x();
         bSrcY[c] = -(ux_c * duy_dx + uy_c * duy_dy) - (1.0 / rho) * gradP[c].y();
+    }
+}
+
+void MomentumSolver::subtractVanLeerConvection(const Field<Eigen::Vector2d>& uOld,
+                                               Field<double>&                bSrcX,
+                                               Field<double>&                bSrcY) const
+{
+    const int  Nx            = m_mesh->Nx();
+    const int  Ny            = m_mesh->Ny();
+    const bool hasBoundaries = !m_velocityFaces.empty();
+
+    // Uniform grid: centre(0,0) sits half a cell from both boundaries.
+    GridLine row;  // cells of constant j, x-normal faces
+    row.stride = Ny;
+    row.count  = Nx;
+    row.axis   = 0;
+    row.h      = 2.0 * m_mesh->getCellCenter(0, 0).x();
+    for (int j = 0; j < Ny; ++j)
+    {
+        row.first = j;
+        if (hasBoundaries)
+        {
+            row.lower = m_westValue[static_cast<std::size_t>(j)];
+            row.upper = m_eastValue[static_cast<std::size_t>(j)];
+        }
+        subtractVanLeerLine(row, uOld, bSrcX, bSrcY);
+    }
+
+    GridLine column;  // cells of constant i, y-normal faces
+    column.stride = 1;
+    column.count  = Ny;
+    column.axis   = 1;
+    column.h      = 2.0 * m_mesh->getCellCenter(0, 0).y();
+    for (int i = 0; i < Nx; ++i)
+    {
+        column.first = i * Ny;
+        if (hasBoundaries)
+        {
+            column.lower = m_southValue[static_cast<std::size_t>(i)];
+            column.upper = m_northValue[static_cast<std::size_t>(i)];
+        }
+        subtractVanLeerLine(column, uOld, bSrcX, bSrcY);
+    }
+}
+
+void MomentumSolver::subtractVanLeerLine(const GridLine&               line,
+                                         const Field<Eigen::Vector2d>& uOld,
+                                         Field<double>&                bSrcX,
+                                         Field<double>&                bSrcY)
+{
+    const int last = line.first + (line.count - 1) * line.stride;
+
+    // Boundary faces. Dirichlet: u_f and φ_f are both the face value.
+    // Zero-gradient: φ_f = φ_P, so the face contributes nothing.
+    // A_f/V_P = 1/h; the outward normal is −axis at the lower end.
+    if (line.lower)
+    {
+        const double          flux = -(*line.lower)[line.axis] / line.h;
+        const Eigen::Vector2d dPhi = *line.lower - uOld[line.first];
+        bSrcX[line.first] -= flux * dPhi.x();
+        bSrcY[line.first] -= flux * dPhi.y();
+    }
+    if (line.upper)
+    {
+        const double          flux = (*line.upper)[line.axis] / line.h;
+        const Eigen::Vector2d dPhi = *line.upper - uOld[last];
+        bSrcX[last] -= flux * dPhi.x();
+        bSrcY[last] -= flux * dPhi.y();
+    }
+
+    // Interior faces between cell L and the next cell R along the line.
+    for (int k = 0; k < line.count - 1; ++k)
+    {
+        const int left  = line.first + k * line.stride;
+        const int right = left + line.stride;
+
+        // F_f A_f/V_P with linear interpolation; positive from L to R.
+        const double flux = 0.5 * (uOld[left][line.axis] + uOld[right][line.axis]) / line.h;
+
+        const bool forward  = flux >= 0.0;
+        const int  upwind   = forward ? left : right;
+        const int  downwind = forward ? right : left;
+        const bool atEnd    = forward ? k == 0 : k == line.count - 2;
+        const std::optional<Eigen::Vector2d>& endValue = forward ? line.lower : line.upper;
+
+        // a = φ_C − φ_U. When U lies beyond the boundary the ghost value
+        // φ_U = 2 φ_b − φ_C puts the face value half a cell from C, so
+        // a = 2 (φ_C − φ_b); a zero-gradient end has φ_U = φ_C, i.e. upwind.
+        Eigen::Vector2d a = Eigen::Vector2d::Zero();
+        if (!atEnd)
+            a = uOld[upwind] - uOld[upwind - (downwind - upwind)];
+        else if (endValue)
+            a = 2.0 * (uOld[upwind] - *endValue);
+
+        const Eigen::Vector2d b = uOld[downwind] - uOld[upwind];
+        const Eigen::Vector2d phiF(
+            uOld[upwind].x() + vanLeerCorrection(a.x(), b.x()),
+            uOld[upwind].y() + vanLeerCorrection(a.y(), b.y()));
+
+        bSrcX[left]  -= flux * (phiF.x() - uOld[left].x());
+        bSrcY[left]  -= flux * (phiF.y() - uOld[left].y());
+        bSrcX[right] += flux * (phiF.x() - uOld[right].x());
+        bSrcY[right] += flux * (phiF.y() - uOld[right].y());
     }
 }
 

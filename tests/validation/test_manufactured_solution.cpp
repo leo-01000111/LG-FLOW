@@ -22,7 +22,9 @@
  * removed before the norm.
  *
  * Expected velocity order: 2 for CENTRAL (central convection and diffusion),
- * 1 for UPWIND (first-order donor-cell convection, Ferziger & Peric eq. 4.24).
+ * 1 for UPWIND (first-order donor-cell convection, Ferziger & Peric eq. 4.24),
+ * slightly below 2 for VAN_LEER (TVD limiters drop to first order at smooth
+ * extrema; Sweby 1984, SIAM J. Numer. Anal. 21).
  * Pressure is expected to follow the velocity order. For CENTRAL that relies on
  * dp/dn = 0 at the walls (true for this solution): the solver's zero-gradient
  * pressure closure is then consistent, which it would not be for a general p.
@@ -284,6 +286,33 @@ TEST(ManufacturedSolution, Central_RefinementStudy_SecondOrderVelocity)
     EXPECT_LE(observedOrder(c.errV, f.errV), 2.3);
     EXPECT_GE(observedOrder(c.errP, f.errP), 1.8);
     EXPECT_LE(observedOrder(c.errP, f.errP), 2.3);
+}
+
+TEST(ManufacturedSolution, VanLeer_RefinementStudy_NearSecondOrderBelowUpwindError)
+{
+    const std::vector<LevelResult> results = refinementStudy("van_leer");
+    for (const LevelResult& r : results)
+        ASSERT_TRUE(r.converged) << "N = " << r.n << " did not converge";
+
+    // Measured 32 -> 64: u 1.85, v 1.87, p 1.87, rising with refinement. The
+    // limiter clips to upwind at the extrema of the sine profiles, which keeps
+    // the L2 order a little below 2 (Sweby 1984). The lower bound is well above
+    // anything a first-order scheme can reach.
+    const LevelResult& c = results[results.size() - 2];
+    const LevelResult& f = results.back();
+    EXPECT_GE(observedOrder(c.errU, f.errU), 1.7);
+    EXPECT_LE(observedOrder(c.errU, f.errU), 2.1);
+    EXPECT_GE(observedOrder(c.errV, f.errV), 1.7);
+    EXPECT_LE(observedOrder(c.errV, f.errV), 2.1);
+    EXPECT_GE(observedOrder(c.errP, f.errP), 1.7);
+    EXPECT_LE(observedOrder(c.errP, f.errP), 2.1);
+
+    // Same mesh, upwind: about 20 times larger velocity error at N = 32.
+    const LevelResult upwind = solveLevel(c.n, "upwind");
+    ASSERT_TRUE(upwind.converged);
+    EXPECT_LT(c.errU, 0.1 * upwind.errU);
+    EXPECT_LT(c.errV, 0.1 * upwind.errV);
+    EXPECT_LT(c.errP, 0.1 * upwind.errP);
 }
 
 TEST(ManufacturedSolution, Upwind_RefinementStudy_FirstOrderVelocity)

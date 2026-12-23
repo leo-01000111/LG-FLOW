@@ -19,8 +19,12 @@
  * Defined here so both MomentumSolver and NavierStokesSolver share the same enum.
  * UPWIND:  First-order donor-cell (upwind) — unconditionally stable.
  * CENTRAL: Second-order Gauss face-average — more accurate, less dissipative.
+ * VAN_LEER: Face-based TVD scheme, upwind plus a limited central correction
+ *           (van Leer limiter) — second order where the solution is smooth and
+ *           monotone, falls back to upwind at extrema, so it stays bounded at
+ *           cell Peclet numbers where CENTRAL diverges.
  */
-enum class ConvectionScheme { CENTRAL, UPWIND };
+enum class ConvectionScheme { CENTRAL, UPWIND, VAN_LEER };
 
 /**
  * @brief Solves the semi-implicit momentum predictor step of SIMPLE.
@@ -34,7 +38,7 @@ enum class ConvectionScheme { CENTRAL, UPWIND };
  *   b_P   = (V_P/dt) φ^k_P  −  V_P (u·∇)φ|^k_P  −  V_P (1/ρ) ∂p^k/∂φ_P
  *
  * - Viscous diffusion: implicit (central, 2nd order) — removes explicit CFL constraint.
- * - Convection: explicit (upwind or central, selected per call).
+ * - Convection: explicit (upwind, central or van Leer TVD, selected per call).
  * - Boundary faces: once setBoundaryFaces() has been called, Dirichlet faces
  *   (walls, inlets) contribute the wall-normal viscous flux ν·A·(u_b − u_P)/d_b
  *   with d_b the half-cell distance to the face, upwind convection uses the face
@@ -72,7 +76,7 @@ public:
      * @brief Sets or clears an explicit volumetric momentum source.
      *
      * The source is an acceleration per cell [m/s^2], added to the explicit
-     * right-hand side of every subsequent solve() (both overloads, both
+     * right-hand side of every subsequent solve() (both overloads, all
      * convection schemes), evaluated at cell centres (midpoint rule). It does
      * not enter the matrix, so the cached factorisation stays valid.
      * Passing std::nullopt removes the source.
@@ -97,7 +101,7 @@ public:
      * @param dt        Effective time step [s]. Must be > 0.
      * @param rho       Fluid density [kg/m³]. Must be > 0.
      * @param nu        Kinematic viscosity [m²/s]. Must be >= 0.
-     * @param scheme    Convection scheme (UPWIND or CENTRAL).
+     * @param scheme    Convection scheme (UPWIND, CENTRAL or VAN_LEER).
      * @param alphaU    Velocity under-relaxation factor in (0, 1]. Default 1.0 (no relaxation).
      * @throws std::invalid_argument on bad parameter values.
      * @throws std::runtime_error if the linear solve fails or produces non-finite values.
@@ -125,7 +129,7 @@ public:
      *  @param pressure    Pressure field p^k from the previous SIMPLE iteration.
      *  @param dt          Effective time step [s]. Must be > 0.
      *  @param rho         Fluid density [kg/m³]. Must be > 0.
-     *  @param scheme      Convection scheme (UPWIND or CENTRAL).
+     *  @param scheme      Convection scheme (UPWIND, CENTRAL or VAN_LEER).
      *  @param alphaU      Velocity under-relaxation factor in (0, 1]. Default 1.0.
      *  @throws std::invalid_argument on bad parameter values.
      *  @throws std::runtime_error if the linear solve fails or produces non-finite values.
@@ -157,6 +161,59 @@ private:
                                Field<double>&                bSrcY) const;
 
     /**
+     * @brief Subtracts the van Leer TVD convection term (u·∇)u from the explicit source.
+     *
+     * Evaluates, on the uniform grid,
+     *
+     *   conv_P = (1/V_P) Σ_f F_f (φ_f − φ_P),   F_f = (u_f·n_out) A_f
+     *
+     * with u_f from linear interpolation (the face value on Dirichlet faces) and
+     *
+     *   φ_f = φ_C + ½ ψ(r) (φ_D − φ_C),   r = (φ_C − φ_U)/(φ_D − φ_C),
+     *   ψ(r) = (r + |r|)/(1 + |r|)
+     *
+     * where C, D and U are the upwind, downwind and far-upwind cells. Subtracting
+     * φ_P Σ_f F_f gives div(uφ) − φ div(u) = (u·∇)φ, the same non-conservative
+     * form as the other two schemes: a uniform φ has no convection even while the
+     * interpolated face fluxes do not sum to zero.
+     *
+     * References: van Leer (1974), J. Comput. Phys. 14 (limiter); Sweby (1984),
+     * SIAM J. Numer. Anal. 21 (TVD region); Versteeg & Malalasekera (2007),
+     * 2nd ed., Ch. 5 (face-value form on a finite-volume grid).
+     *
+     * @param uOld  Velocity u^k [m/s], both the convecting and convected field.
+     * @param bSrcX In/out: x-component source [m/s²].
+     * @param bSrcY In/out: y-component source [m/s²].
+     */
+    void subtractVanLeerConvection(const Field<Eigen::Vector2d>& uOld,
+                                   Field<double>&                bSrcX,
+                                   Field<double>&                bSrcY) const;
+
+    /// One grid line of cells for the face loop of subtractVanLeerConvection().
+    struct GridLine
+    {
+        int    first{0};   ///< Index of the first cell (west or south end)
+        int    stride{1};  ///< Index step to the next cell along the line
+        int    count{0};   ///< Number of cells on the line
+        int    axis{0};    ///< Velocity component along the line (0 = x, 1 = y)
+        double h{0.0};     ///< Cell size along the line [m]
+        std::optional<Eigen::Vector2d> lower;  ///< Dirichlet face value before the first cell
+        std::optional<Eigen::Vector2d> upper;  ///< Dirichlet face value after the last cell
+    };
+
+    /**
+     * @brief Subtracts the van Leer convection of the faces normal to one grid line.
+     * @param line  Cells and end-face closure of the line.
+     * @param uOld  Velocity u^k [m/s].
+     * @param bSrcX In/out: x-component source [m/s²].
+     * @param bSrcY In/out: y-component source [m/s²].
+     */
+    static void subtractVanLeerLine(const GridLine&               line,
+                                    const Field<Eigen::Vector2d>& uOld,
+                                    Field<double>&                bSrcX,
+                                    Field<double>&                bSrcY);
+
+    /**
      * @brief Adds the user momentum source, if any, to the explicit source.
      * @param bSrcX In/out: x-component source [m/s^2].
      * @param bSrcY In/out: y-component source [m/s^2].
@@ -171,8 +228,8 @@ private:
     std::vector<VelocityBoundaryFace> m_velocityFaces;  ///< Empty → legacy zero-gradient
     std::vector<PressureBoundaryFace> m_pressureFaces;  ///< Same order as m_velocityFaces
 
-    /// Dirichlet face velocity on each side, for upwind donor values at the
-    /// boundary; std::nullopt where the face is zero-gradient.
+    /// Dirichlet face velocity on each side, for upwind donor and van Leer face
+    /// values at the boundary; std::nullopt where the face is zero-gradient.
     /// West/east indexed by j (size Ny), south/north by i (size Nx).
     std::vector<std::optional<Eigen::Vector2d>> m_westValue, m_eastValue;
     std::vector<std::optional<Eigen::Vector2d>> m_southValue, m_northValue;

@@ -1,6 +1,8 @@
 #include "solver/NavierStokesSolver.hpp"
 #include "utils/Config.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <gtest/gtest.h>
@@ -91,6 +93,29 @@ TEST(NavierStokesSolverConvection, CentralScheme_CaseInsensitive)
     Config cfg = minimalConfig("conv_central_upper.cfg",
                                "solver.convection_scheme", "CENTRAL");
     EXPECT_NO_THROW(NavierStokesSolver solver(cfg));
+}
+
+TEST(NavierStokesSolverConvection, VanLeerScheme_StepDiffersFromUpwind)
+{
+    // Parsed case-insensitively, and the choice reaches the momentum solver:
+    // from the second step on the velocity is non-uniform and the schemes differ.
+    NavierStokesSolver vanLeer(minimalConfig("conv_van_leer.cfg",
+                                             "solver.convection_scheme", "Van_Leer"));
+    NavierStokesSolver upwind(minimalConfig("conv_van_leer_ref.cfg",
+                                            "solver.convection_scheme", "upwind"));
+    vanLeer.initialize();
+    upwind.initialize();
+    for (int s = 0; s < 20; ++s)
+    {
+        ASSERT_NO_THROW(vanLeer.step(0.01));
+        ASSERT_NO_THROW(upwind.step(0.01));
+    }
+    EXPECT_TRUE(std::isfinite(vanLeer.velocityResidual()));
+
+    double maxDiff = 0.0;
+    for (int c = 0; c < vanLeer.velocity().mesh().numCells(); ++c)
+        maxDiff = std::max(maxDiff, (vanLeer.velocity()[c] - upwind.velocity()[c]).norm());
+    EXPECT_GT(maxDiff, 1e-6);
 }
 
 TEST(NavierStokesSolverConvection, DefaultScheme_IsUpwind_StepProducesFiniteResult)

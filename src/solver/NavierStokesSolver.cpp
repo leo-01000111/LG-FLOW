@@ -109,9 +109,12 @@ NavierStokesSolver::NavierStokesSolver(const Config& config)
             m_convScheme = ConvectionScheme::UPWIND;
         else if (scheme == "CENTRAL")
             m_convScheme = ConvectionScheme::CENTRAL;
+        else if (scheme == "VAN_LEER")
+            m_convScheme = ConvectionScheme::VAN_LEER;
         else
             throw std::invalid_argument(
-                "NavierStokesSolver: solver.convection_scheme must be 'upwind' or 'central'"
+                "NavierStokesSolver: solver.convection_scheme must be 'upwind', 'central'"
+                " or 'van_leer'"
                 " (got '" + config.get<std::string>("solver.convection_scheme", "") + "')");
     }
 

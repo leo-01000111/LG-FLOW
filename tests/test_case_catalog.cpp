@@ -147,13 +147,13 @@ TEST(CaseCatalog, Scan_NonCfgFiles_Ignored)
     EXPECT_EQ(CaseCatalog::scan(t.root()).size(), 1u);
 }
 
-TEST(CaseCatalog, Scan_RealCasesDirectory_FindsFiveRunnableCases)
+TEST(CaseCatalog, Scan_RealCasesDirectory_FindsSixRunnableCases)
 {
     if (!fs::is_directory("cases"))
         GTEST_SKIP() << "cases/ not found relative to the working directory";
 
     const auto entries = CaseCatalog::scan("cases");
-    ASSERT_EQ(entries.size(), 5u);
+    ASSERT_EQ(entries.size(), 6u);
 
     std::vector<std::string> titles;
     for (const auto& e : entries)
@@ -168,6 +168,7 @@ TEST(CaseCatalog, Scan_RealCasesDirectory_FindsFiveRunnableCases)
     EXPECT_TRUE(has("Lid-driven cavity Re=100, 64x64"));
     EXPECT_TRUE(has("Lid-driven cavity Re=100 (Ghia check)"));
     EXPECT_TRUE(has("Lid-driven cavity Re=1000 (Ghia check)"));
+    EXPECT_TRUE(has("Lid-driven cavity Re=1000, van Leer (Ghia check)"));
     EXPECT_TRUE(has("Channel flow Re=100"));
     EXPECT_TRUE(has("Flat plate, Spalart-Allmaras (experimental)"));
 }

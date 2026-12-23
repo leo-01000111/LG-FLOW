@@ -47,6 +47,15 @@ add_test(
 )
 set_tests_properties(GhiaRe1000 PROPERTIES TIMEOUT 900 LABELS "slow;validation")
 
+# ── Ghia Re=1000 cavity (64x64 van Leer TVD, ~1 min) ─────────────────────────
+# Same mesh and solver settings as GhiaRe1000, thresholds set for van Leer.
+add_test(
+    NAME GhiaRe1000VanLeer
+    COMMAND lgflow_validate_lid cases/lid_driven_cavity/case_validate_re1000_van_leer.cfg 20000
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
+set_tests_properties(GhiaRe1000VanLeer PROPERTIES TIMEOUT 900 LABELS "slow;validation")
+
 # ── Poiseuille channel refinement study (separate executable) ────────────────
 # Kept separate from the Ghia executable so it can be run, filtered and timed
 # on its own. Time budget: environment variable LGFLOW_VALIDATION_BUDGET_S
@@ -85,7 +94,8 @@ add_test(
 set_tests_properties(PoiseuilleChannel PROPERTIES TIMEOUT 2400 LABELS "slow;validation")
 
 # ── Manufactured-solution order-of-accuracy study (separate executable) ──────
-# Roache (2002), J. Fluids Eng. 124(1). Central and upwind, 16/32/64 cells.
+# Roache (2002), J. Fluids Eng. 124(1). Central, van Leer and upwind,
+# 16/32/64 cells.
 add_executable(lgflow_mms_validation
     test_manufactured_solution.cpp
 )
