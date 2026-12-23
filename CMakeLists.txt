@@ -119,39 +119,25 @@ if(SFML_FOUND)
         SFML::Graphics
         SFML::Window
         SFML::System)
-    # SFML 3 on Windows: copy DLLs next to the executable.
-    # $<TARGET_RUNTIME_DLLS> only captures direct link dependencies; SFML's
-    # transitive deps (freetype → brotli/bz2/libpng/zlib) must be copied
-    # separately via a glob over the vcpkg bin directory.
+    # SFML 3 on Windows: copy next to the executable exactly the DLLs it loads.
+    # $<TARGET_RUNTIME_DLLS> misses SFML's transitive dependencies (freetype and
+    # its libraries), so cmake/RuntimeDlls.cmake walks the import tables. They
+    # are searched for next to SFML's own DLL, which is the config-specific
+    # vcpkg bin directory, with or without the vcpkg toolchain file.
     if(WIN32)
-        add_custom_command(TARGET lgflow_ui POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different
-                $<TARGET_RUNTIME_DLLS:lgflow_ui>
-                $<TARGET_FILE_DIR:lgflow_ui>
-            COMMAND_EXPAND_LISTS)
-        # Copy transitive DLL dependencies that TARGET_RUNTIME_DLLS misses.
-        # (SFML Graphics → freetype → brotli, bz2, libpng, zlib)
-        # A small CMake -P script avoids the file(GLOB)-vs-generator-expression
-        # evaluation-order problem: the script runs at build time with the
-        # correct config-specific vcpkg bin directory passed as a variable.
-        if(DEFINED VCPKG_INSTALLED_DIR)
-            file(WRITE "${CMAKE_BINARY_DIR}/copy_vcpkg_dlls.cmake" [[
-file(GLOB dlls "${VCPKG_BIN}/*.dll")
-foreach(dll ${dlls})
-    get_filename_component(name "${dll}" NAME)
-    set(dest "${DEST}/${name}")
-    if(NOT EXISTS "${dest}" OR "${dll}" IS_NEWER_THAN "${dest}")
-        file(COPY_FILE "${dll}" "${dest}" ONLY_IF_DIFFERENT)
-    endif()
-endforeach()
-]])
-            add_custom_command(TARGET lgflow_ui POST_BUILD
-                COMMAND ${CMAKE_COMMAND}
-                    "-DVCPKG_BIN=$<IF:$<CONFIG:Debug>,${VCPKG_INSTALLED_DIR}/x64-windows/debug/bin,${VCPKG_INSTALLED_DIR}/x64-windows/bin>"
-                    "-DDEST=$<TARGET_FILE_DIR:lgflow_ui>"
-                    -P "${CMAKE_BINARY_DIR}/copy_vcpkg_dlls.cmake"
-                COMMENT "Copying vcpkg transitive DLLs ($<CONFIG>)")
+        set(lgflow_dumpbin "")
+        if(MSVC)
+            get_filename_component(lgflow_msvc_bin "${CMAKE_LINKER}" DIRECTORY)
+            set(lgflow_dumpbin "${lgflow_msvc_bin}/dumpbin.exe")
         endif()
+        add_custom_command(TARGET lgflow_ui POST_BUILD
+            COMMAND ${CMAKE_COMMAND}
+                "-DEXE=$<TARGET_FILE:lgflow_ui>"
+                "-DSEARCH_DIRS=$<TARGET_FILE_DIR:SFML::Graphics>"
+                "-DDUMPBIN=${lgflow_dumpbin}"
+                -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/RuntimeDlls.cmake"
+            COMMENT "Copying runtime DLLs ($<CONFIG>)"
+            VERBATIM)
     endif()
     message(STATUS "LG-Flow: SFML UI target enabled (lgflow_ui)")
 else()

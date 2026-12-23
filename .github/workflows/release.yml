@@ -91,6 +91,9 @@ jobs:
         shell: pwsh
         run: |
           $dir = "lgflow-$($env:TAG.TrimStart('v'))-windows-x64"
+          # lgflow_ui needs a window, so check its DLLs are all there instead.
+          cmake "-DEXE=$PWD/$dir/lgflow_ui.exe" -P cmake/RuntimeDlls.cmake
+          if ($LASTEXITCODE -ne 0) { throw "lgflow_ui.exe has missing DLLs in the package" }
           Push-Location $dir
           # A short Re=100 cavity run from the packaged cases/ folder; only
           # checks that the zip's executables and DLLs load and run.
