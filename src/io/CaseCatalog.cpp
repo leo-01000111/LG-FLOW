@@ -1,6 +1,6 @@
 #include "io/CaseCatalog.hpp"
 
-#include "mesh/ShapeMesher.hpp"
+#include "solver/UnstructuredNavierStokesSolver.hpp"
 #include "solver/Turbulence.hpp"
 #include "utils/Config.hpp"
 #include "utils/Logger.hpp"
@@ -56,10 +56,10 @@ std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot, bool withSha
                                    "' (unstructured mesh, mesh.file is set)");
                 continue;
             }
-            if (!withShapes && ShapeMesher::hasShape(cfg))
+            if (!withShapes && UnstructuredNavierStokesSolver::isNeeded(cfg))
             {
                 Logger::get().info("CaseCatalog: skipping '" + path +
-                                   "' (shape in the domain)");
+                                   "' (a shape in the domain, or heat)");
                 continue;
             }
 #ifndef LGFLOW_EXPERIMENTAL

@@ -95,6 +95,8 @@ FieldKind sectionField(const SectionSpec& spec)
         return FieldKind::SPEED;
     case SectionQuantity::PRESSURE:
         return FieldKind::PRESSURE;
+    case SectionQuantity::TEMPERATURE:
+        return FieldKind::TEMPERATURE;
     case SectionQuantity::VELOCITY:
         break;
     }

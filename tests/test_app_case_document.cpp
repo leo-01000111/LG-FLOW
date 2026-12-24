@@ -26,7 +26,7 @@ TEST(CaseDocument, Value_ShippedCavity_ReadsFileAliasAndDefaults)
     EXPECT_EQ(document.maxIterations(), 5000);
     EXPECT_EQ(document.value("=re"), "100");
     EXPECT_TRUE(document.problems().empty());
-    EXPECT_EQ(document.objectName(SettingsTable::objects()[4]), "Lid");
+    EXPECT_EQ(document.objectName(SettingsTable::objects()[5]), "Lid");
 }
 
 TEST(CaseDocument, SetValue_BackToLoaded_RemovesTheEdit)
@@ -144,4 +144,30 @@ TEST(CaseDocument, Problem_ShapeSettings_AreCheckedTogether)
     document.setValue("shape.x", "0.05");  // sticks out of the domain
     EXPECT_FALSE(document.problem(*SettingsTable::find("shape.type")).isEmpty());
     EXPECT_TRUE(document.shapeOutline().empty());
+}
+
+TEST(CaseDocument, Heat_WallConditions_FollowTheKeysPresent)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/heated_cavity/case_ra1e5.cfg");
+    EXPECT_TRUE(document.hasHeat());
+    EXPECT_TRUE(document.blockingProblems().empty());
+    EXPECT_NEAR(document.value("=ra").toDouble(), 1e5, 500.0);
+    EXPECT_EQ(document.value("=pr"), "0.7101");
+    EXPECT_EQ(document.value("bc.left.thermal"), "temperature");
+    EXPECT_EQ(document.value("bc.top.thermal"), "insulated");
+    EXPECT_TRUE(document.isVisible(*SettingsTable::find("bc.left.temperature")));
+    EXPECT_FALSE(document.isVisible(*SettingsTable::find("bc.left.heat_flux")));
+    EXPECT_FALSE(document.isVisible(*SettingsTable::find("bc.top.temperature")));
+    EXPECT_FALSE(document.section().reference);
+
+    // Both walls heated: a steady run then has no answer.
+    document.setValue("bc.left.thermal", "heat_flux");
+    document.setValue("bc.right.thermal", "insulated");
+    ASSERT_EQ(document.blockingProblems().size(), 1u);
+    EXPECT_EQ(document.blockingProblems()[0].setting->key, "heat.enabled");
+
+    document.setValue("heat.enabled", "false");
+    EXPECT_FALSE(document.isVisible(*SettingsTable::find("heat.conductivity")));
+    EXPECT_FALSE(document.isVisible(*SettingsTable::find("bc.left.thermal")));
 }

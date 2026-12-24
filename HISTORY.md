@@ -1108,3 +1108,21 @@ Rules:
 - Risks/TODOs:
   - Export results writes the uniform grid, not the triangles. `lgflow` writes the triangles.
   - The older `lgflow_ui` does not list cases with a shape.
+
+## 2026-12-24 (Europe/Warsaw) - Heat
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `HeatTransfer` solves the temperature inside the unstructured solver, after the pressure
+    correction, with the same schemes as the momentum equation. Buoyancy (Boussinesq) enters
+    the next momentum predictor.
+  - Cases with heat and no shape run on `rectangleMesh`, so there is one heat implementation.
+    The structured solver has none.
+- Validation:
+  - Exact for conduction through a slab on quadrilaterals, distorted quadrilaterals and
+    triangles; second order in time for a decaying cosine.
+  - `HeatedCavity`: average Nusselt numbers 1.118, 2.248, 4.544 and 8.975 on 80 x 80 cells for
+    Ra = 10^3 to 10^6; de Vahl Davis has 1.118, 2.243, 4.519 and 8.800.
+- Risks/TODOs:
+  - Low Rayleigh numbers converge slowly (about 2 000 iterations at Ra = 10^3 on 80 x 80).
+  - No conduction inside solids yet.

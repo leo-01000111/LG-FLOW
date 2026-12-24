@@ -97,7 +97,8 @@ VtkFormat VTKWriter::parseFormat(std::string_view name)
 void VTKWriter::write(const std::string&            filename,
                       const Mesh&                   mesh,
                       const Field<double>&          pressureField,
-                      const Field<Eigen::Vector2d>& velocityField)
+                      const Field<Eigen::Vector2d>& velocityField,
+                      const Field<double>*          temperatureField)
 {
     // Validate mesh/field size compatibility before touching the filesystem.
     if (pressureField.size() != mesh.numCells())
@@ -212,25 +213,30 @@ void VTKWriter::write(const std::string&            filename,
     // ── Cell data arrays ──────────────────────────────────────────────────────
     out << "      <CellData>\n";
 
-    // Pressure (scalar [Pa])
-    out << "        <DataArray type=\"Float64\" Name=\"pressure\""
-           " NumberOfComponents=\"1\" format=\"" << format << "\">\n";
-    if (binary)
-    {
-        std::vector<double> p;
-        p.reserve(static_cast<std::size_t>(Nc));
-        for (int i = 0; i < Nx; ++i)
-            for (int j = 0; j < Ny; ++j)
-                p.push_back(pressureField(i, j));
-        writeBinaryBody(out, p);
-    }
-    else
-    {
-        for (int i = 0; i < Nx; ++i)
-            for (int j = 0; j < Ny; ++j)
-                out << "          " << pressureField(i, j) << "\n";
-    }
-    out << "        </DataArray>\n";
+    // Scalars: pressure [Pa] and temperature [K]
+    const auto writeScalar = [&](const char* name, const Field<double>& field) {
+        out << "        <DataArray type=\"Float64\" Name=\"" << name
+            << "\" NumberOfComponents=\"1\" format=\"" << format << "\">\n";
+        if (binary)
+        {
+            std::vector<double> values;
+            values.reserve(static_cast<std::size_t>(Nc));
+            for (int i = 0; i < Nx; ++i)
+                for (int j = 0; j < Ny; ++j)
+                    values.push_back(field(i, j));
+            writeBinaryBody(out, values);
+        }
+        else
+        {
+            for (int i = 0; i < Nx; ++i)
+                for (int j = 0; j < Ny; ++j)
+                    out << "          " << field(i, j) << "\n";
+        }
+        out << "        </DataArray>\n";
+    };
+    writeScalar("pressure", pressureField);
+    if (temperatureField)
+        writeScalar("temperature", *temperatureField);
 
     // Velocity (3-component vector: Vx, Vy, 0 [m/s])
     out << "        <DataArray type=\"Float64\" Name=\"velocity\""
@@ -272,7 +278,8 @@ void VTKWriter::write(const std::string&            filename,
 void VTKWriter::write(const std::string&                        filename,
                       const UnstructuredMesh&                   mesh,
                       const UnstructuredField<double>&          pressureField,
-                      const UnstructuredField<Eigen::Vector2d>& velocityField)
+                      const UnstructuredField<Eigen::Vector2d>& velocityField,
+                      const UnstructuredField<double>*          temperatureField)
 {
     static constexpr int VTK_TRIANGLE = 5;
     static constexpr int VTK_QUAD     = 9;
@@ -348,6 +355,13 @@ void VTKWriter::write(const std::string&                        filename,
     out << "LOOKUP_TABLE default\n";
     for (int ci = 0; ci < Nc; ++ci)
         out << pressureField[CellId{ci}] << "\n";
+
+    if (temperatureField)
+    {
+        out << "SCALARS temperature float 1\nLOOKUP_TABLE default\n";
+        for (int ci = 0; ci < Nc; ++ci)
+            out << (*temperatureField)[CellId{ci}] << "\n";
+    }
 
     // Velocity vector field (3-component with z=0)
     out << "VECTORS velocity float\n";

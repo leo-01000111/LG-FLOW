@@ -453,6 +453,7 @@ void MainWindow::documentChanged()
     for (const Eigen::Vector2d& p : m_document.shapeOutline())
         outline << QPointF(p.x(), p.y());
     m_centre->setShape(outline);
+    m_centre->setHeat(m_document.hasHeat());
     m_dock->residuals()->setTolerances(m_document.value("solver.tolerance").toDouble(),
                           m_document.value("solver.tolerance_continuity").toDouble());
     updateSelection();
@@ -542,6 +543,11 @@ void MainWindow::updateStatus()
                 speed = std::max(speed, std::abs(c.u));
         reynolds = QString("Re %1 shown").arg(speed * m_snapshot->size / m_snapshot->nu, 0, 'g', 4);
     }
+    // A flow that only buoyancy drives has no speed of its own.
+    if (m_snapshot && m_snapshot->nu > 0.0 ? m_snapshot->rayleigh > 0.0 : m_document.hasHeat())
+        reynolds = m_snapshot && m_snapshot->rayleigh > 0.0
+                       ? QString("Ra %1 shown").arg(m_snapshot->rayleigh, 0, 'g', 4)
+                       : "Ra " + m_document.value("=ra");
     m_reLabel->setText(reynolds);
 
     double progress = 0.0;

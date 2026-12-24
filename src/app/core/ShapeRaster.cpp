@@ -96,6 +96,8 @@ void ShapeRaster::fill(const UnstructuredNavierStokesSolver& solver, FlowSnapsho
     snapshot.u.assign(m_cell.size(), 0.0);
     snapshot.v.assign(m_cell.size(), 0.0);
     snapshot.p.assign(m_cell.size(), 0.0);
+    const HeatTransfer* heat = solver.heat();
+    snapshot.t.assign(heat ? m_cell.size() : 0, 0.0);
     for (int i = 0; i < m_nx; ++i)
         for (int j = 0; j < m_ny; ++j)
         {
@@ -107,10 +109,17 @@ void ShapeRaster::fill(const UnstructuredNavierStokesSolver& solver, FlowSnapsho
             snapshot.u[k]           = u.x();
             snapshot.v[k]           = u.y();
             snapshot.p[k]           = solver.pressureAt(CellId{m_cell[k]}, x);
+            if (heat)
+                snapshot.t[k] = heat->temperatureAt(CellId{m_cell[k]}, x);
         }
     for (std::size_t k = 0; k < m_cell.size(); ++k)
         if (m_cell[k] < 0 && m_nearest[k] >= 0)
-            snapshot.p[k] = snapshot.p[static_cast<std::size_t>(m_nearest[k])];
+        {
+            const auto from = static_cast<std::size_t>(m_nearest[k]);
+            snapshot.p[k]   = snapshot.p[from];
+            if (heat)
+                snapshot.t[k] = snapshot.t[from];
+        }
 }
 
 std::vector<QLineF> ShapeRaster::edges(const UnstructuredMesh& mesh)

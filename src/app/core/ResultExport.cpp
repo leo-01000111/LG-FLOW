@@ -22,14 +22,17 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
     mesh.load(snapshot.nx, snapshot.ny, snapshot.lx, snapshot.ly);
     Field<double>          pressure(mesh);
     Field<Eigen::Vector2d> velocity(mesh);
+    Field<double>          temperature(mesh);
     for (int c = 0; c < mesh.numCells(); ++c)
     {
         const auto k = static_cast<std::size_t>(c);
         pressure[c]  = snapshot.p.at(k);
         velocity[c]  = Eigen::Vector2d(snapshot.u.at(k), snapshot.v.at(k));
+        if (!snapshot.t.empty())
+            temperature[c] = snapshot.t.at(k);
     }
     writer.write(QDir(folder).filePath("result.vtu").toLocal8Bit().toStdString(), mesh, pressure,
-                 velocity);
+                 velocity, snapshot.t.empty() ? nullptr : &temperature);
 
     const QString history = QDir(folder).filePath("history.csv");
     std::ofstream out{std::filesystem::path(history.toStdWString())};
@@ -44,4 +47,7 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
 
     writeWallForces(std::filesystem::path(QDir(folder).filePath("forces.csv").toStdWString()),
                     snapshot.forces);
+    if (!snapshot.heat.empty())
+        writeWallHeat(std::filesystem::path(QDir(folder).filePath("heat.csv").toStdWString()),
+                      snapshot.heat);
 }

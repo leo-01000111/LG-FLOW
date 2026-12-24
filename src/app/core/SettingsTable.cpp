@@ -102,7 +102,46 @@ std::vector<Setting> buildSettings()
         derived("=re", "fluid", "Flow", "Reynolds number", "",
                 "Largest boundary speed times the height of the domain, or of the shape if there "
                 "is one, over kinematic viscosity."),
+
+        choice("heat.enabled", "heat", "Heat", "Temperature", "false",
+               {{"false", "Off"}, {"true", "On"}},
+               "Solves for the temperature. Warm fluid is lighter and rises."),
+        positive("heat.conductivity", "heat", "Fluid", "Conductivity", "W/(m·K)", "0.01",
+                 "Thermal conductivity. Air has about 0.026."),
+        positive("heat.specific_heat", "heat", "Fluid", "Specific heat", "J/(kg·K)", "1",
+                 "Heat needed to warm 1 kg by 1 K at constant pressure. Air has about 1006."),
+        real("heat.expansion", "heat", "Fluid", "Thermal expansion", "1/K", "0.0034", -UNBOUNDED,
+             UNBOUNDED, false,
+             "Relative change of volume per kelvin. For a gas, 1 over the temperature in K."),
+        derived("=pr", "heat", "Fluid", "Prandtl number", "",
+                "Kinematic viscosity over thermal diffusivity. Air has about 0.71."),
+        real("heat.reference_temperature", "heat", "Buoyancy", "Reference temperature", "K",
+             "293.15", -UNBOUNDED, UNBOUNDED, false,
+             "Temperature at the start, and the one at which the fluid neither rises nor sinks."),
+        real("heat.gravity_x", "heat", "Buoyancy", "Gravity x", "m/s²", "0", -UNBOUNDED,
+             UNBOUNDED, false, "Acceleration of gravity to the right."),
+        real("heat.gravity_y", "heat", "Buoyancy", "Gravity y", "m/s²", "-9.81", -UNBOUNDED,
+             UNBOUNDED, false, "Acceleration of gravity upwards, so it is normally negative."),
+        derived("=ra", "heat", "Buoyancy", "Rayleigh number", "",
+                "Strength of buoyancy against viscosity and conduction, from the largest "
+                "temperature difference and the height of the domain, or of the shape if there is "
+                "one."),
     };
+    const auto addThermal = [&rows](const QString& object) {
+        const QString prefix = "bc." + object + ".";
+        rows.push_back(choice(prefix + "thermal", object, "Heat", "Wall is", "insulated",
+                              {{"insulated", "Insulated"},
+                               {"temperature", "At a temperature"},
+                               {"heat_flux", "Heated"}},
+                              "What the wall does to the heat."));
+        rows.push_back(real(prefix + "temperature", object, "Heat", "Temperature", "K", "293.15",
+                            -UNBOUNDED, UNBOUNDED, false,
+                            "Temperature of the wall, or of the fluid that comes in."));
+        rows.push_back(real(prefix + "heat_flux", object, "Heat", "Heat flux", "W/m²", "0",
+                            -UNBOUNDED, UNBOUNDED, false,
+                            "Heat into the fluid. Negative cools it."));
+    };
+    addThermal("shape");
 
     const std::vector<Choice> types{{"WALL", "Wall"},
                                     {"INLET", "Inlet"},
@@ -121,6 +160,7 @@ std::vector<Setting> buildSettings()
                             -UNBOUNDED, UNBOUNDED, false, "Velocity in x on this boundary."));
         rows.push_back(real(prefix + "value_y", side, "Condition", "Vertical speed", "m/s", "0",
                             -UNBOUNDED, UNBOUNDED, false, "Velocity in y on this boundary."));
+        addThermal(side);
     }
 
     const std::vector<Setting> solution{
@@ -128,7 +168,7 @@ std::vector<Setting> buildSettings()
                {{"upwind", "Upwind"}, {"van_leer", "Van Leer"}, {"central", "Central"},
                 {"linear_upwind", "Linear upwind"}},
                "Upwind is robust but smears the flow. Van Leer is second order and bounded. "
-               "Central can diverge on coarse meshes. With a shape, use Upwind or Linear upwind "
+               "Central can diverge on coarse meshes. With a shape or heat, use Upwind or Linear upwind "
                "(second order)."),
         integer("solver.pressure_corrections_per_step", "schemes", "Coupling",
                 "Pressure corrections", "", "1", 1, 100,
@@ -137,6 +177,8 @@ std::vector<Setting> buildSettings()
         real("solver.alpha_u", "relaxation", "Factors", "Velocity", "", "0.7", 0.0, 1.0, true,
              "Lower is steadier, higher is faster."),
         real("solver.alpha_p", "relaxation", "Factors", "Pressure", "", "0.3", 0.0, 1.0, true,
+             "Lower is steadier, higher is faster."),
+        real("solver.alpha_t", "relaxation", "Factors", "Temperature", "", "1", 0.0, 1.0, true,
              "Lower is steadier, higher is faster."),
 
         choice("solver.time_scheme", "timestep", "Step", "Run", "steady",
@@ -177,7 +219,8 @@ std::vector<Setting> buildSettings()
                              "Drag the line in the flow view, or use the arrow keys there.")));
     rows.push_back(view(choice("section.quantity", "section", "Line", "Plot", "velocity",
                                {{"velocity", "Velocity"}, {"speed", "Speed"},
-                                {"pressure", "Pressure"}},
+                                {"pressure", "Pressure"},
+                                {"temperature", "Temperature"}},
                                "Velocity is u on a vertical line and v on a horizontal one.")));
     rows.push_back(view(choice("section.reference", "section", "Compare", "Reference", "auto",
                                {{"auto", "Automatic"}, {"none", "None"}},
@@ -195,6 +238,7 @@ const std::vector<SettingObject>& SettingsTable::objects()
         {"shape", "Geometry and mesh", "Shape", "A solid body in the domain.", "", "shape"},
         {"fluid", "Physics", "Fluid", "Incompressible, laminar, constant properties.", "",
          "fluid"},
+        {"heat", "Physics", "Heat", "Temperature and buoyancy.", "", "heat"},
         {"top", "Boundaries", "Top", "The upper edge of the domain.", "top", "top"},
         {"left", "Boundaries", "Left", "The left edge of the domain.", "left", "left"},
         {"right", "Boundaries", "Right", "The right edge of the domain.", "right", "right"},

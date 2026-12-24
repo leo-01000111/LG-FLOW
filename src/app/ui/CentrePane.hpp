@@ -8,6 +8,7 @@
 class FlowView;
 class QBoxLayout;
 class QLabel;
+class QPushButton;
 class QSplitter;
 class QHBoxLayout;
 class SectionPlot;
@@ -31,6 +32,8 @@ public:
 
     /** @brief Solid shape in the domain. @param outline Physical coordinates. */
     void setShape(const QPolygonF& outline);
+    /** @brief Offers the temperature only for cases that have one. */
+    void setHeat(bool heat);
 
     /** @brief Highlights the selected boundary or domain. */
     void setSelection(const QString& side, const QString& label);
@@ -75,6 +78,8 @@ private:
     QWidget*     m_toolbar{nullptr};
     QBoxLayout*  m_tools{nullptr};
     QWidget*     m_fieldButtons{nullptr};
+    QPushButton* m_speedButton{nullptr};
+    QPushButton* m_temperatureButton{nullptr};
     QWidget*     m_toggles{nullptr};
     QWidget*     m_sectionBar{nullptr};
     QWidget*     m_banner{nullptr};

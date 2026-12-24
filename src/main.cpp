@@ -1,5 +1,4 @@
 #include "io/VTKWriter.hpp"
-#include "mesh/ShapeMesher.hpp"
 #include "solver/NavierStokesSolver.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 #include "utils/Config.hpp"
@@ -27,17 +26,24 @@ void reportForces(const std::string& outDir, const std::vector<WallForce>& force
     log.info("Wall forces written to " + outDir + "/forces.csv");
 }
 
-/** @brief Runs a case with a mesh file (`mesh.file`) or a shape in the domain (`shape.type`). */
+/** @brief Runs a case with a mesh file, a shape in the domain or heat. */
 void runUnstructured(const Config& config)
 {
     UnstructuredNavierStokesSolver solver(config);
     solver.initialize();
     solver.run(config.get<int>("solver.max_iter", 1000));
 
-    const std::string outDir = config.get<std::string>("output.dir", "output");
-    VTKWriter().write(outDir + "/result.vtk", solver.mesh(), solver.pressure(), solver.velocity());
+    const std::string   outDir = config.get<std::string>("output.dir", "output");
+    const HeatTransfer* heat   = solver.heat();
+    VTKWriter().write(outDir + "/result.vtk", solver.mesh(), solver.pressure(), solver.velocity(),
+                      heat ? &heat->temperature() : nullptr);
     Logger::get().info("VTK output written to " + outDir + "/result.vtk");
     reportForces(outDir, solver.wallForces());
+    if (!heat)
+        return;
+    for (const WallHeat& w : heat->wallHeat())
+        Logger::get().info(std::format("Heat from the {} wall [W/m]: {:.6g}", w.wall, w.heat));
+    writeWallHeat(outDir + "/heat.csv", heat->wallHeat());
 }
 }  // namespace
 
@@ -91,7 +97,7 @@ int main(int argc, char* argv[])
         config.load(configPath);
         log.info("Config loaded from: " + configPath);
 
-        if (config.has("mesh.file") || ShapeMesher::hasShape(config))
+        if (UnstructuredNavierStokesSolver::isNeeded(config))
         {
             runUnstructured(config);
             return 0;

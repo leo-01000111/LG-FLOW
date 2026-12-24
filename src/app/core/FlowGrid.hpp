@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/BoundaryCondition.hpp"
+#include "solver/HeatTransfer.hpp"
 #include "solver/WallForces.hpp"
 
 #include <QLineF>
@@ -29,6 +30,7 @@ struct SideCondition
     std::optional<BoundaryType> type;
     double                      u{0.0};
     double                      v{0.0};
+    std::optional<double>       temperature{};  ///< [K], where it is given.
 };
 
 /** @brief Conditions on the four sides, indexed by Side. */
@@ -51,12 +53,15 @@ struct FlowSnapshot
     std::vector<double> u;  ///< Cell values, index i * ny + j.
     std::vector<double> v;
     std::vector<double> p;
+    std::vector<double> t;  ///< Temperature [K]; empty without heat.
     /** @brief (velocity, continuity, pressure) residuals since the previous snapshot. */
     std::vector<std::array<double, 3>> newResiduals;
     std::vector<std::string>           warnings;  ///< Logged by the solver since then.
     double nu{0.0};  ///< Kinematic viscosity of the run.
     double size{1.0};  ///< Length of the Reynolds number: height of the shape or domain [m].
     std::vector<WallForce> forces;  ///< One entry per wall [N/m].
+    std::vector<WallHeat>  heat;    ///< One entry per wall [W/m]; empty without heat.
+    double rayleigh{0.0};           ///< Of the run; 0 without heat.
     /** @brief Prepared on the solver thread so that the window does not have to. */
     std::shared_ptr<const FlowGrid> grid;
     std::vector<QLineF>             streamlines;  ///< Physical coordinates.
@@ -71,7 +76,8 @@ enum class FieldKind
     U,
     V,
     PRESSURE,
-    VORTICITY  ///< dv/dx - du/dy [1/s].
+    VORTICITY,  ///< dv/dx - du/dy [1/s].
+    TEMPERATURE  ///< [K], 0 everywhere without heat.
 };
 
 /**
@@ -146,6 +152,7 @@ private:
     std::vector<double> m_v;
     std::vector<double> m_p;
     std::vector<double> m_w;  ///< Vorticity.
+    std::vector<double> m_t;  ///< Temperature.
 };
 
 /**

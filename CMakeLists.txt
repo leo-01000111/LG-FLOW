@@ -66,9 +66,11 @@ set(FLOWCORE_SOURCES
     src/solver/Discretization.cpp
     src/solver/WallForces.cpp
     src/mesh/UnstructuredMesh.cpp
+    src/mesh/RectangleMesher.cpp
     src/mesh/ShapeMesher.cpp
     src/io/GmshReader.cpp
     src/solver/LeastSquaresGradient.cpp
+    src/solver/HeatTransfer.cpp
     src/solver/UnstructuredNavierStokesSolver.cpp
     src/io/MeshReader.cpp
     src/io/VTKWriter.cpp

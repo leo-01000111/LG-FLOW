@@ -6,6 +6,16 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.3.0.
 
 ## [Unreleased]
 
+### Added
+
+- Heat: temperature, buoyancy, and walls that are insulated, at a temperature or heated
+  (`heat.*` and `bc.<patch>.temperature` keys). The heat through every wall goes to
+  `heat.csv`. Works in a plain rectangle and around shapes, steady or time-accurate.
+- In the app: a Heat entry, thermal conditions on walls, the temperature in the flow view and
+  the section plot, and the heat through the walls in the Forces tab.
+- Heated cavity compared with de Vahl Davis (1983) for Ra = 10³ to 10⁶, CTest `HeatedCavity`,
+  and an example case, `cases/heated_cavity`.
+
 ## [0.3.0] - 2026-12-24
 
 ### Added

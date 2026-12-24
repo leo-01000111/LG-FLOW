@@ -170,6 +170,14 @@ are not planned.
 - [x] **Shapes in the app:** done 2026-12-24. A circle, a rectangle or an outline from a file,
       meshed with Gmsh. Placing the shape with the mouse is still open.
 
+### Stage 2 in detail
+
+- [x] **Temperature and buoyancy:** done 2026-12-24, in the solver and the app. Heated cavity
+      on 80 x 80 cells: Nusselt numbers within 0.6 % up to Ra = 10⁵ and 2 % at 10⁶
+      (`HeatedCavity`).
+- [ ] **Conduction in solids:** the shape as a solid with its own conductivity, coupled to the
+      fluid. Needs a mesh inside the shape and a benchmark. **M**
+
 ### To decide
 
 - **3D view** (stage 4). VTK (BSD licence [8]) or own OpenGL code.

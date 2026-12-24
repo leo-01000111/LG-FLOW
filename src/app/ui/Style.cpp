@@ -263,6 +263,14 @@ void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& squa
         path.addRect(2.5, 2.5, 11, 11);
         path.addEllipse(5, 5.5, 5, 5);
     }
+    else if (name == "heat")
+    {
+        path.addEllipse(5, 9, 6, 5);  // a thermometer
+        path.moveTo(6.5, 9);
+        path.lineTo(6.5, 3);
+        path.quadTo(8, 1, 9.5, 3);
+        path.lineTo(9.5, 9);
+    }
     else if (name == "fluid")
     {
         path.moveTo(8, 1.8);

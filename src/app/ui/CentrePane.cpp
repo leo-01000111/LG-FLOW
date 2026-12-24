@@ -126,7 +126,8 @@ QWidget* CentrePane::buildToolbar()
                                  Option{FieldKind::U, "u", "field:u"},
                                  Option{FieldKind::V, "v", "field:v"},
                                  Option{FieldKind::PRESSURE, "Pressure", "field:pressure"},
-                                 Option{FieldKind::VORTICITY, "Vorticity", "field:vorticity"}})
+                                 Option{FieldKind::VORTICITY, "Vorticity", "field:vorticity"},
+                                 Option{FieldKind::TEMPERATURE, "Temperature", "field:temperature"}})
     {
         auto* b = Widgets::button(option.text, QString());
         b->setObjectName(option.id);
@@ -135,12 +136,17 @@ QWidget* CentrePane::buildToolbar()
         b->setChecked(option.kind == FieldKind::SPEED);
         b->setAccessibleName(QString("Show ") + option.text);
         fields->addButton(b);
+        if (option.kind == FieldKind::SPEED)
+            m_speedButton = b;
+        if (option.kind == FieldKind::TEMPERATURE)
+            m_temperatureButton = b;
         tools->addWidget(b);
         connect(b, &QPushButton::clicked, this, [this, kind = option.kind] {
             m_flow->setField(kind);
             m_fieldTitle->setText(m_flow->fieldTitle());
         });
     }
+    m_temperatureButton->hide();
     tools->addSpacing(4);
 
     const auto toggle = [&](const char* text, const char* id, bool on, auto apply) {
@@ -201,6 +207,16 @@ void CentrePane::setCompare(const SnapshotPtr& snapshot, const QString& name)
 void CentrePane::setGeometryPreview(double lx, double ly, int nx, int ny)
 {
     m_flow->setGeometryPreview(lx, ly, nx, ny);
+}
+
+void CentrePane::setHeat(bool heat)
+{
+    if (m_temperatureButton->isHidden() == !heat)
+        return;
+    if (!heat && m_temperatureButton->isChecked())
+        m_speedButton->click();
+    m_temperatureButton->setVisible(heat);
+    wrap();
 }
 
 void CentrePane::setShape(const QPolygonF& outline) { m_flow->setShape(outline); }

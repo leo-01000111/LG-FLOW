@@ -33,6 +33,7 @@ enum Column
 
 /// Forces below this share of the largest one are rounding, and shown as 0.
 constexpr double FORCE_NOISE = 1e-9;
+constexpr int    HEAT_COLUMN = 7;  ///< Heat into the fluid, only shown for cases with heat.
 
 /// The names the settings tree gives to the walls.
 QString wallName(const std::string& side, const BoundarySet& boundaries)
@@ -86,7 +87,9 @@ QWidget* BottomPane::buildForces()
     m_forces->setRootIsDecorated(false);
     m_forces->setIndentation(0);
     m_forces->setHeaderLabels({"Wall", "Force x, N/m", "Force y, N/m", "Friction x", "Friction y",
-                               "Pressure x", "Pressure y"});
+                               "Pressure x", "Pressure y", "Heat, W/m"});
+    m_forces->header()->moveSection(HEAT_COLUMN, 1);  // next to the name
+    m_forces->hideColumn(HEAT_COLUMN);
     m_forces->headerItem()->setToolTip(
         0, "Force of the fluid on each wall, per metre of depth. Pressure counts from 0 at the "
            "outlet. In a closed box its level is arbitrary, so only the sum over all walls "
@@ -129,6 +132,26 @@ void BottomPane::setForces(const FlowSnapshot* snapshot)
                           std::abs(values[c]) < FORCE_NOISE * largest
                               ? QString("0")
                               : QString::number(values[c], 'g', 5));
+    }
+
+    const bool heated = snapshot && !snapshot->heat.empty() && count > 0;
+    m_forces->setColumnHidden(HEAT_COLUMN, !heated);
+    if (!heated)
+        return;
+    double sum = 0.0, most = 0.0;
+    for (const WallHeat& w : snapshot->heat)
+    {
+        sum += w.heat;
+        most = std::max(most, std::abs(w.heat));
+    }
+    for (int k = 0; k < count; ++k)
+    {
+        // The walls come in the same order as the forces.
+        const auto   at   = static_cast<std::size_t>(k);
+        const double heat = at < snapshot->heat.size() ? snapshot->heat[at].heat : sum;
+        m_forces->topLevelItem(k)->setText(
+            HEAT_COLUMN, std::abs(heat) < FORCE_NOISE * most ? QString("0")
+                                                             : QString::number(heat, 'g', 5));
     }
 }
 

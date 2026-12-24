@@ -1,6 +1,7 @@
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include "io/GmshReader.hpp"
+#include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "utils/Logger.hpp"
 
@@ -88,6 +89,14 @@ UnstructuredNavierStokesSolver::UnstructuredNavierStokesSolver(const Config& con
         toUpper(config.get<std::string>("solver.time_scheme", std::string("steady")));
     require(time == "STEADY" || time == "BDF2", "solver.time_scheme must be steady or bdf2");
     m_timeScheme = time == "BDF2" ? TimeScheme::BDF2 : TimeScheme::STEADY;
+    if (HeatTransfer::isEnabled(config))
+        m_heat.emplace(config, m_convection == Convection::LINEAR_UPWIND);
+}
+
+bool UnstructuredNavierStokesSolver::isNeeded(const Config& config)
+{
+    return config.has("mesh.file") || ShapeMesher::hasShape(config)
+           || HeatTransfer::isEnabled(config);
 }
 
 void UnstructuredNavierStokesSolver::initialize()
@@ -95,6 +104,13 @@ void UnstructuredNavierStokesSolver::initialize()
     if (ShapeMesher::hasShape(m_config))
     {
         initialize(ShapeMesher::mesh(m_config));
+        return;
+    }
+    if (!m_config.has("mesh.file") && m_config.has("mesh.Nx"))
+    {
+        initialize(rectangleMesh(m_config.get<int>("mesh.Nx"), m_config.get<int>("mesh.Ny"),
+                                 m_config.get<double>("mesh.Lx", 1.0),
+                                 m_config.get<double>("mesh.Ly", 1.0)));
         return;
     }
     UnstructuredMesh mesh;
@@ -141,6 +157,8 @@ void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh)
     }
     m_velocityGradient.emplace(m_mesh, velocityKnown);
     m_pressureGradient.emplace(m_mesh, pressureKnown);
+    if (m_heat)
+        m_heat->initialize(m_mesh, m_geometry, m_faceType, m_timeScheme == TimeScheme::STEADY);
 
     m_pressure.emplace(m_mesh, 0.0);
     m_velocity.emplace(m_mesh, Eigen::Vector2d::Zero());
@@ -176,6 +194,14 @@ void UnstructuredNavierStokesSolver::setVelocity(
         m_flux[at(f)] = (f < m_mesh.numInteriorFaces() ? interpolate(*m_velocity, f)
                                                        : m_faceVelocity[at(f)])
                             .dot(m_geometry[at(f)].area);
+}
+
+void UnstructuredNavierStokesSolver::setTemperature(const UnstructuredField<double>& temperature)
+{
+    checkInitialized("setTemperature");
+    if (!m_heat)
+        throw std::logic_error("UnstructuredNavierStokesSolver::setTemperature: no heat");
+    m_heat->setTemperature(temperature);
 }
 
 void UnstructuredNavierStokesSolver::checkInitialized(const char* caller) const
@@ -363,6 +389,10 @@ void UnstructuredNavierStokesSolver::solveMomentum()
             diagonal[at(P)] += diffusion + std::max(-flux, 0.0);
     }
 
+    if (m_heat)
+        for (int c = 0; c < N; ++c)
+            residual[at(c)] += m_mesh.cell(CellId{c}).volume * m_heat->buoyancy(CellId{c});
+
     if (m_timeScheme == TimeScheme::BDF2)
     {
         // (3 u − 4 u¹ + u²)/(2 dt); implicit Euler while there is only one old state.
@@ -539,6 +569,9 @@ void UnstructuredNavierStokesSolver::iterate()
         m_flux[at(f)] = flux;
     }
     correctPressure();
+    if (m_heat)  // last, because it needs fluxes that conserve mass
+        m_heat->solve(m_flux, m_timeScheme == TimeScheme::BDF2 ? std::optional(m_dt)
+                                                               : std::nullopt);
     ++m_iteration;
 
     const UnstructuredField<Eigen::Vector2d> change = *m_velocity + before * (-1.0);
@@ -555,6 +588,8 @@ void UnstructuredNavierStokesSolver::storeOldState()
         excess[at(f)] = m_flux[at(f)] - interpolatedFlux(*m_velocity, f);
     m_oldVelocity.insert(m_oldVelocity.begin(), *m_velocity);
     m_oldFluxExcess.insert(m_oldFluxExcess.begin(), std::move(excess));
+    if (m_heat)
+        m_heat->storeOldState();
     if (m_oldVelocity.size() > 2)
     {
         m_oldVelocity.pop_back();
@@ -587,7 +622,7 @@ void UnstructuredNavierStokesSolver::run(int maxIter)
     if (!history)
         throw std::runtime_error("UnstructuredNavierStokesSolver::run: cannot write to '"
                                  + m_outputDir + "'");
-    history << "iter,vel_residual,cont_residual\n" << std::scientific << std::setprecision(8);
+    history << "iter,vel_residual,cont_residual" << (m_heat ? ",temp_residual" : "") << '\n' << std::scientific << std::setprecision(8);
 
     const bool    steady = m_timeScheme == TimeScheme::STEADY;
     std::ofstream forces;
@@ -607,10 +642,14 @@ void UnstructuredNavierStokesSolver::run(int maxIter)
             for (const WallForce& f : wallForces())
                 forces << time() << ',' << f.wall << ',' << f.total().x() << ',' << f.total().y()
                        << '\n';
-        history << k << ',' << m_velResidual << ',' << m_contResidual << '\n';
+        history << k << ',' << m_velResidual << ',' << m_contResidual;
+        if (m_heat)
+            history << ',' << m_heat->residual();
+        history << '\n';
         if (k % m_vtkInterval == 0)
             m_vtkWriter.write(m_outputDir + "/iter_" + std::to_string(k) + ".vtk", m_mesh,
-                              *m_pressure, *m_velocity);
+                              *m_pressure, *m_velocity,
+                              m_heat ? &m_heat->temperature() : nullptr);
         if (steady && isConverged())
         {
             Logger::get().info("Converged at iteration " + std::to_string(k));
@@ -628,7 +667,19 @@ double UnstructuredNavierStokesSolver::continuityResidual() const { return m_con
 
 bool UnstructuredNavierStokesSolver::isConverged() const
 {
-    return m_velResidual < m_tolerance && m_contResidual < m_toleranceContinuity;
+    return m_velResidual < m_tolerance && m_contResidual < m_toleranceContinuity
+           && temperatureResidual() < m_tolerance;
+}
+
+double UnstructuredNavierStokesSolver::temperatureResidual() const
+{
+    return m_heat ? m_heat->residual() : 0.0;
+}
+
+const HeatTransfer* UnstructuredNavierStokesSolver::heat() const
+{
+    checkInitialized("heat");
+    return m_heat ? &*m_heat : nullptr;
 }
 
 bool UnstructuredNavierStokesSolver::isTransient() const

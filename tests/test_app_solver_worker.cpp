@@ -165,3 +165,24 @@ TEST(SolverWorker, Run_CircleInTheFlow_ShowsItOnAUniformGrid)
     EXPECT_GT(last.u.at(at(0.5, 0.97)), 0.3);          // under the lid
     EXPECT_LT(last.u.at(at(0.5, 0.2)), 0.0);           // the flow returns below
 }
+
+TEST(SolverWorker, Run_HeatedCavity_SendsTemperatureAndHeat)
+{
+    RunRequest r = smallCavity(300);
+    r.config.set("bc.top.value_x", 0.0);
+    for (const char* side : {"left", "right", "bottom"})
+        r.config.set(std::string("bc.") + side + ".type", "WALL");
+    r.config.set("solver.convection_scheme", "linear_upwind");
+    r.config.set("heat.enabled", "true");
+    r.config.set("bc.left.temperature", 303.15);
+    r.config.set("bc.right.temperature", 283.15);
+    r.boundaries[0].temperature = 303.15;
+    r.boundaries[1].temperature = 283.15;
+    const Result result = runOnThread(r);
+    ASSERT_EQ(result.outcome, RunOutcome::CONVERGED) << result.message.toStdString();
+    const FlowSnapshot& last = *result.snapshots.back();
+    ASSERT_EQ(last.t.size(), last.u.size());
+    ASSERT_EQ(last.heat.size(), 4u);
+    EXPECT_NEAR(last.grid->sample(FieldKind::TEMPERATURE, 0.0, 0.5 * r.ly), 303.15, 1e-9);
+    EXPECT_NEAR(last.grid->range(FieldKind::TEMPERATURE).first, 283.15, 0.01);
+}

@@ -22,6 +22,7 @@ struct RunRequest
     double      lx{1.0};
     double      ly{1.0};
     BoundarySet boundaries{};
+    double      rayleigh{0.0};  ///< Shown with the results; 0 without heat.
     std::shared_ptr<std::atomic_bool> cancel;  ///< Set by the UI to stop between steps.
 };
 

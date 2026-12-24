@@ -48,6 +48,7 @@ void MainWindow::startRun()
     request.lx            = m_document.value("mesh.Lx").toDouble();
     request.ly            = m_document.value("mesh.Ly").toDouble();
     request.boundaries    = m_document.boundaries();
+    request.rayleigh      = m_document.hasHeat() ? m_document.value("=ra").toDouble() : 0.0;
     request.cancel        = m_cancel;
 
     m_pending          = {};

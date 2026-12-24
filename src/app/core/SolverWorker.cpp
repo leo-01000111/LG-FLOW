@@ -114,7 +114,7 @@ void SolverWorker::run(const RunRequest& request)
     LogTap log;
     try
     {
-        if (ShapeMesher::hasShape(request.config))
+        if (UnstructuredNavierStokesSolver::isNeeded(request.config))
         {
             UnstructuredNavierStokesSolver solver(request.config);
             solver.initialize();
@@ -122,19 +122,26 @@ void SolverWorker::run(const RunRequest& request)
             const auto        edges =
                 std::make_shared<const std::vector<QLineF>>(ShapeRaster::edges(solver.mesh()));
             const bool transient = solver.isTransient();
-            double     low = request.ly, high = 0.0;
-            for (const Eigen::Vector2d& p : ShapeMesher::outline(request.config))
+            double     size      = request.ly;
+            if (ShapeMesher::hasShape(request.config))
             {
-                low  = std::min(low, p.y());
-                high = std::max(high, p.y());
+                double low = request.ly, high = 0.0;
+                for (const Eigen::Vector2d& p : ShapeMesher::outline(request.config))
+                {
+                    low  = std::min(low, p.y());
+                    high = std::max(high, p.y());
+                }
+                size = high - low;
             }
-            const double size = high - low;
             runLoop(
                 *this, request, solver, step, log,
                 [&](FlowSnapshot& snapshot) {
                     raster.fill(solver, snapshot);
                     snapshot.meshEdges = edges;
                     snapshot.size      = size;
+                    snapshot.rayleigh  = request.rayleigh;
+                    if (solver.heat())
+                        snapshot.heat = solver.heat()->wallHeat();
                 },
                 [&] {
                     if (transient)

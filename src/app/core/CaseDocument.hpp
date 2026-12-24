@@ -8,6 +8,7 @@
 #include <QString>
 #include <Eigen/Dense>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -107,9 +108,18 @@ public:
     /** @brief Boundary conditions of the current values. */
     [[nodiscard]] BoundarySet boundaries() const;
 
+    /** @brief True if the case solves for the temperature. */
+    [[nodiscard]] bool hasHeat() const;
+
 private:
     [[nodiscard]] double number(const QString& key) const;
     [[nodiscard]] double largestBoundarySpeed() const;
+    /// Height of the shape, or of the domain without one [m].
+    [[nodiscard]] double characteristicSize() const;
+    /// The unstructured solver runs this case: it has a shape or heat.
+    [[nodiscard]] bool usesUnstructured() const;
+    /// Given temperature of a side or the shape; none where it is not given.
+    [[nodiscard]] std::optional<double> givenTemperature(const QString& object) const;
     [[nodiscard]] QString defaultValue(const Setting& setting) const;
     [[nodiscard]] QString derived(const QString& key) const;
     /** @brief Key under which the file holds a setting (bc.side.value is an alias). */

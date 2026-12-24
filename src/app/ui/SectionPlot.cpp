@@ -34,6 +34,8 @@ QString quantityName(const SectionSpec& spec)
         return "Vertical velocity, m/s";
     case FieldKind::SPEED:
         return "Speed, m/s";
+    case FieldKind::TEMPERATURE:
+        return "Temperature, K";
     default:
         break;
     }
@@ -141,7 +143,7 @@ void SectionPlot::paintEvent(QPaintEvent*)
     lo -= pad;
     hi += pad;
 
-    const QRectF area(vertical ? 40 : 52, 12, std::max(1, width() - (vertical ? 58 : 70)),
+    const QRectF area(52, 12, std::max(1, width() - 70),
                       std::max(1, height() - 54));
     // Fraction along the value axis and along the line, to a pixel.
     const auto point = [&](double s, double value) {

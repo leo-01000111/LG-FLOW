@@ -276,7 +276,7 @@ conflicts. The Spalart-Allmaras model still treats the cells next to `WALL`
 faces as its wall cells (wall distance to their centres, `nu_tilde = 0` there);
 this compatibility path is documented in `BoundaryCondition.hpp`.
 
-### Unstructured solver (cases with `mesh.file`)
+### Unstructured solver (cases with `mesh.file`, a shape or heat)
 
 | Key | Default | Description |
 |---|---|---|
@@ -309,6 +309,28 @@ Instead of a mesh file, a case can describe a shape in the rectangular domain
 The patches are `left`, `right`, `bottom`, `top` and `shape`, which is a wall unless
 `bc.shape.type` says otherwise. `cases/cylinder` has two examples. The desktop app runs
 these cases too; it draws the result on a uniform grid, and Export results writes that grid.
+
+With `heat.enabled = true` the solver also computes the temperature, and warm fluid rises
+(Boussinesq approximation). Without a mesh file or a shape it uses the rectangle of
+`mesh.Nx` x `mesh.Ny` cells.
+
+| Key | Default | Description |
+|---|---|---|
+| `heat.enabled` | `false` | `true` or `false` |
+| `heat.conductivity` | `0.01` | Thermal conductivity [W/(m K)] |
+| `heat.specific_heat` | `1` | Specific heat at constant pressure [J/(kg K)] |
+| `heat.expansion` | `0.0034` | Thermal expansion coefficient [1/K] |
+| `heat.reference_temperature` | `293.15` | Temperature at the start, at which there is no buoyancy [K] |
+| `heat.gravity_x`, `heat.gravity_y` | `0`, `-9.81` | Gravity [m/s²] |
+| `solver.alpha_t` | `1` | Temperature under-relaxation, in (0, 1] |
+| `bc.<patch>.temperature` | none | Temperature of a wall or of the fluid at an inlet [K] |
+| `bc.<patch>.heat_flux` | none | Heat through a wall into the fluid [W/m²] |
+| `bc.<patch>.thermal` | from the keys above | `insulated`, `temperature` or `heat_flux` |
+
+A wall with no thermal key is insulated, and an inlet brings fluid at the reference
+temperature. `lgflow` writes the heat through every wall to `heat.csv` [W per metre of depth].
+The pressure is then relative to the hydrostatic pressure at the reference temperature.
+Viscous heating is neglected.
 
 Diffusion is corrected for non-orthogonal faces and interpolation for skewed ones; the
 gradients are weighted least squares. The keys of the structured solver that are not listed
@@ -545,6 +567,19 @@ of 0.005 s:
 With `bdf2`, a pressure relaxation (`solver.alpha_p`) of 0.6 diverged on the finer meshes;
 0.3, the default, did not.
 
+### Heated cavity
+
+Air (Pr = 0.71) in a square box with a warm and a cold side wall, compared with the average
+Nusselt numbers of de Vahl Davis (1983), Int. J. Numer. Methods Fluids 3(3), 249-264. CTest
+`HeatedCavity`, slow. The last column extrapolates the two meshes for a second-order method.
+
+| Ra | 40 x 40 | 80 x 80 | Extrapolated | Reference |
+|---|---|---|---|---|
+| 10³ | 1.119 | 1.118 | 1.118 | 1.118 |
+| 10⁴ | 2.257 | 2.248 | 2.245 | 2.243 |
+| 10⁵ | 4.611 | 4.544 | 4.522 | 4.519 |
+| 10⁶ | 9.406 | 8.975 | 8.831 | 8.800 |
+
 ## Desktop app (`lgflow_app`)
 
 `lgflow_app` is the Qt 6 app. It opens the structured cases under `cases/` or any
@@ -610,6 +645,7 @@ unstructured solver or the turbulence cases.
 | `cases/flat_plate/case.cfg` | experimental, `solver.turbulence = SA` | 64 x 32 cells over 1.0 by 0.2, `INLET` left, `OUTLET` right, `WALL` bottom, `SYMMETRY` top |
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |
+| `cases/heated_cavity/case_ra1e5.cfg` | unstructured | Air in a box with a warm and a cold side wall, Ra = 1e5. 1.179 W/m on 60 x 60 cells, reference 1.169 W/m |
 | `cases/channel_unstruct/case.cfg` | unstructured | Channel on the Gmsh mesh `cases/channel_unstruct/channel.msh`, patches `inlet`, `outlet`, `wall_bottom`, `wall_top` |
 
 `case.cfg` starts from the analytical Poiseuille profile at the inlet. The

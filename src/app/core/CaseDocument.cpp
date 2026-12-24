@@ -139,6 +139,17 @@ QString CaseDocument::defaultValue(const Setting& setting) const
     if (setting.key == "shape.x" || setting.key == "shape.y")
         return QString::number(0.5 * number(setting.key == "shape.x" ? "mesh.Lx" : "mesh.Ly"),
                                'g', 10);
+    if (setting.key.endsWith(".thermal"))
+    {
+        // The solver goes by the keys present when this one is absent.
+        const auto given = [&](const char* name) {
+            const QString key = setting.key.chopped(7) + name;
+            return m_entries.contains(key.toStdString()) || m_edits.contains(key);
+        };
+        return given("temperature") ? "temperature" : given("heat_flux") ? "heat_flux" : "insulated";
+    }
+    if (setting.key.endsWith(".temperature"))
+        return value("heat.reference_temperature");
     if (setting.key != "section.position")
         return setting.defaultValue;
     const double length = number(value("section.axis") == "horizontal" ? "mesh.Ly" : "mesh.Lx");
@@ -196,7 +207,7 @@ bool CaseDocument::isVisible(const Setting& setting) const
     const bool vy = setting.key.endsWith(".value_y");
     const QString shape    = value("shape.type").toLower();
     const bool    hasShape = shape != "none" && !shape.isEmpty();
-    if (setting.objectId == "shape" && setting.key != "shape.type")
+    if (setting.key.startsWith("shape.") && setting.key != "shape.type")
     {
         if (setting.key == "shape.file" || setting.key == "shape.scale")
             return shape == "outline";
@@ -206,14 +217,34 @@ bool CaseDocument::isVisible(const Setting& setting) const
             return shape == "rectangle";
         return hasShape && !(setting.key == "shape.angle" && shape == "circle");
     }
+    if (setting.objectId == "heat" && setting.key != "heat.enabled")
+        return hasHeat();
+    if (setting.key == "solver.alpha_t")
+        return hasHeat();
+    if (setting.section == "Heat" && setting.key.startsWith("bc."))
+    {
+        const bool shapeWall = setting.objectId == "shape";
+        const auto type      = parseType(value("bc." + setting.objectId + ".type"));
+        const bool inlet = type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET;
+        if (!hasHeat() || (shapeWall ? !hasShape : !inlet && type != BoundaryType::WALL))
+            return false;
+        if (setting.key.endsWith(".thermal"))
+            return shapeWall || !inlet;
+        const bool temperature = setting.key.endsWith(".temperature");
+        if (!shapeWall && inlet)
+            return temperature;
+        return value("bc." + setting.objectId + ".thermal")
+               == (temperature ? "temperature" : "heat_flux");
+    }
     // The two solvers do not share these.
+    const bool unstructured = usesUnstructured();
     if (setting.key == "solver.time_scheme")
-        return hasShape;
+        return unstructured;
     if (setting.key == "solver.dt")
-        return !hasShape || value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) == 0;
+        return !unstructured || value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) == 0;
     if (setting.key.startsWith("solver.max_cfl")
         || setting.key == "solver.pressure_corrections_per_step")
-        return !hasShape;
+        return !unstructured;
     if (!vx && !vy)
         return true;
     const auto type = parseType(value("bc." + setting.objectId + ".type"));
@@ -242,10 +273,21 @@ QString CaseDocument::problem(const Setting& setting) const
     if (setting.key == "solver.convection_scheme")
     {
         const QString scheme = current.toLower();
-        if (hasShape && scheme != "upwind" && scheme != "linear_upwind")
-            return "With a shape, use Upwind or Linear upwind.";
-        if (!hasShape && scheme == "linear_upwind")
-            return "Linear upwind needs a shape. Use Van Leer for second order.";
+        const bool unstructured = usesUnstructured();
+        if (unstructured && scheme != "upwind" && scheme != "linear_upwind")
+            return "With a shape or heat, use Upwind or Linear upwind.";
+        if (!unstructured && scheme == "linear_upwind")
+            return "Linear upwind needs a shape or heat. Use Van Leer for second order.";
+    }
+    if (setting.key == "heat.enabled" && hasHeat()
+        && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) != 0)
+    {
+        bool given = false;
+        for (const char* object : {"left", "right", "bottom", "top", "shape"})
+            given = given || givenTemperature(object).has_value();
+        if (!given)
+            return "Give at least one wall or inlet a temperature. Otherwise a steady run has "
+                   "no answer.";
     }
     if (setting.key == "shape.type" && hasShape)
     {
@@ -300,10 +342,12 @@ SectionSpec CaseDocument::section() const
     const QString quantity = value("section.quantity");
     spec.quantity = quantity == "speed"      ? SectionQuantity::SPEED
                     : quantity == "pressure" ? SectionQuantity::PRESSURE
+                    : quantity == "temperature" && hasHeat()
+                        ? SectionQuantity::TEMPERATURE
                                              : SectionQuantity::VELOCITY;
-    // The reference flows have no body in them.
+    // The reference flows have no body in them, and no heat.
     spec.reference =
-        value("section.reference") != "none" && !ShapeMesher::hasShape(toConfig());
+        value("section.reference") != "none" && !usesUnstructured();
     return spec;
 }
 
@@ -402,18 +446,57 @@ QString CaseDocument::derived(const QString& key) const
     if (key == "=mu")
         return shortNumber(nu * number("solver.rho"));
     if (key == "=re")
+        return shortNumber(largestBoundarySpeed() * characteristicSize() / nu);
+    const double diffusivity = number("heat.conductivity")
+                               / (number("solver.rho") * number("heat.specific_heat"));
+    if (key == "=pr")
+        return shortNumber(nu / diffusivity);
+    if (key == "=ra")
     {
-        // The size is the height of the shape, or of the domain without one.
-        const std::vector<Eigen::Vector2d> outline = shapeOutline();
-        double low = 0.0, high = ly;
-        for (std::size_t k = 0; k < outline.size(); ++k)
-        {
-            low  = k == 0 ? outline[k].y() : std::min(low, outline[k].y());
-            high = k == 0 ? outline[k].y() : std::max(high, outline[k].y());
-        }
-        return shortNumber(largestBoundarySpeed() * (high - low) / nu);
+        double low = number("heat.reference_temperature"), high = low;
+        bool   first = true;
+        for (const char* object : {"left", "right", "bottom", "top", "shape"})
+            if (const auto given = givenTemperature(object))
+            {
+                low   = first ? *given : std::min(low, *given);
+                high  = first ? *given : std::max(high, *given);
+                first = false;
+            }
+        const double gravity = std::hypot(number("heat.gravity_x"), number("heat.gravity_y"));
+        const double size    = characteristicSize();
+        return shortNumber(gravity * std::abs(number("heat.expansion")) * (high - low)
+                           * size * size * size / (nu * diffusivity));
     }
     return {};
+}
+
+double CaseDocument::characteristicSize() const
+{
+    const std::vector<Eigen::Vector2d> outline = shapeOutline();
+    double low = 0.0, high = number("mesh.Ly");
+    for (std::size_t k = 0; k < outline.size(); ++k)
+    {
+        low  = k == 0 ? outline[k].y() : std::min(low, outline[k].y());
+        high = k == 0 ? outline[k].y() : std::max(high, outline[k].y());
+    }
+    return high - low;
+}
+
+bool CaseDocument::hasHeat() const
+{
+    return value("heat.enabled").compare("true", Qt::CaseInsensitive) == 0;
+}
+
+bool CaseDocument::usesUnstructured() const
+{
+    const QString shape = value("shape.type").toLower();
+    return hasHeat() || (shape != "none" && !shape.isEmpty());
+}
+
+std::optional<double> CaseDocument::givenTemperature(const QString& object) const
+{
+    const Setting* setting = SettingsTable::find("bc." + object + ".temperature");
+    return setting && isVisible(*setting) ? std::optional(number(setting->key)) : std::nullopt;
 }
 
 std::string CaseDocument::toText() const
@@ -511,7 +594,7 @@ BoundarySet CaseDocument::boundaries() const
     {
         const QString prefix = "bc." + names[k] + ".";
         set[k] = {parseType(value(prefix + "type")), number(prefix + "value_x"),
-                  number(prefix + "value_y")};
+                  number(prefix + "value_y"), givenTemperature(names[k])};
     }
     return set;
 }

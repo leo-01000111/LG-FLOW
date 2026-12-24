@@ -27,6 +27,7 @@ QString unitOf(FieldKind field)
 {
     return field == FieldKind::PRESSURE    ? "Pa"
            : field == FieldKind::VORTICITY ? "1/s"
+           : field == FieldKind::TEMPERATURE ? "K"
                                            : "m/s";
 }
 
@@ -157,6 +158,8 @@ QString FlowView::fieldTitle() const
         return "Vertical velocity, m/s";
     case FieldKind::VORTICITY:
         return "Vorticity, 1/s";
+    case FieldKind::TEMPERATURE:
+        return "Temperature, K";
     case FieldKind::PRESSURE:
         break;
     }

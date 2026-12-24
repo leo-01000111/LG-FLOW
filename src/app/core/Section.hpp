@@ -19,7 +19,8 @@ enum class SectionQuantity
 {
     VELOCITY,  ///< Component across the line: u on a vertical one, v on a horizontal one.
     SPEED,
-    PRESSURE
+    PRESSURE,
+    TEMPERATURE
 };
 
 /** @brief Where the section lies and what it shows. View state, never part of a case file. */

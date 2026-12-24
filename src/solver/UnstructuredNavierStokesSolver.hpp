@@ -4,6 +4,8 @@
 #include "io/VTKWriter.hpp"
 #include "mesh/UnstructuredField.hpp"
 #include "mesh/UnstructuredMesh.hpp"
+#include "solver/FaceGeometry.hpp"
+#include "solver/HeatTransfer.hpp"
 #include "solver/LeastSquaresGradient.hpp"
 #include "solver/WallForces.hpp"
 #include "utils/Config.hpp"
@@ -31,9 +33,12 @@
  * - Convection: `upwind`, or `linear_upwind` with least-squares gradients (second order).
  * - Pressure on faces: linear interpolation corrected for skewness; extrapolated to walls.
  * - Time: steady, or second-order backward differences (BDF2, first step implicit Euler).
+ * - Heat: with `heat.enabled`, step 4 solves the temperature, which drives the flow through
+ *   buoyancy in the next iteration (see HeatTransfer).
  * - Boundaries: conditions act on the faces; cells are never overwritten.
  *
- * Config keys: `mesh.file` (Gmsh 2.x ASCII), `solver.{rho,nu,alpha_u,alpha_p}`,
+ * Config keys: `mesh.file` (Gmsh 2.x ASCII), or a shape (see ShapeMesher), or `mesh.Nx`,
+ * `mesh.Ny`, `mesh.Lx` and `mesh.Ly` for a plain rectangle; `solver.{rho,nu,alpha_u,alpha_p}`,
  * `solver.convection_scheme` (`linear_upwind` by default), `solver.tolerance`,
  * `solver.tolerance_continuity`, `solver.time_scheme` (`steady` or `bdf2`), `solver.dt` and
  * `solver.max_inner` (bdf2 only), `output.dir`, `output.vtk_interval`, and for every patch
@@ -44,6 +49,9 @@
 class UnstructuredNavierStokesSolver
 {
 public:
+    /** @brief True for a case only this solver runs: a mesh file, a shape or heat. */
+    [[nodiscard]] static bool isNeeded(const Config& config);
+
     /**
      * @brief Reads the settings; the patches are read in initialize().
      * @throws std::invalid_argument on invalid parameter values.
@@ -51,8 +59,8 @@ public:
     explicit UnstructuredNavierStokesSolver(const Config& config);
 
     /**
-     * @brief Meshes the domain around `shape.type` or loads `mesh.file`, then does the same as
-     * initialize(mesh).
+     * @brief Meshes the domain around `shape.type`, loads `mesh.file` or divides the rectangle
+     * into `mesh.Nx` x `mesh.Ny` cells, then does the same as initialize(mesh).
      */
     void initialize();
 
@@ -66,6 +74,12 @@ public:
 
     /** @brief Sets the velocity, for example as the initial state of a transient run. */
     void setVelocity(const UnstructuredField<Eigen::Vector2d>& velocity);
+
+    /**
+     * @brief Sets the temperature, for example as the initial state of a transient run.
+     * @throws std::logic_error without heat.
+     */
+    void setTemperature(const UnstructuredField<double>& temperature);
 
     /** @brief One SIMPLE iteration; within a time step when the scheme is bdf2. */
     void iterate();
@@ -90,7 +104,9 @@ public:
     [[nodiscard]] double velocityResidual() const;
     /** @brief Mass imbalance of the predicted fluxes over its largest early value. */
     [[nodiscard]] double continuityResidual() const;
-    /** @brief Both residuals are below their tolerances. */
+    /** @brief Relative temperature change of the last iteration; 0 without heat. */
+    [[nodiscard]] double temperatureResidual() const;
+    /** @brief All residuals are below their tolerances. */
     [[nodiscard]] bool isConverged() const;
     /** @brief True for a time-accurate (bdf2) run. */
     [[nodiscard]] bool isTransient() const;
@@ -105,6 +121,8 @@ public:
     [[nodiscard]] Eigen::Vector2d velocityAt(CellId cell, const Eigen::Vector2d& point) const;
     /** @brief Pressure at a point of a cell, from the cell value and its gradient. */
     [[nodiscard]] double pressureAt(CellId cell, const Eigen::Vector2d& point) const;
+    /** @brief The temperature equation; null without `heat.enabled`. */
+    [[nodiscard]] const HeatTransfer* heat() const;
     /** @brief The mesh in use. */
     [[nodiscard]] const UnstructuredMesh& mesh() const;
     /** @brief Volume flux of every face, from owner to neighbour or outwards [m²/s]. */
@@ -119,17 +137,6 @@ public:
 private:
     enum class Convection { UPWIND, LINEAR_UPWIND };
     enum class TimeScheme { STEADY, BDF2 };
-
-    /// Fixed geometry of one face; d runs from the owner to the neighbour or face centre.
-    struct FaceGeometry
-    {
-        Eigen::Vector2d area{Eigen::Vector2d::Zero()};   ///< S = n A.
-        Eigen::Vector2d d{Eigen::Vector2d::Zero()};
-        double          diffusion{0.0};                  ///< |S|²/(S·d).
-        Eigen::Vector2d oblique{Eigen::Vector2d::Zero()};///< S − diffusion d.
-        double          weight{1.0};                     ///< Of the neighbour value.
-        Eigen::Vector2d skew{Eigen::Vector2d::Zero()};   ///< Interpolation point → centre.
-    };
 
     void checkInitialized(const char* caller) const;
     void readBoundaries();
@@ -175,6 +182,7 @@ private:
     std::vector<double>                 m_flux;
     std::optional<LeastSquaresGradient> m_velocityGradient;
     std::optional<LeastSquaresGradient> m_pressureGradient;
+    std::optional<HeatTransfer>         m_heat;
 
     std::optional<UnstructuredField<double>>          m_pressure;
     std::optional<UnstructuredField<Eigen::Vector2d>> m_velocity;

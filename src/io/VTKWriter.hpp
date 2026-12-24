@@ -56,12 +56,14 @@ public:
      * @param mesh          Mesh defining cell geometry.
      * @param pressureField Scalar pressure field.
      * @param velocityField Vector velocity field.
+     * @param temperatureField Optional temperature [K], written as "temperature".
      * @throws std::runtime_error if the file cannot be created.
      */
     void write(const std::string&            filename,
                const Mesh&                   mesh,
                const Field<double>&          pressureField,
-               const Field<Eigen::Vector2d>& velocityField);
+               const Field<Eigen::Vector2d>& velocityField,
+               const Field<double>*          temperatureField = nullptr);
 
     /**
      * @brief Writes pressure and velocity fields to a .vtk file (unstructured mesh).
@@ -77,12 +79,14 @@ public:
      * @param mesh          Unstructured mesh defining topology and geometry.
      * @param pressureField Scalar pressure field indexed by CellId.
      * @param velocityField Vector velocity field indexed by CellId.
+     * @param temperatureField Optional temperature [K], written as "temperature".
      * @throws std::runtime_error if the file cannot be created.
      */
     void write(const std::string&                          filename,
                const UnstructuredMesh&                     mesh,
                const UnstructuredField<double>&            pressureField,
-               const UnstructuredField<Eigen::Vector2d>&   velocityField);
+               const UnstructuredField<Eigen::Vector2d>&   velocityField,
+               const UnstructuredField<double>*            temperatureField = nullptr);
 
 private:
     VtkFormat m_format{VtkFormat::ASCII};  ///< Structured-mesh encoding

@@ -56,6 +56,7 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
     m_u.resize(count);
     m_v.resize(count);
     m_p.resize(count);
+    m_t.assign(count, 0.0);
 
     for (int i = 0; i <= m_nx + 1; ++i)
     {
@@ -66,6 +67,8 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
             m_u[node(i, j)] = s.u[cell];
             m_v[node(i, j)] = s.v[cell];
             m_p[node(i, j)] = s.p[cell];
+            if (!s.t.empty())
+                m_t[node(i, j)] = s.t[cell];
         }
     }
 
@@ -79,6 +82,8 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
         }
         if (c.type == BoundaryType::OUTLET)
             m_p[node(i, j)] = 0.0;
+        if (c.temperature && !s.t.empty())
+            m_t[node(i, j)] = *c.temperature;
     };
     for (int j = 1; j <= m_ny; ++j)
     {
@@ -123,6 +128,8 @@ const std::vector<double>& FlowGrid::values(FieldKind field) const
         return m_v;
     case FieldKind::VORTICITY:
         return m_w;
+    case FieldKind::TEMPERATURE:
+        return m_t;
     default:
         break;
     }
