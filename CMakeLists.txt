@@ -108,18 +108,19 @@ target_include_directories(flowcore_lib PRIVATE
 target_link_libraries(flowcore_lib PUBLIC Eigen3::Eigen)
 
 # Gmsh is optional: without it, cases with a shape cannot be meshed.
-# vcpkg provides CMake targets, Debian and Ubuntu (libgmsh-dev) only the library.
-find_package(gmsh CONFIG QUIET)
-if(TARGET gmsh::shared)
-    set(LGFLOW_GMSH gmsh::shared)
-elseif(TARGET gmsh::lib)
-    set(LGFLOW_GMSH gmsh::lib)
+# The plain library comes first: the CMake targets of Debian and Ubuntu also ask for the
+# development files of everything Gmsh itself uses. vcpkg names the library differently.
+find_library(GMSH_LIBRARY NAMES gmsh)
+find_path(GMSH_INCLUDE_DIR gmsh.h)
+if(GMSH_LIBRARY AND GMSH_INCLUDE_DIR)
+    set(LGFLOW_GMSH ${GMSH_LIBRARY})
+    target_include_directories(flowcore_lib SYSTEM PRIVATE ${GMSH_INCLUDE_DIR})
 else()
-    find_library(GMSH_LIBRARY NAMES gmsh)
-    find_path(GMSH_INCLUDE_DIR gmsh.h)
-    if(GMSH_LIBRARY AND GMSH_INCLUDE_DIR)
-        set(LGFLOW_GMSH ${GMSH_LIBRARY})
-        target_include_directories(flowcore_lib SYSTEM PRIVATE ${GMSH_INCLUDE_DIR})
+    find_package(gmsh CONFIG QUIET)
+    if(TARGET gmsh::shared)
+        set(LGFLOW_GMSH gmsh::shared)
+    elseif(TARGET gmsh::lib)
+        set(LGFLOW_GMSH gmsh::lib)
     endif()
 endif()
 if(LGFLOW_GMSH)
