@@ -67,6 +67,10 @@ std::vector<Setting> buildSettings()
                 "Number of cells in x."),
         integer("mesh.Ny", "mesh", "Cells", "Up", "", "16", 1, MAX_CELLS_SIDE,
                 "Number of cells in y."),
+        real("mesh.wall_cell", "mesh", "Cells", "First at walls", "m", "0", 0.0, UNBOUNDED, false,
+             "Thickness of the first cell at walls. They grow by 20 % each until they have the "
+             "normal size. 0 leaves the mesh as it is. Turbulent flow needs a y+ of about 1 or "
+             "less, which the status bar shows."),
         derived("=cells", "mesh", "Cells", "Total", "", "Cells across times cells up."),
         derived("=aspect", "mesh", "Quality", "Aspect ratio", "", "Cell width over cell height."),
         derived("=peclet", "mesh", "Quality", "Cell Péclet number", "",
@@ -97,6 +101,12 @@ std::vector<Setting> buildSettings()
         positive("solver.rho", "fluid", "Properties", "Density", "kg/m³", "1", "Fluid density."),
         real("solver.nu", "fluid", "Properties", "Kinematic viscosity", "m²/s", "0.01", 0.0,
              UNBOUNDED, false, "Viscosity divided by density. Zero means inviscid."),
+        choice("solver.turbulence", "fluid", "Turbulence", "Model", "laminar",
+               {{"laminar", "None, laminar"}, {"SA", "Spalart-Allmaras"}},
+               "For steady flow at high Reynolds numbers. It needs thin cells at the walls and "
+               "does not work together with heat."),
+        real("turbulence.inlet_ratio", "fluid", "Turbulence", "At inlets", "", "3", 0.0, UNBOUNDED,
+             false, "Spalart-Allmaras variable of the incoming flow over kinematic viscosity."),
         derived("=mu", "fluid", "Properties", "Dynamic viscosity", "Pa·s",
                 "Density times kinematic viscosity."),
         derived("=re", "fluid", "Flow", "Reynolds number", "",
@@ -193,6 +203,8 @@ std::vector<Setting> buildSettings()
              "Lower is steadier, higher is faster."),
         real("solver.alpha_p", "relaxation", "Factors", "Pressure", "", "0.3", 0.0, 1.0, true,
              "Lower is steadier, higher is faster."),
+        real("turbulence.alpha", "relaxation", "Factors", "Turbulence", "", "0.7", 0.0, 1.0, true,
+             "Lower is steadier, higher is faster."),
         real("solver.alpha_t", "relaxation", "Factors", "Temperature", "", "1", 0.0, 1.0, true,
              "Lower is steadier, higher is faster."),
 
@@ -249,9 +261,9 @@ const std::vector<SettingObject>& SettingsTable::objects()
 {
     static const std::vector<SettingObject> table{
         {"domain", "Geometry and mesh", "Domain", "A rectangle filled with fluid.", "", "domain"},
-        {"mesh", "Geometry and mesh", "Structured mesh", "Uniform rectangular cells.", "", "mesh"},
+        {"mesh", "Geometry and mesh", "Mesh", "The cells the flow is computed on.", "", "mesh"},
         {"shape", "Geometry and mesh", "Shape", "A solid body in the domain.", "", "shape"},
-        {"fluid", "Physics", "Fluid", "Incompressible, laminar, constant properties.", "",
+        {"fluid", "Physics", "Fluid", "Incompressible, with constant properties.", "",
          "fluid"},
         {"heat", "Physics", "Heat", "Temperature and buoyancy.", "", "heat"},
         {"top", "Boundaries", "Top", "The upper edge of the domain.", "top", "top"},

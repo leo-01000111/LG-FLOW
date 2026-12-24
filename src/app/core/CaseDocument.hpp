@@ -108,6 +108,9 @@ public:
     /** @brief Boundary conditions of the current values. */
     [[nodiscard]] BoundarySet boundaries() const;
 
+    /** @brief True if the case uses a turbulence model. */
+    [[nodiscard]] bool isTurbulent() const;
+
     /** @brief True if the case solves for the temperature. */
     [[nodiscard]] bool hasHeat() const;
 

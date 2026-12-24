@@ -8,11 +8,12 @@
 
 namespace
 {
-/// Keys of the unstructured solver, which runs the cases with a shape or heat.
+/// Keys of the unstructured solver, which runs the cases with a shape, heat or turbulence.
 bool onlyUnstructured(const Setting& s)
 {
     return s.objectId == "shape" || s.objectId == "heat" || s.section == "Heat"
-           || s.key == "solver.time_scheme" || s.key == "solver.alpha_t";
+           || s.key == "solver.time_scheme" || s.key == "solver.alpha_t"
+           || s.key == "mesh.wall_cell" || s.key.startsWith("turbulence.");
 }
 
 /// Keys read by the NavierStokesSolver constructor or initialize().
@@ -53,7 +54,7 @@ TEST(SettingsTable, Settings_EveryDefaultAndChoice_IsAcceptedByTheSolver)
                 continue;  // an empty value means the key is left out
             Config config = walls();
             config.set<std::string>(s.key.toStdString(), value.toStdString());
-            if (onlyUnstructured(s) || value == "linear_upwind")
+            if (onlyUnstructured(s) || value == "linear_upwind" || value == "SA")
             {
                 EXPECT_NO_THROW(UnstructuredNavierStokesSolver{config}) << s.key.toStdString();
                 EXPECT_TRUE(SettingsTable::validate(s, value).isEmpty()) << s.key.toStdString();

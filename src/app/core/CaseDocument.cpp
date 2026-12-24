@@ -221,6 +221,10 @@ bool CaseDocument::isVisible(const Setting& setting) const
         return hasHeat();
     if (setting.key == "solver.alpha_t")
         return hasHeat();
+    if (setting.key.startsWith("turbulence."))
+        return isTurbulent();
+    if (setting.key == "mesh.wall_cell")
+        return usesUnstructured();
     if (setting.key.startsWith("solid."))
     {
         const bool transient =
@@ -283,9 +287,16 @@ QString CaseDocument::problem(const Setting& setting) const
         const QString scheme = current.toLower();
         const bool unstructured = usesUnstructured();
         if (unstructured && scheme != "upwind" && scheme != "linear_upwind")
-            return "With a shape or heat, use Upwind or Linear upwind.";
+            return "With a shape, heat or turbulence, use Upwind or Linear upwind.";
         if (!unstructured && scheme == "linear_upwind")
-            return "Linear upwind needs a shape or heat. Use Van Leer for second order.";
+            return "Linear upwind needs a shape, heat or turbulence. Use Van Leer for second order.";
+    }
+    if (setting.key == "solver.turbulence" && isTurbulent())
+    {
+        if (hasHeat())
+            return "Turbulence does not work together with heat yet.";
+        if (value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) == 0)
+            return "Turbulence only works in a steady run.";
     }
     if (setting.key == "heat.enabled" && hasHeat()
         && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) != 0)
@@ -495,10 +506,16 @@ bool CaseDocument::hasHeat() const
     return value("heat.enabled").compare("true", Qt::CaseInsensitive) == 0;
 }
 
+bool CaseDocument::isTurbulent() const
+{
+    const QString model = value("solver.turbulence").toUpper();
+    return model == "SA" || model == "SPALART-ALLMARAS";
+}
+
 bool CaseDocument::usesUnstructured() const
 {
     const QString shape = value("shape.type").toLower();
-    return hasHeat() || (shape != "none" && !shape.isEmpty());
+    return hasHeat() || isTurbulent() || (shape != "none" && !shape.isEmpty());
 }
 
 std::optional<double> CaseDocument::givenTemperature(const QString& object) const

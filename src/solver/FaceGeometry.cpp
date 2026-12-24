@@ -1,6 +1,7 @@
 #include "solver/FaceGeometry.hpp"
 
 #include <algorithm>
+#include <format>
 #include <stdexcept>
 
 std::vector<FaceGeometry> faceGeometry(const UnstructuredMesh& mesh)
@@ -16,8 +17,9 @@ std::vector<FaceGeometry> faceGeometry(const UnstructuredMesh& mesh)
         g.area = face.normal * face.area;
         g.d    = (edge ? face.centre : mesh.cell(face.neighbour).centre) - xP;
         if (!(g.area.dot(g.d) > 0.0))
-            throw std::invalid_argument(
-                "faceGeometry: the mesh has an inverted or badly skewed cell");
+            throw std::invalid_argument(std::format(
+                "faceGeometry: the mesh has an inverted or badly skewed cell at ({:.6g}, {:.6g})",
+                face.centre.x(), face.centre.y()));
         g.diffusion = g.area.squaredNorm() / g.area.dot(g.d);
         g.oblique   = g.area - g.diffusion * g.d;
         if (!edge)

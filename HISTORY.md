@@ -1180,3 +1180,25 @@ Rules:
     different far boundary; the effect of either was not measured.
   - 900 iterations on the coarse mesh, 3 200 on the fine one.
   - Steady flow only, no heat, and no eddy viscosity in the .vtk files.
+
+## 2026-12-25 (Europe/Warsaw) - Wall Layers and Turbulence in the App
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `mesh.wall_cell` puts thin cells along walls. In a rectangle the grid lines are graded; around
+    a shape Gmsh adds quadrilaterals, with a fan at corners that turn outwards by more than 30
+    degrees.
+  - Cases with `solver.turbulence = SA` run in the unstructured solver in every build. The
+    structured model is left for `lgflow_flat_plate`.
+  - Turbulent runs blend from upwind to linear upwind over the first 100 iterations. Without it
+    the aerofoil diverged on a coarse mesh; the converged forces stay the same.
+  - Cell centres are computed relative to a corner. For cells of a few micrometres 6 m from the
+    origin the rounding error was larger than the cell.
+- Validation:
+  - `cases/flat_plate`: 6 320 cells, 1 105 iterations, y+ 0.56.
+  - `cases/airfoil`: 19 662 cells, 704 iterations, drag coefficient 0.0114, y+ 0.57. Not compared
+    with a reference yet.
+- Risks/TODOs:
+  - Blunt bodies at high Reynolds numbers do not converge, because the flow is not steady.
+  - With a shape, walls on the left and right get no thin cells.
+  - `lgflow` does not write the eddy viscosity to .vtk files.

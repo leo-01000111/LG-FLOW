@@ -126,3 +126,30 @@ TEST(ShapeMesher, Mesh_CircleInFlow_GivesDragAndNoLift)
     EXPECT_GT(forces[0].total().x(), 0.0);
     EXPECT_NEAR(forces[0].total().y() / forces[0].total().x(), 0.0, 0.02);
 }
+
+TEST(ShapeMesher, Mesh_WallCell_PutsThinCellsAlongTheShape)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    for (const char* type : {"circle", "rectangle"})
+    {
+        Config config = domain(type);
+        config.set("bc.bottom.type", "WALL");
+        config.set("mesh.wall_cell", 1e-4);
+        const UnstructuredMesh mesh = ShapeMesher::mesh(config);
+        for (const char* patch : {"shape", "bottom"})
+            for (FaceId f : mesh.patchFaces(patch))
+            {
+                const MeshFace& face = mesh.face(f);
+                // The cell centre lies half a cell above the wall.
+                const double height =
+                    2.0 * (face.centre - mesh.cell(face.owner).centre).dot(face.normal);
+                EXPECT_NEAR(height, 1e-4, 2e-5) << type << ' ' << patch;
+            }
+        double area = 0.0;
+        for (int c = 0; c < mesh.numCells(); ++c)
+            area += mesh.cell(CellId{c}).volume;
+        const double hole = std::string(type) == "circle" ? std::numbers::pi * 0.01 : 0.02;
+        EXPECT_NEAR(area, 2.0 - hole, 1e-3) << type;
+    }
+}

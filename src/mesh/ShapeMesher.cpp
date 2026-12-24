@@ -1,5 +1,7 @@
 #include "mesh/ShapeMesher.hpp"
 
+#include "mesh/RectangleMesher.hpp"
+
 #ifdef LGFLOW_HAS_GMSH
 #include <gmsh.h>
 #endif
@@ -21,6 +23,9 @@ namespace
 {
 constexpr int    CIRCLE_POINTS      = 96;   ///< Polygon that stands for a circle.
 constexpr double DEFAULT_REFINEMENT = 4.0;
+/// Outward corners that turn by more than this get a fan of thin cells.
+constexpr double SHARP_TURN   = std::numbers::pi / 6.0;
+constexpr int    FAN_ELEMENTS = 10;
 /// Smallest distance to the edges of the domain, relative to its shorter side.
 constexpr double EDGE_GAP = 1e-3;
 
@@ -149,13 +154,18 @@ UnstructuredMesh copyMesh(int surface,
     gmsh::model::mesh::getElements(types, elements, nodes, 2, surface);
     for (std::size_t t = 0; t < types.size(); ++t)
     {
-        constexpr int TRIANGLE = 2;
-        if (types[t] != TRIANGLE)
+        constexpr int TRIANGLE = 2, QUADRILATERAL = 3;
+        if (types[t] != TRIANGLE && types[t] != QUADRILATERAL)
             throw std::runtime_error("ShapeMesher: Gmsh returned an unexpected element");
-        for (std::size_t k = 0; k + 2 < nodes[t].size(); k += 3)
+        const std::size_t   count = types[t] == TRIANGLE ? 3 : 4;
+        std::vector<NodeId> corners;
+        for (std::size_t k = 0; k + count <= nodes[t].size(); k += count)
         {
-            const std::array<NodeId, 3> corners{nodeOf.at(nodes[t][k]), nodeOf.at(nodes[t][k + 1]),
-                                                nodeOf.at(nodes[t][k + 2])};
+            // The innermost quadrilaterals of a fan have the same corner twice.
+            corners.clear();
+            for (std::size_t n = 0; n < count; ++n)
+                if (nodes[t][k + n] != nodes[t][k + (n + 1) % count])
+                    corners.push_back(nodeOf.at(nodes[t][k + n]));
             mesh.addCell(corners);
         }
     }
@@ -285,6 +295,7 @@ ShapeMesher::Meshes ShapeMesher::meshes(const Config& config, bool withSolid)
 
         std::vector<int>    hole;
         std::vector<double> holeTags;
+        std::vector<double> sharp;  // corners that thin wall cells go around in a fan
         if (shapeType(config) == "circle")
         {
             // True arcs, so the wall nodes lie on the circle for every cell size.
@@ -306,6 +317,14 @@ ShapeMesher::Meshes ShapeMesher::meshes(const Config& config, bool withSolid)
             std::vector<int> ends;
             for (const Eigen::Vector2d& p : points)
                 ends.push_back(geo::addPoint(p.x(), p.y(), 0));
+            for (std::size_t k = 0; k < ends.size(); ++k)
+            {
+                const std::size_t     n   = points.size();
+                const Eigen::Vector2d in  = points[k] - points[(k + n - 1) % n];
+                const Eigen::Vector2d out = points[(k + 1) % n] - points[k];
+                if (std::atan2(cross(in, out), in.dot(out)) > SHARP_TURN)
+                    sharp.push_back(ends[k]);
+            }
             for (std::size_t k = 0; k < ends.size(); ++k)
                 hole.push_back(geo::addLine(ends[k], ends[(k + 1) % ends.size()]));
         }
@@ -338,6 +357,33 @@ ShapeMesher::Meshes ShapeMesher::meshes(const Config& config, bool withSolid)
         field::setNumber(threshold, "DistMin", 0.1 * size);
         field::setNumber(threshold, "DistMax", std::max(1.5 * size, 0.1 * size + 6.0 * coarse));
         field::setAsBackgroundMesh(threshold);
+        if (const double first = wallCell(config); first > 0.0)
+        {
+            // Quadrilaterals along the walls that grow to the size of the triangles there.
+            const auto addLayers = [&](const std::vector<double>& curves,
+                                       const std::vector<double>& ends,
+                                       const std::vector<double>& fans, double last) {
+                const int layers = field::add("BoundaryLayer");
+                field::setNumbers(layers, "CurvesList", curves);
+                field::setNumbers(layers, "PointsList", ends);
+                field::setNumbers(layers, "FanPointsList", fans);
+                field::setNumbers(layers, "ExcludedSurfacesList", {static_cast<double>(inside)});
+                field::setNumber(layers, "Size", first);
+                field::setNumber(layers, "Ratio", WALL_GROWTH);
+                field::setNumber(layers, "Quads", 1);
+                // Sum of the layers from `first` to `last`.
+                field::setNumber(layers, "Thickness",
+                                 std::max(last - first, first) / (WALL_GROWTH - 1.0));
+                field::setAsBoundaryLayer(layers);
+            };
+            gmsh::option::setNumber("Mesh.BoundaryLayerFanElements", FAN_ELEMENTS);
+            addLayers(holeTags, {}, sharp, fine);
+            for (const std::size_t k : {std::size_t{0}, std::size_t{2}})  // bottom and top
+                if (isWallSide(config, names[k]))
+                    addLayers({static_cast<double>(box[k])},
+                              {static_cast<double>(corners[k]),
+                               static_cast<double>(corners[(k + 1) % 4])}, {}, coarse);
+        }
         gmsh::option::setNumber("Mesh.MeshSizeExtendFromBoundary", 0);
         gmsh::option::setNumber("Mesh.MeshSizeFromPoints", 0);
         gmsh::option::setNumber("Mesh.Algorithm", 6);  // frontal Delaunay

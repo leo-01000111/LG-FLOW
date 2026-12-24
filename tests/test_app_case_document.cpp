@@ -171,3 +171,20 @@ TEST(CaseDocument, Heat_WallConditions_FollowTheKeysPresent)
     EXPECT_FALSE(document.isVisible(*SettingsTable::find("heat.conductivity")));
     EXPECT_FALSE(document.isVisible(*SettingsTable::find("bc.left.thermal")));
 }
+
+TEST(CaseDocument, Turbulence_WithHeat_IsAProblem)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/flat_plate/case.cfg");
+    EXPECT_TRUE(document.isTurbulent());
+    EXPECT_TRUE(document.blockingProblems().empty());
+    EXPECT_TRUE(document.isVisible(*SettingsTable::find("mesh.wall_cell")));
+
+    document.setValue("solver.turbulence", "laminar");
+    EXPECT_FALSE(document.isVisible(*SettingsTable::find("turbulence.inlet_ratio")));
+
+    document.setValue("solver.turbulence", "SA");
+    document.setValue("solver.time_scheme", "bdf2");
+    ASSERT_EQ(document.blockingProblems().size(), 1u);
+    EXPECT_EQ(document.blockingProblems()[0].setting->key, "solver.turbulence");
+}

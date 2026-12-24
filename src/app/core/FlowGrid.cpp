@@ -57,6 +57,7 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
     m_v.resize(count);
     m_p.resize(count);
     m_t.assign(count, 0.0);
+    m_e.assign(count, 0.0);
 
     for (int i = 0; i <= m_nx + 1; ++i)
     {
@@ -69,6 +70,8 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
             m_p[node(i, j)] = s.p[cell];
             if (!s.t.empty())
                 m_t[node(i, j)] = s.t[cell];
+            if (!s.eddy.empty())
+                m_e[node(i, j)] = s.eddy[cell];
         }
     }
 
@@ -84,6 +87,8 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
             m_p[node(i, j)] = 0.0;
         if (c.temperature && !s.t.empty())
             m_t[node(i, j)] = *c.temperature;
+        if (c.type == BoundaryType::WALL)
+            m_e[node(i, j)] = 0.0;
     };
     for (int j = 1; j <= m_ny; ++j)
     {
@@ -130,6 +135,8 @@ const std::vector<double>& FlowGrid::values(FieldKind field) const
         return m_w;
     case FieldKind::TEMPERATURE:
         return m_t;
+    case FieldKind::EDDY_VISCOSITY:
+        return m_e;
     default:
         break;
     }

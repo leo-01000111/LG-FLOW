@@ -59,17 +59,9 @@ std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot, bool withSha
             if (!withShapes && UnstructuredNavierStokesSolver::isNeeded(cfg))
             {
                 Logger::get().info("CaseCatalog: skipping '" + path +
-                                   "' (a shape in the domain, or heat)");
+                                   "' (a shape in the domain, heat or turbulence)");
                 continue;
             }
-#ifndef LGFLOW_EXPERIMENTAL
-            if (requestsSpalartAllmaras(cfg) && !UnstructuredNavierStokesSolver::isNeeded(cfg))
-            {
-                Logger::get().info("CaseCatalog: skipping '" + path +
-                                   "' (turbulence model needs LGFLOW_EXPERIMENTAL)");
-                continue;
-            }
-#endif
             if (!cfg.has("mesh.Nx") || !cfg.has("mesh.Ny"))
             {
                 Logger::get().info("CaseCatalog: skipping '" + path +

@@ -54,6 +54,8 @@ struct FlowSnapshot
     std::vector<double> v;
     std::vector<double> p;
     std::vector<double> t;  ///< Temperature [K]; empty without heat.
+    std::vector<double> eddy;        ///< Eddy over molecular viscosity; empty in laminar flow.
+    double              yPlus{0.0};  ///< Largest at the walls; 0 in laminar flow.
     /** @brief (velocity, continuity, pressure) residuals since the previous snapshot. */
     std::vector<std::array<double, 3>> newResiduals;
     std::vector<std::string>           warnings;  ///< Logged by the solver since then.
@@ -78,7 +80,8 @@ enum class FieldKind
     V,
     PRESSURE,
     VORTICITY,  ///< dv/dx - du/dy [1/s].
-    TEMPERATURE  ///< [K], 0 everywhere without heat.
+    TEMPERATURE,  ///< [K], 0 everywhere without heat.
+    EDDY_VISCOSITY  ///< Over that of the fluid; 0 everywhere in laminar flow.
 };
 
 /**
@@ -154,6 +157,7 @@ private:
     std::vector<double> m_p;
     std::vector<double> m_w;  ///< Vorticity.
     std::vector<double> m_t;  ///< Temperature.
+    std::vector<double> m_e;  ///< Eddy viscosity ratio.
 };
 
 /**

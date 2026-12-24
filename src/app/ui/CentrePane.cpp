@@ -127,7 +127,8 @@ QWidget* CentrePane::buildToolbar()
                                  Option{FieldKind::V, "v", "field:v"},
                                  Option{FieldKind::PRESSURE, "Pressure", "field:pressure"},
                                  Option{FieldKind::VORTICITY, "Vorticity", "field:vorticity"},
-                                 Option{FieldKind::TEMPERATURE, "Temperature", "field:temperature"}})
+                                 Option{FieldKind::TEMPERATURE, "Temperature", "field:temperature"},
+                                 Option{FieldKind::EDDY_VISCOSITY, "Eddy viscosity", "field:eddy"}})
     {
         auto* b = Widgets::button(option.text, QString());
         b->setObjectName(option.id);
@@ -140,6 +141,8 @@ QWidget* CentrePane::buildToolbar()
             m_speedButton = b;
         if (option.kind == FieldKind::TEMPERATURE)
             m_temperatureButton = b;
+        if (option.kind == FieldKind::EDDY_VISCOSITY)
+            m_eddyButton = b;
         tools->addWidget(b);
         connect(b, &QPushButton::clicked, this, [this, kind = option.kind] {
             m_flow->setField(kind);
@@ -147,6 +150,7 @@ QWidget* CentrePane::buildToolbar()
         });
     }
     m_temperatureButton->hide();
+    m_eddyButton->hide();
     tools->addSpacing(4);
 
     const auto toggle = [&](const char* text, const char* id, bool on, auto apply) {
@@ -209,15 +213,19 @@ void CentrePane::setGeometryPreview(double lx, double ly, int nx, int ny)
     m_flow->setGeometryPreview(lx, ly, nx, ny);
 }
 
-void CentrePane::setHeat(bool heat)
+void CentrePane::offer(QPushButton* field, bool available)
 {
-    if (m_temperatureButton->isHidden() == !heat)
+    if (field->isHidden() == !available)
         return;
-    if (!heat && m_temperatureButton->isChecked())
+    if (!available && field->isChecked())
         m_speedButton->click();
-    m_temperatureButton->setVisible(heat);
+    field->setVisible(available);
     wrap();
 }
+
+void CentrePane::setHeat(bool heat) { offer(m_temperatureButton, heat); }
+
+void CentrePane::setTurbulent(bool turbulent) { offer(m_eddyButton, turbulent); }
 
 void CentrePane::setShape(const QPolygonF& outline) { m_flow->setShape(outline); }
 

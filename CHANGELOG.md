@@ -11,7 +11,14 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.4.0.
 - Heated cavity with a conducting block compared with House, Beckermann and Smith (1990),
   CTest `HeatedCavityBlock`.
 - Turbulence: the Spalart-Allmaras model for steady flow in the unstructured solver
-  (`solver.turbulence = SA`), compared with NASA's flat plate, CTest `FlatPlate`.
+  (`solver.turbulence = SA`), compared with NASA's flat plate, CTest `FlatPlate`. In the app
+  the eddy viscosity can be shown, and the status bar has the largest y+.
+- Thin cells along walls (`mesh.wall_cell`), also around shapes.
+- Example cases: `cases/airfoil`, and `cases/flat_plate`, which now runs in every build.
+
+### Fixed
+
+- Centres of very small cells far from the origin were wrong by more than the cell.
 
 ## [0.4.0] - 2026-12-24
 

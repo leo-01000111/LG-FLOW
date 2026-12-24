@@ -140,6 +140,8 @@ void SolverWorker::run(const RunRequest& request)
                     snapshot.meshEdges = edges;
                     snapshot.size      = size;
                     snapshot.rayleigh  = request.rayleigh;
+                    if (solver.turbulence())
+                        snapshot.yPlus = solver.largestYPlus();
                     if (solver.heat())
                     {
                         snapshot.heat  = solver.heat()->wallHeat();

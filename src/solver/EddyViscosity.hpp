@@ -55,6 +55,8 @@ public:
     [[nodiscard]] double atFace(int face) const;
     /** @brief Eddy viscosity of a cell [m²/s]. */
     [[nodiscard]] double inCell(CellId cell) const;
+    /** @brief Molecular viscosity of the fluid [m²/s]. */
+    [[nodiscard]] double molecular() const { return m_nu; }
     /** @brief Distance from the cell centre to the nearest wall [m]. */
     [[nodiscard]] double wallDistance(CellId cell) const;
     /** @brief Relative change of ν̃ in the last solve. */

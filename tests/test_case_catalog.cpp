@@ -153,12 +153,8 @@ TEST(CaseCatalog, Scan_RealCasesDirectory_FindsRunnableCases)
         GTEST_SKIP() << "cases/ not found relative to the working directory";
 
     const auto entries = CaseCatalog::scan("cases");
-#ifdef LGFLOW_EXPERIMENTAL
-    ASSERT_EQ(entries.size(), 6u);
-#else
-    ASSERT_EQ(entries.size(), 5u);  // the SA flat plate is not offered
-#endif
-    EXPECT_EQ(CaseCatalog::scan("cases", true).size(), entries.size() + 4);  // two cylinders, two with heat
+    ASSERT_EQ(entries.size(), 5u);
+    EXPECT_EQ(CaseCatalog::scan("cases", true).size(), entries.size() + 6);  // two cylinders, two with heat, two turbulent
 
     std::vector<std::string> titles;
     for (const auto& e : entries)
@@ -175,9 +171,4 @@ TEST(CaseCatalog, Scan_RealCasesDirectory_FindsRunnableCases)
     EXPECT_TRUE(has("Lid-driven cavity Re=1000 (Ghia check)"));
     EXPECT_TRUE(has("Lid-driven cavity Re=1000, van Leer (Ghia check)"));
     EXPECT_TRUE(has("Channel flow Re=100"));
-#ifdef LGFLOW_EXPERIMENTAL
-    EXPECT_TRUE(has("Flat plate, Spalart-Allmaras (experimental)"));
-#else
-    EXPECT_FALSE(has("Flat plate, Spalart-Allmaras (experimental)"));
-#endif
 }

@@ -34,6 +34,8 @@ public:
     void setShape(const QPolygonF& outline);
     /** @brief Offers the temperature only for cases that have one. */
     void setHeat(bool heat);
+    /** @brief Offers the eddy viscosity only for turbulent cases. */
+    void setTurbulent(bool turbulent);
 
     /** @brief Highlights the selected boundary or domain. */
     void setSelection(const QString& side, const QString& label);
@@ -66,6 +68,7 @@ protected:
     void resizeEvent(QResizeEvent* event) override;
 
 private:
+    void offer(QPushButton* field, bool available);
     [[nodiscard]] QWidget* buildToolbar();
     void arrange();
     /** @brief Breaks the toolbar and the plot heading in two when they do not fit. */
@@ -80,6 +83,7 @@ private:
     QWidget*     m_fieldButtons{nullptr};
     QPushButton* m_speedButton{nullptr};
     QPushButton* m_temperatureButton{nullptr};
+    QPushButton* m_eddyButton{nullptr};
     QWidget*     m_toggles{nullptr};
     QWidget*     m_sectionBar{nullptr};
     QWidget*     m_banner{nullptr};

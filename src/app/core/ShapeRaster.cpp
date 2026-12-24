@@ -104,12 +104,16 @@ void ShapeRaster::fill(const UnstructuredNavierStokesSolver& solver, FlowSnapsho
     snapshot.p.assign(m_cell.size(), 0.0);
     const HeatTransfer* heat = solver.heat();
     snapshot.t.assign(heat ? m_cell.size() : 0, 0.0);
+    const EddyViscosity* turbulence = solver.turbulence();
+    snapshot.eddy.assign(turbulence ? m_cell.size() : 0, 0.0);
     for (int i = 0; i < m_nx; ++i)
         for (int j = 0; j < m_ny; ++j)
         {
             const auto k = static_cast<std::size_t>(i * m_ny + j);
             if (m_cell[k] < 0)
                 continue;
+            if (turbulence)
+                snapshot.eddy[k] = turbulence->inCell(CellId{m_cell[k]}) / turbulence->molecular();
             const Eigen::Vector2d x((i + 0.5) * m_lx / m_nx, (j + 0.5) * m_ly / m_ny);
             const Eigen::Vector2d u = solver.velocityAt(CellId{m_cell[k]}, x);
             snapshot.u[k]           = u.x();

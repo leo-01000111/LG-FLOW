@@ -28,6 +28,7 @@ QString unitOf(FieldKind field)
     return field == FieldKind::PRESSURE    ? "Pa"
            : field == FieldKind::VORTICITY ? "1/s"
            : field == FieldKind::TEMPERATURE ? "K"
+           : field == FieldKind::EDDY_VISCOSITY ? ""
                                            : "m/s";
 }
 
@@ -160,6 +161,8 @@ QString FlowView::fieldTitle() const
         return "Vorticity, 1/s";
     case FieldKind::TEMPERATURE:
         return "Temperature, K";
+    case FieldKind::EDDY_VISCOSITY:
+        return "Eddy viscosity over viscosity";
     case FieldKind::PRESSURE:
         break;
     }

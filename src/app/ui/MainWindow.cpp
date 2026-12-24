@@ -454,6 +454,7 @@ void MainWindow::documentChanged()
         outline << QPointF(p.x(), p.y());
     m_centre->setShape(outline);
     m_centre->setHeat(m_document.hasHeat());
+    m_centre->setTurbulent(m_document.isTurbulent());
     m_dock->residuals()->setTolerances(m_document.value("solver.tolerance").toDouble(),
                           m_document.value("solver.tolerance_continuity").toDouble());
     updateSelection();
@@ -548,6 +549,8 @@ void MainWindow::updateStatus()
         reynolds = m_snapshot && m_snapshot->rayleigh > 0.0
                        ? QString("Ra %1 shown").arg(m_snapshot->rayleigh, 0, 'g', 4)
                        : "Ra " + m_document.value("=ra");
+    if (m_snapshot && m_snapshot->yPlus > 0.0)
+        reynolds += QString(", y+ up to %1").arg(m_snapshot->yPlus, 0, 'g', 2);
     m_reLabel->setText(reynolds);
 
     double progress = 0.0;

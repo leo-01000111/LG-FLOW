@@ -366,3 +366,29 @@ TEST(HeatTransfer, Solid_TimeAccurate_KeepsTheHeat)
     EXPECT_NEAR(stored, 10.0, 1e-3);
     EXPECT_LT(inSolid, 9.9);  // some of it has reached the fluid
 }
+
+TEST(RectangleMesher, RectangleMesh_WallCell_IsThinAtWallsOnly)
+{
+    Config c;
+    c.set("mesh.Nx", 4);
+    c.set("mesh.Ny", 20);
+    c.set("mesh.Lx", 2.0);
+    c.set("mesh.wall_cell", 1e-3);
+    c.set("bc.left.type", "INLET");
+    c.set("bc.right.type", "OUTLET");
+    c.set("bc.bottom.type", "WALL");
+    c.set("bc.top.type", "SYMMETRY");
+    const UnstructuredMesh mesh = rectangleMesh(c);
+    double area = 0.0;
+    for (int k = 0; k < mesh.numCells(); ++k)
+        area += mesh.cell(CellId{k}).volume;
+    EXPECT_NEAR(area, 2.0, 1e-12);
+    for (FaceId f : mesh.patchFaces("bottom"))
+        EXPECT_NEAR(mesh.cell(mesh.face(f).owner).volume, 0.5 * 1e-3, 1e-12);
+    for (FaceId f : mesh.patchFaces("top"))
+        EXPECT_NEAR(mesh.cell(mesh.face(f).owner).volume, 0.5 * 0.05, 5e-3);
+
+    c.set("mesh.Ny", 3);  // the layers are thicker than the domain is high
+    c.set("bc.top.type", "WALL");
+    EXPECT_THROW((void)rectangleMesh(c), std::invalid_argument);
+}

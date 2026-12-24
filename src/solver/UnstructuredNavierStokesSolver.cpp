@@ -25,6 +25,9 @@ constexpr int CONTINUITY_REFERENCE_ITERATIONS = 5;
 /// Each momentum solve reduces its residual by this factor; the outer loop does the rest.
 constexpr double MOMENTUM_REDUCTION = 1e-3;
 constexpr int    MOMENTUM_MAX_STEPS = 200;
+/// A turbulent run goes from upwind to linear upwind over these iterations. Starting from rest
+/// with linear upwind can diverge in the thin cells at a leading edge.
+constexpr int TURBULENT_START = 100;
 /// Keeps divisions by a norm finite for a flow at rest.
 constexpr double TINY = 1e-300;
 
@@ -104,7 +107,7 @@ UnstructuredNavierStokesSolver::UnstructuredNavierStokesSolver(const Config& con
 bool UnstructuredNavierStokesSolver::isNeeded(const Config& config)
 {
     return config.has("mesh.file") || ShapeMesher::hasShape(config)
-           || HeatTransfer::isEnabled(config);
+           || HeatTransfer::isEnabled(config) || requestsSpalartAllmaras(config);
 }
 
 void UnstructuredNavierStokesSolver::initialize()
@@ -118,9 +121,7 @@ void UnstructuredNavierStokesSolver::initialize()
     }
     if (!m_config.has("mesh.file") && m_config.has("mesh.Nx"))
     {
-        initialize(rectangleMesh(m_config.get<int>("mesh.Nx"), m_config.get<int>("mesh.Ny"),
-                                 m_config.get<double>("mesh.Lx", 1.0),
-                                 m_config.get<double>("mesh.Ly", 1.0)));
+        initialize(rectangleMesh(m_config));
         return;
     }
     UnstructuredMesh mesh;
@@ -355,6 +356,8 @@ void UnstructuredNavierStokesSolver::solveMomentum()
     // Residual of the full scheme at the current state: what flows in minus what flows out.
     std::vector<Eigen::Vector2d> residual(at(N), Eigen::Vector2d::Zero());
 
+    const double secondOrder =
+        m_turbulence ? std::min(1.0, static_cast<double>(m_iteration) / TURBULENT_START) : 1.0;
     const std::vector<double> pressures = facePressures();
     for (int f = 0; f < m_mesh.numFaces(); ++f)
     {
@@ -370,7 +373,7 @@ void UnstructuredNavierStokesSolver::solveMomentum()
             const CellId up = flux >= 0.0 ? face.owner : face.neighbour;
             carried         = u[up];
             if (m_convection == Convection::LINEAR_UPWIND)
-                carried += (*m_gradU)[up] * (face.centre - m_mesh.cell(up).centre);
+                carried += secondOrder * (*m_gradU)[up] * (face.centre - m_mesh.cell(up).centre);
         }
         // Subtracting u_P Σ F leaves a uniform flow unchanged before mass is conserved.
         const Eigen::Vector2d common = viscousFlux(f) - pressures[at(f)] / m_rho * g.area;
@@ -677,7 +680,8 @@ bool UnstructuredNavierStokesSolver::isConverged() const
 {
     return m_velResidual < m_tolerance && m_contResidual < m_toleranceContinuity
            && temperatureResidual() < m_tolerance
-           && (!m_turbulence || m_turbulence->residual() < m_tolerance);
+           && (!m_turbulence
+               || (m_iteration > TURBULENT_START && m_turbulence->residual() < m_tolerance));
 }
 
 double UnstructuredNavierStokesSolver::temperatureResidual() const
@@ -749,6 +753,22 @@ double UnstructuredNavierStokesSolver::boundaryPressure(FaceId face) const
         return m_facePressure[at(toInt(face))];
     const CellId owner = m_mesh.face(face).owner;
     return (*m_pressure)[owner] + (*m_gradP)[owner].dot(m_geometry[at(toInt(face))].d);
+}
+
+double UnstructuredNavierStokesSolver::largestYPlus() const
+{
+    checkInitialized("largestYPlus");
+    double largest = 0.0;
+    for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+    {
+        if (m_faceType[at(f)] != BoundaryType::WALL)
+            continue;
+        const MeshFace&       face   = m_mesh.face(FaceId{f});
+        const Eigen::Vector2d along(-face.normal.y(), face.normal.x());
+        const double          stress = std::abs(viscousFlux(f).dot(along)) / face.area;
+        largest = std::max(largest, m_geometry[at(f)].d.dot(face.normal) * std::sqrt(stress) / m_nu);
+    }
+    return largest;
 }
 
 std::vector<WallForce> UnstructuredNavierStokesSolver::wallForces() const

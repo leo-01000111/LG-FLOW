@@ -185,9 +185,8 @@ are not planned.
 
 - [x] **Spalart-Allmaras, flat plate:** done 2026-12-24 in the unstructured solver. Skin
       friction 0.8 % above the NASA reference (`FlatPlate`).
-- [ ] **Thin cells along walls** in the meshes LG-Flow makes itself, so that turbulent cases
-      need no mesh file. **M**
-- [ ] **Turbulence in the app**, with the eddy viscosity in the results. **S**
+- [x] **Thin cells along walls:** done 2026-12-25 (`mesh.wall_cell`), for rectangles and shapes.
+- [x] **Turbulence in the app:** done 2026-12-25, with the eddy viscosity and y+.
 - [ ] **NASA bump and NACA 0012.** **M**
 - [ ] **k-omega SST**, on the same cases. **M**
 - [ ] **Remove the experimental model** of the structured solver. **S**

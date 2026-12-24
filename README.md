@@ -233,7 +233,7 @@ a whole is an error, so `solver.max_iter = 1e5` is refused (write `100000`). Key
 | `solver.max_cfl_conv` | `0.5` | Convective CFL limit used to clamp dt (must be > 0) |
 | `solver.max_cfl_diff` | `0.5` | Diffusive CFL limit used to clamp dt (must be > 0) |
 | `solver.pressure_corrections_per_step` | `1` | Pressure Poisson solves per SIMPLE step (must be >= 1) |
-| `solver.turbulence` | `LAMINAR` | `LAMINAR`, or `SA` (`SPALART-ALLMARAS`) for the Spalart-Allmaras model, which needs `LGFLOW_EXPERIMENTAL`; anything else is an error |
+| `solver.turbulence` | `LAMINAR` | `SA` moves the case to the unstructured solver, see below |
 | `solver.sa.alpha_nu` | `0.7` | Under-relaxation for the SA variable, in (0, 1]; read only when SA is on |
 | `solver.sa.nu_tilde_freestream` | `3 * solver.nu` | Initial and freestream value of the SA variable; read only when SA is on |
 
@@ -276,7 +276,7 @@ conflicts. The Spalart-Allmaras model still treats the cells next to `WALL`
 faces as its wall cells (wall distance to their centres, `nu_tilde = 0` there);
 this compatibility path is documented in `BoundaryCondition.hpp`.
 
-### Unstructured solver (cases with `mesh.file`, a shape or heat)
+### Unstructured solver (cases with `mesh.file`, a shape, heat or turbulence)
 
 | Key | Default | Description |
 |---|---|---|
@@ -303,7 +303,7 @@ Instead of a mesh file, a case can describe a shape in the rectangular domain
 | `shape.x`, `shape.y` | middle of the domain | Centre of the shape, or where the origin of an outline goes [m] |
 | `shape.width`, `shape.height` | `0.2` | Diameter of a circle (width only), or sides of a rectangle [m] |
 | `shape.angle` | `0` | Counter-clockwise rotation [degrees] |
-| `shape.file`, `shape.scale` | none, `1` | Outline: a text file with one `x y` point per line, and a scale factor |
+| `shape.file`, `shape.scale` | none, `1` | Outline: a text file with one `x y` point per line, here or beside the case file, and a scale factor |
 | `shape.refinement` | `4` | How many times smaller the cells at the shape are than `mesh.Lx / mesh.Nx` |
 
 The patches are `left`, `right`, `bottom`, `top` and `shape`, which is a wall unless
@@ -311,14 +311,15 @@ The patches are `left`, `right`, `bottom`, `top` and `shape`, which is a wall un
 these cases too; it draws the result on a uniform grid, and Export results writes that grid.
 
 With `solver.turbulence = SA` a steady run uses the Spalart-Allmaras model. The first cells at
-the walls have to be thin, with y+ of about 1 or less, so for now it needs a mesh file with
-such layers. It does not work together with heat yet.
+the walls have to be thin, with y+ of about 1 or less; `lgflow` logs the largest y+, and the app
+shows it in the status bar. It does not work together with heat yet.
 
 | Key | Default | Description |
 |---|---|---|
 | `solver.turbulence` | `laminar` | `laminar` or `SA` |
 | `turbulence.inlet_ratio` | `3` | Spalart-Allmaras variable at inlets, relative to `solver.nu` |
 | `turbulence.alpha` | `0.7` | Under-relaxation of the model, in (0, 1] |
+| `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]. The cells grow by 20 % each until they have the normal size; 0 leaves the mesh uniform. Without a mesh file only; with a shape, not at walls on the left or right |
 
 With `heat.enabled = true` the solver also computes the temperature, and warm fluid rises
 (Boussinesq approximation). Without a mesh file or a shape it uses the rectangle of
@@ -553,8 +554,8 @@ Spalart-Allmaras closure functions. When Qt is found,
 `lgflow_app_tests` covers the logic of the desktop app and `LgflowAppWindow` drives
 its window with clicks and key presses, without needing a screen.
 
-A Release `ctest` run on 2026-12-24 (Windows, MSVC, default options, with Qt)
-passed all 357 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
+A Release `ctest` run on 2026-12-25 (Windows, MSVC, default options, with Qt)
+passed all 361 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
 `ctest -LE validation` skips every validation case, which is what the Debug CI jobs
 do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
@@ -685,7 +686,8 @@ unstructured solver or the turbulence cases.
 | `cases/lid_driven_cavity/case.cfg` | structured | 64 x 64 cavity, Re = 100, `max_iter = 5000`, `tolerance = 1e-6` |
 | `cases/lid_driven_cavity/case_validate.cfg` | structured | 32 x 32 cavity with validation thresholds |
 | `cases/channel_flow/case.cfg` | structured | 64 x 16 plane channel, Re = 100 (based on mean velocity and height), `PARABOLIC_INLET` on the left, `OUTLET` on the right |
-| `cases/flat_plate/case.cfg` | experimental, `solver.turbulence = SA` | 64 x 32 cells over 1.0 by 0.2, `INLET` left, `OUTLET` right, `WALL` bottom, `SYMMETRY` top |
+| `cases/flat_plate/case.cfg` | unstructured | Turbulent boundary layer, 5 million per metre |
+| `cases/airfoil/case.cfg` | unstructured | Turbulent flow around a NACA 0012 at Re = 1 million |
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |
 | `cases/heated_cavity/case_ra1e5.cfg` | unstructured | Air in a box with a warm and a cold side wall, Ra = 1e5. 1.179 W/m on 60 x 60 cells, reference 1.169 W/m |
@@ -743,7 +745,7 @@ generated from the `mesh.*` keys instead.
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
-| Spalart-Allmaras in the unstructured solver | Implemented for steady flow without heat, in `lgflow` with a mesh file. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`) |
+| Spalart-Allmaras in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`) |
 | Spalart-Allmaras in the structured solver | Experimental, off by default. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 

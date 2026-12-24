@@ -39,6 +39,13 @@ void runUnstructured(const Config& config)
                       heat ? &heat->temperature() : nullptr);
     Logger::get().info("VTK output written to " + outDir + "/result.vtk");
     reportForces(outDir, solver.wallForces());
+    if (solver.turbulence())
+    {
+        const double yPlus = solver.largestYPlus();
+        Logger::get().info(std::format("Largest y+ of the cells at the walls: {:.3g}", yPlus));
+        if (yPlus > 2.0)
+            Logger::get().warn("y+ should be about 1 or less; make mesh.wall_cell smaller");
+    }
     if (!heat)
         return;
     if (const UnstructuredMesh* solid = heat->solidMesh())
@@ -101,6 +108,13 @@ int main(int argc, char* argv[])
         Config config;
         config.load(configPath);
         log.info("Config loaded from: " + configPath);
+        // An outline may lie beside its case file.
+        const std::filesystem::path outline = config.get<std::string>("shape.file", std::string());
+        const std::filesystem::path beside =
+            std::filesystem::path(configPath).parent_path() / outline;
+        if (!outline.empty() && !std::filesystem::exists(outline)
+            && std::filesystem::exists(beside))
+            config.set("shape.file", beside.string());
 
         if (UnstructuredNavierStokesSolver::isNeeded(config))
         {

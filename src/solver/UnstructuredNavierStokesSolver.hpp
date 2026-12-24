@@ -135,6 +135,9 @@ public:
     /** @brief Pressure at a boundary face [Pa], extrapolated on walls. */
     [[nodiscard]] double boundaryPressure(FaceId face) const;
 
+    /** @brief Largest y+ of the cell centres next to walls. Turbulent runs need about 1 or less. */
+    [[nodiscard]] double largestYPlus() const;
+
     /** @brief Force of the fluid on every WALL patch, per metre of depth [N/m]. */
     [[nodiscard]] std::vector<WallForce> wallForces() const;
 
