@@ -1,0 +1,157 @@
+// Changes of settings with undo, and the search box.
+#include "ui/CaseTree.hpp"
+#include "ui/CentrePane.hpp"
+#include "ui/CommandPalette.hpp"
+#include "ui/MainWindow.hpp"
+#include "ui/SettingsForm.hpp"
+
+#include <QAbstractButton>
+#include <QComboBox>
+
+void MainWindow::change(const QString& key, const QString& value)
+{
+    const QString before = m_document.value(key);
+    m_document.setValue(key, value);
+    if (const auto closed = m_history.record(key, before, m_document.value(key)))
+        recorded(*closed);
+    documentChanged();
+}
+
+void MainWindow::seal()
+{
+    if (const auto closed = m_history.seal())
+        recorded(*closed);
+}
+
+void MainWindow::recorded(const EditStep&) {}
+
+void MainWindow::setSetting(const QString& key, const QString& value)
+{
+    change(key, value);
+    seal();
+}
+
+void MainWindow::apply(const QString& key, const QString& value)
+{
+    if (const Setting* setting = SettingsTable::find(key))
+        selectObject(setting->objectId);
+    m_document.setValue(key, value);
+    documentChanged();
+    m_form->reload(key);
+}
+
+void MainWindow::undo()
+{
+    seal();
+    if (const auto step = m_history.undo())
+    {
+        apply(step->key, step->before);
+        recorded({step->key, step->after, step->before});
+    }
+}
+
+void MainWindow::redo()
+{
+    seal();
+    if (const auto step = m_history.redo())
+    {
+        apply(step->key, step->after);
+        recorded(*step);
+    }
+}
+
+void MainWindow::showSetting(const QString& key)
+{
+    if (const Setting* setting = SettingsTable::find(key))
+    {
+        selectObject(setting->objectId);
+        m_form->focusSetting(key);
+    }
+}
+
+void MainWindow::openSearch()
+{
+    seal();
+    m_search->open(searchEntries());
+}
+
+std::vector<SearchEntry> MainWindow::searchEntries()
+{
+    std::vector<SearchEntry> entries;
+    const auto command = [&](const QString& name, std::function<void()> run,
+                             const QString& keywords = {}) {
+        entries.push_back({name, "Command", {}, {}, keywords, std::move(run)});
+    };
+    const auto press = [this](const QString& id) {
+        return [this, id] { m_centre->press(id); };
+    };
+
+    if (isRunning())
+        command("Stop the run", [this] { stopRun(); });
+    else
+        command("Run the case", [this] { startRun(); }, "solve start");
+    command("Undo the last change", [this] { undo(); });
+    command("Redo the change", [this] { redo(); });
+    command("Save the case as…", [this] { saveAs(); }, "write file");
+    command("Open a case file…", [this] { openFile(); });
+    command("Show speed", press("field:speed"), "field velocity magnitude");
+    command("Show horizontal velocity, u", press("field:u"), "field");
+    command("Show vertical velocity, v", press("field:v"), "field");
+    command("Show pressure", press("field:pressure"), "field");
+    command("Show or hide streamlines", press("streamlines"));
+    command("Show or hide the mesh", press("mesh"), "cells grid");
+    command("Show or hide the section plot", press("sectionPlot"), "profile");
+    command("Show or hide the case-file keys", [this] {
+        if (auto* b = findChild<QAbstractButton*>("showKeys"))
+            b->toggle();
+    });
+    command("Use cool colours", [this] { setColours(PaletteId::COOL); }, "palette theme");
+    command("Use warm colours", [this] { setColours(PaletteId::WARM); }, "palette theme");
+    command("Light appearance", [this] { setAppearance(Appearance::LIGHT); }, "theme");
+    command("Dark appearance", [this] { setAppearance(Appearance::DARK); }, "theme");
+    command("Follow the system appearance",
+            [this] { setAppearance(Appearance::SYSTEM); }, "theme");
+    command("Open preferences", [this] { choosePreferences(); }, "settings appearance");
+
+    for (int k = 0; k < m_cases->count(); ++k)
+    {
+        const QString path = m_cases->itemData(k).toString();
+        entries.push_back({m_cases->itemText(k), "Case", {}, {}, "open " + path, [this, path] {
+                               if (path != m_document.path() && confirmDiscard())
+                                   openCase(path);
+                           }});
+    }
+
+    for (const SettingObject& object : SettingsTable::objects())
+    {
+        const QString id = object.id;
+        entries.push_back({m_document.objectName(object), "Object", {}, {},
+                           object.name + ' ' + object.group,
+                           [this, id] { selectObject(id); }});
+    }
+
+    for (const Setting& setting : SettingsTable::settings())
+    {
+        if (setting.type == SettingType::DERIVED || !m_document.isVisible(setting))
+            continue;
+        QString owner;
+        for (const SettingObject& object : SettingsTable::objects())
+            if (object.id == setting.objectId)
+                owner = m_document.objectName(object);
+        QString value = m_document.value(setting.key);
+        for (const Choice& c : setting.choices)
+            if (c.value.compare(value, Qt::CaseInsensitive) == 0)
+                value = c.label;
+        const QString key = setting.key;
+        entries.push_back({m_document.label(setting), owner, value, key, setting.help,
+                           [this, key] { showSetting(key); }});
+    }
+    return entries;
+}
+
+void MainWindow::choosePreferences()
+{
+    PreferencesDialog* dialog = createPreferences();
+    dialog->exec();
+    dialog->deleteLater();
+}

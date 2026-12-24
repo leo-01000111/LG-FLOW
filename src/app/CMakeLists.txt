@@ -6,6 +6,8 @@ set(CMAKE_AUTOMOC ON)
 add_library(lgflow_app_core STATIC
     core/CaseDocument.cpp
     core/CaseDocument.hpp
+    core/EditHistory.cpp
+    core/EditHistory.hpp
     core/FlowGrid.cpp
     core/FlowGrid.hpp
     core/Palette.cpp
@@ -35,6 +37,9 @@ add_library(lgflow_app_ui STATIC
     ui/CaseTree.hpp
     ui/CentrePane.cpp
     ui/CentrePane.hpp
+    ui/CommandPalette.cpp
+    ui/CommandPalette.hpp
+    ui/MainWindowCommands.cpp
     ui/SectionPlot.cpp
     ui/SectionPlot.hpp
     ui/Widgets.cpp

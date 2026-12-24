@@ -96,6 +96,12 @@ QComboBox QAbstractItemView { background: @field; border: 1px solid @line;
                               selection-background-color: @dyeWash; selection-color: @ink; }
 
 QTreeWidget { background: @panel; border: 0; outline: 0; }
+QWidget#palettePanel { background: @panel; border: 1px solid @ink2; border-radius: 4px; }
+QLineEdit#paletteInput { border: 0; border-bottom: 2px solid @dye; border-radius: 0;
+                         background: @field; font-size: 18px; min-height: 46px; padding: 0 15px; }
+QListWidget#paletteList { background: @panel; border: 0; outline: 0; }
+QPushButton#find { background: @field; color: @ink2; text-align: left; }
+QPushButton#find:focus { border: 2px solid @dye; }
 
 QWidget#banner { background: @badWash; }
 QWidget#banner QLabel { color: @ink; }

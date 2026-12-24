@@ -28,12 +28,21 @@ public:
     /** @brief Rebuilds or updates the fields from the document. */
     void refresh();
 
+    /** @brief Writes the document value into a field, even the focused one. */
+    void reload(const QString& key);
+
+    /** @brief Opens the section holding a key, scrolls to its field and focuses it. */
+    void focusSetting(const QString& key);
+
     /** @brief Shows the case-file key under every field. */
     void setShowKeys(bool on);
 
 signals:
-    /** @brief The user changed or reset a value. */
-    void edited();
+    /** @brief The user picked or typed a value; the document is unchanged so far. */
+    void changeRequested(const QString& key, const QString& value);
+
+    /** @brief A value is final: a choice was made or a field was left. */
+    void committed();
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -53,7 +62,6 @@ private:
 
     void rebuild();
     void update(Row& row);
-    void commit(const QString& key, const QString& value);
     [[nodiscard]] QString shownKeys() const;
 
     CaseDocument&    m_document;

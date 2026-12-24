@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/CaseDocument.hpp"
+#include "core/EditHistory.hpp"
 #include "core/SolverWorker.hpp"
 #include "ui/PreferencesDialog.hpp"
 
@@ -11,6 +12,8 @@
 
 class CaseTree;
 class CentrePane;
+class CommandPalette;
+struct SearchEntry;
 class QComboBox;
 class QLabel;
 class QProgressBar;
@@ -48,6 +51,15 @@ public:
     /** @brief Selects a tree object. */
     void selectObject(const QString& objectId);
 
+    /** @brief Takes back the last change of a setting. */
+    void undo();
+
+    /** @brief Repeats the change last undone. */
+    void redo();
+
+    /** @brief Opens the search box. */
+    void openSearch();
+
     /** @brief Changes a value as if typed. */
     void setSetting(const QString& key, const QString& value);
 
@@ -80,6 +92,16 @@ private:
     void documentChanged();
     void updateSelection();
     void moveSection(double position);
+
+    /** @brief Changes a value and notes it for undo; more of the same merges. */
+    void change(const QString& key, const QString& value);
+    /** @brief Closes the current undo step. */
+    void seal();
+    void recorded(const EditStep& step);
+    void apply(const QString& key, const QString& value);
+    void showSetting(const QString& key);
+    [[nodiscard]] std::vector<SearchEntry> searchEntries();
+    void choosePreferences();
     void updateStatus();
     void onSnapshot(SnapshotPtr snapshot);
     void onFinished(int run, RunOutcome outcome, int step, const QString& message);
@@ -89,6 +111,7 @@ private:
     [[nodiscard]] bool confirmDiscard();
 
     CaseDocument m_document;
+    EditHistory  m_history;
     QString      m_casesRoot;
     bool         m_persistent;
     Appearance   m_appearance{Appearance::SYSTEM};
@@ -107,6 +130,9 @@ private:
 
     QComboBox*    m_cases{nullptr};
     QPushButton*  m_runButton{nullptr};
+    QPushButton*  m_undoButton{nullptr};
+    QPushButton*  m_redoButton{nullptr};
+    CommandPalette* m_search{nullptr};
     CaseTree*     m_tree{nullptr};
     SettingsForm* m_form{nullptr};
     CentrePane*   m_centre{nullptr};

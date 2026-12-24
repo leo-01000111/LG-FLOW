@@ -9,6 +9,7 @@
  *              [--select object] [--set key=value]... [--theme light|dark]
  *              [--colours cool|warm] [--size WxH] [--preferences]
  *              [--field speed|u|v|pressure] [--keys] [--press name]...
+ *              [--search text]
  *
  * Objects: domain, mesh, fluid, top, left, right, bottom, schemes, relaxation,
  * timestep, stopping, export.
@@ -21,6 +22,7 @@
 #include <QDir>
 #include <QEventLoop>
 #include <QFileInfo>
+#include <QLineEdit>
 #include <QPainter>
 #include <QPushButton>
 
@@ -87,6 +89,14 @@ int screenshot(const QCommandLineParser& options)
             button->click();
     QCoreApplication::processEvents();
 
+    if (options.isSet("search"))
+    {
+        window.openSearch();
+        if (auto* box = window.findChild<QLineEdit*>("paletteInput"))
+            box->setText(options.value("search"));
+        QCoreApplication::processEvents();
+    }
+
     QPixmap image = window.grab();
     if (options.isSet("preferences"))
     {
@@ -131,6 +141,7 @@ int main(int argc, char* argv[])
     options.addOption({"field", "With --screenshot: speed, u, v or pressure.", "name"});
     options.addOption({"press", "With --screenshot: press a view toggle or field button.", "name"});
     options.addOption({"keys", "With --screenshot: show the case-file keys."});
+    options.addOption({"search", "With --screenshot: show the search box.", "text"});
     options.addOption({"preferences", "With --screenshot: show the preferences dialog."});
     options.process(app);
 

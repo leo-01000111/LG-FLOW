@@ -280,6 +280,63 @@ TEST(AppWindow, SectionPlot_Toggle_HidesThePlot)
     EXPECT_FALSE(plot->isVisible());
 }
 
+TEST(AppWindow, Search_TypedSetting_FocusesItsField)
+{
+    const auto window = openWindow();
+    QTest::keyClick(window.get(), Qt::Key_K, Qt::ControlModifier);
+    auto* box = window->findChild<QLineEdit*>("paletteInput");
+    ASSERT_NE(box, nullptr);
+    ASSERT_TRUE(box->isVisible());
+    QTest::keyClicks(box, "viscosity kinematic");
+    QTest::keyClick(box, Qt::Key_Return);
+    EXPECT_FALSE(box->isVisible());
+    auto* input = window->findChild<QLineEdit*>("solver.nu");
+    ASSERT_NE(input, nullptr);
+    EXPECT_EQ(QApplication::focusWidget(), input);
+
+    QTest::keyClick(input, Qt::Key_K, Qt::ControlModifier);
+    QTest::keyClicks(box, "warm col");
+    QTest::keyClick(box, Qt::Key_Down);  // stays on the only hit
+    QTest::keyClick(box, Qt::Key_Return);
+    EXPECT_EQ(Style::theme().palette, PaletteId::WARM);
+    window->setColours(PaletteId::COOL);
+
+    QTest::keyClick(window.get(), Qt::Key_K, Qt::ControlModifier);
+    QTest::keyClick(box, Qt::Key_Escape);
+    EXPECT_FALSE(box->isVisible());
+}
+
+TEST(AppWindow, UndoRedo_TypedValue_IsOneStep)
+{
+    const auto window = openWindow();
+    window->selectObject("mesh");
+    auto* input = window->findChild<QLineEdit*>("mesh.Nx");
+    const QString before = input->text();
+    retype(input, "128");  // three characters, one step
+
+    QTest::keyClick(input, Qt::Key_Z, Qt::ControlModifier);
+    EXPECT_EQ(input->text(), before);
+    EXPECT_FALSE(window->windowTitle().contains("edited"));
+    EXPECT_FALSE(buttonNamed(*window, "Undo")->isEnabled());
+    QTest::keyClick(input, Qt::Key_Y, Qt::ControlModifier);
+    EXPECT_EQ(input->text(), "128");
+
+    window->selectObject("top");  // undo goes back to the object of the change
+    QTest::mouseClick(buttonNamed(*window, "Undo"), Qt::LeftButton);
+    EXPECT_EQ(window->findChild<QLineEdit*>("mesh.Nx")->text(), before);
+}
+
+TEST(AppWindow, Undo_AfterDrag_PutsTheLineBack)
+{
+    const auto window = openWindow();
+    auto* flow = window->findChild<FlowView*>();
+    auto* plot = window->findChild<SectionPlot*>();
+    drag(flow, flow->pixelOf({0.5, 0.5}), flow->pixelOf({0.2, 0.5}));
+    EXPECT_EQ(plot->title(), "Section at x = 0.2 m");
+    window->undo();
+    EXPECT_EQ(plot->title(), "Section at x = 0.5 m");
+}
+
 // The times a view update takes on a fine mesh. Printed, with a generous bound.
 TEST(AppWindow, ViewUpdate_256Cells_StaysQuick)
 {

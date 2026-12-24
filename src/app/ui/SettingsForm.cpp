@@ -5,6 +5,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QEvent>
+#include <QKeyEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
@@ -189,12 +190,9 @@ void SettingsForm::rebuild()
         row.reset->setFocusPolicy(Qt::TabFocus);
         row.reset->setAccessibleName("Reset " + label);
         connect(row.reset, &QPushButton::clicked, this, [this, key = setting.key] {
-            m_document.reset(key);
-            refresh();
-            // refresh() leaves a focused field alone, but here its text is stale.
-            if (auto* edit = findChild<QLineEdit*>(key))
-                edit->setText(m_document.value(key));
-            emit edited();
+            emit changeRequested(key, m_document.loadedValue(key));
+            reload(key);
+            emit committed();
         });
         line->addWidget(row.label, 0);
         line->addWidget(row.reset, 0, Qt::AlignVCenter);
@@ -212,7 +210,8 @@ void SettingsForm::rebuild()
             row.combo->installEventFilter(this);
             connect(row.combo, &QComboBox::activated, this,
                     [this, key = setting.key, box = row.combo](int index) {
-                        commit(key, box->itemData(index).toString());
+                        emit changeRequested(key, box->itemData(index).toString());
+                        emit committed();
                     });
             control = row.combo;
         }
@@ -244,7 +243,10 @@ void SettingsForm::rebuild()
             {
                 row.frame->setProperty("role", "input");
                 connect(row.edit, &QLineEdit::textEdited, this,
-                        [this, key = setting.key](const QString& text) { commit(key, text); });
+                        [this, key = setting.key](const QString& text) {
+                            emit changeRequested(key, text);
+                        });
+                connect(row.edit, &QLineEdit::editingFinished, this, &SettingsForm::committed);
             }
             control = row.frame;
         }
@@ -318,17 +320,48 @@ void SettingsForm::update(Row& row)
     row.message->setVisible(!problem.isEmpty());
 }
 
-void SettingsForm::commit(const QString& key, const QString& value)
+void SettingsForm::reload(const QString& key)
 {
-    m_document.setValue(key, value);
+    for (Row& row : m_rows)
+        if (row.edit && row.setting->key == key)
+        {
+            row.edit->setText(m_document.value(key));
+            row.edit->setCursorPosition(row.edit->hasFocus() ? row.edit->text().size() : 0);
+        }
+}
+
+void SettingsForm::focusSetting(const QString& key)
+{
+    const Setting* setting = SettingsTable::find(key);
+    if (!setting)
+        return;
+    if (m_closed.remove(setting->objectId + "/" + setting->section))
+        m_built.clear();
     refresh();
-    emit edited();
+    for (const Row& row : m_rows)
+    {
+        if (row.setting != setting)
+            continue;
+        QWidget* input = row.combo ? static_cast<QWidget*>(row.combo) : row.edit;
+        widget()->layout()->activate();
+        ensureWidgetVisible(input, 0, 80);
+        input->setFocus(Qt::ShortcutFocusReason);
+    }
 }
 
 bool SettingsForm::eventFilter(QObject* watched, QEvent* event)
 {
     if (auto* edit = qobject_cast<QLineEdit*>(watched))
     {
+        if (event->type() == QEvent::ShortcutOverride)
+        {
+            const auto* key = static_cast<QKeyEvent*>(event);
+            if (key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo))
+            {
+                event->ignore();
+                return true;
+            }
+        }
         if (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut)
         {
             auto* frame = qobject_cast<QFrame*>(edit->parentWidget());

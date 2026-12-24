@@ -3,6 +3,7 @@
 #include "io/CaseCatalog.hpp"
 #include "ui/CaseTree.hpp"
 #include "ui/CentrePane.hpp"
+#include "ui/CommandPalette.hpp"
 #include "ui/ResidualPlot.hpp"
 #include "ui/SettingsForm.hpp"
 #include "ui/Style.hpp"
@@ -88,6 +89,7 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
     layout->addWidget(split, 1);
     layout->addWidget(buildFooter());
     setCentralWidget(root);
+    m_search = makeOwned<CommandPalette>(root);
     buildShortcuts();
 
     m_worker = makeOwned<SolverWorker>();
@@ -109,6 +111,9 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
 
 MainWindow::~MainWindow()
 {
+    // A field with the focus reports "finished" while the widgets are torn down,
+    // after the members it would write to are gone.
+    m_form->disconnect(this);
     stopRun();
     m_thread.quit();
     m_thread.wait();
@@ -125,7 +130,7 @@ QWidget* MainWindow::buildTopBar()
     layout->addSpacing(14);
 
     m_cases = makeOwned<QComboBox>();
-    m_cases->setMinimumWidth(320);
+    m_cases->setMinimumWidth(230);
     m_cases->setAccessibleName("Case");
     m_cases->setToolTip("Case file");
     connect(m_cases, &QComboBox::activated, this, [this](int index) {
@@ -144,12 +149,22 @@ QWidget* MainWindow::buildTopBar()
     layout->addWidget(save);
     layout->addStretch(1);
 
+    auto* find = button("Find a setting, object or command   Ctrl K", "Search (Ctrl+K)");
+    find->setObjectName("find");
+    find->setAccessibleName("Find a setting, object or command");
+    find->setMinimumWidth(170);
+    find->setMaximumWidth(360);
+    connect(find, &QPushButton::clicked, this, &MainWindow::openSearch);
+    layout->addWidget(find, 3);
+    m_undoButton = button("Undo", "Take back the last change (Ctrl+Z)");
+    m_redoButton = button("Redo", "Repeat the change just undone (Ctrl+Y)");
+    connect(m_undoButton, &QPushButton::clicked, this, &MainWindow::undo);
+    connect(m_redoButton, &QPushButton::clicked, this, &MainWindow::redo);
+    layout->addWidget(m_undoButton);
+    layout->addWidget(m_redoButton);
+
     auto* preferences = button("Preferences", "Appearance and colours (Ctrl+,)");
-    connect(preferences, &QPushButton::clicked, this, [this] {
-        PreferencesDialog* dialog = createPreferences();
-        dialog->exec();
-        dialog->deleteLater();
-    });
+    connect(preferences, &QPushButton::clicked, this, &MainWindow::choosePreferences);
     layout->addWidget(preferences);
     m_runButton = button("Run", "Run (F5)");
     m_runButton->setProperty("kind", "main");
@@ -188,6 +203,7 @@ QWidget* MainWindow::buildTree()
     connect(filter, &QLineEdit::textChanged, this, apply);
     connect(changed, &QPushButton::toggled, this, apply);
     connect(m_tree, &CaseTree::objectSelected, this, [this](const QString& id) {
+        seal();
         m_object = id;
         m_form->setObject(id);
         updateSelection();
@@ -201,6 +217,7 @@ QWidget* MainWindow::buildCentre()
     connect(m_centre, &CentrePane::sideClicked, this, &MainWindow::selectObject);
     connect(m_centre, &CentrePane::sectionPressed, this, [this] { selectObject("section"); });
     connect(m_centre, &CentrePane::sectionMoved, this, &MainWindow::moveSection);
+    connect(m_centre, &CentrePane::sectionReleased, this, &MainWindow::seal);
 
     QVBoxLayout* dockLayout = nullptr;
     QWidget* dock = column("view", &dockLayout);
@@ -236,6 +253,7 @@ QWidget* MainWindow::buildSettings()
     head->addStretch(1);
     auto* keys = button("Show keys", "Show the case-file key under each setting");
     keys->setProperty("kind", "small");
+    keys->setObjectName("showKeys");
     keys->setCheckable(true);
     head->addWidget(keys);
     layout->addWidget(bar);
@@ -243,7 +261,8 @@ QWidget* MainWindow::buildSettings()
     m_form = makeOwned<SettingsForm>(m_document);
     layout->addWidget(m_form, 1);
     connect(keys, &QPushButton::toggled, m_form, &SettingsForm::setShowKeys);
-    connect(m_form, &SettingsForm::edited, this, &MainWindow::documentChanged);
+    connect(m_form, &SettingsForm::changeRequested, this, &MainWindow::change);
+    connect(m_form, &SettingsForm::committed, this, &MainWindow::seal);
     return pane;
 }
 
@@ -288,11 +307,11 @@ void MainWindow::buildShortcuts()
     add(QKeySequence(Qt::CTRL | Qt::Key_Period), [this] { stopRun(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_O), [this] { openFile(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_S), [this] { saveAs(); });
-    add(QKeySequence(Qt::CTRL | Qt::Key_Comma), [this] {
-        PreferencesDialog* dialog = createPreferences();
-        dialog->exec();
-        dialog->deleteLater();
-    });
+    add(QKeySequence(Qt::CTRL | Qt::Key_Comma), [this] { choosePreferences(); });
+    add(QKeySequence(Qt::CTRL | Qt::Key_K), [this] { openSearch(); });
+    add(QKeySequence(Qt::CTRL | Qt::Key_Z), [this] { undo(); });
+    add(QKeySequence(Qt::CTRL | Qt::Key_Y), [this] { redo(); });
+    add(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), [this] { redo(); });
 }
 
 void MainWindow::scanCases()
@@ -338,6 +357,7 @@ bool MainWindow::openCase(const QString& path)
         m_cancel.reset();  // later signals of that run are ignored
         ++m_run;
         m_document = std::move(loaded);
+        m_history.clear();
     }
     catch (const std::exception& e)
     {
@@ -375,14 +395,15 @@ void MainWindow::documentChanged()
                           m_document.value("solver.tolerance_continuity").toDouble());
     updateSelection();
     updateStatus();
+    m_undoButton->setEnabled(m_history.canUndo());
+    m_redoButton->setEnabled(m_history.canRedo());
 }
 
 void MainWindow::moveSection(double position)
 {
-    setSetting("section.position", QString::number(position, 'g', 10));
+    change("section.position", QString::number(position, 'g', 10));
     // The form leaves a focused field alone; the drag has made its text stale.
-    if (auto* edit = m_form->findChild<QLineEdit*>("section.position"))
-        edit->setText(m_document.value("section.position"));
+    m_form->reload("section.position");
 }
 
 void MainWindow::updateSelection()
@@ -459,6 +480,7 @@ void MainWindow::startRun()
     if (isRunning() || m_document.path().isEmpty() || !m_document.blockingProblems().empty())
         return;
 
+    seal();
     m_cancel = std::make_shared<std::atomic_bool>(false);
     RunRequest request;
     request.run           = ++m_run;
@@ -537,12 +559,6 @@ void MainWindow::showError(const QString& message)
 }
 
 void MainWindow::selectObject(const QString& objectId) { m_tree->select(objectId); }
-
-void MainWindow::setSetting(const QString& key, const QString& value)
-{
-    m_document.setValue(key, value);
-    documentChanged();
-}
 
 void MainWindow::openFile()
 {
