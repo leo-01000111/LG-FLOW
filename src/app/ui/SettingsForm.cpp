@@ -1,0 +1,343 @@
+#include "ui/SettingsForm.hpp"
+
+#include "ui/Style.hpp"
+
+#include <QApplication>
+#include <QComboBox>
+#include <QEvent>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPainter>
+#include <QPushButton>
+#include <QStylePainter>
+#include <QVBoxLayout>
+
+namespace
+{
+constexpr int CONTROL_WIDTH = 142;
+
+/// Combo box with a drawn chevron; a stylesheet would otherwise drop the arrow.
+class Combo : public QComboBox
+{
+protected:
+    void paintEvent(QPaintEvent* event) override
+    {
+        QComboBox::paintEvent(event);
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(Style::theme().ink2, 1.5));
+        const QPointF c(width() - 12.0, height() / 2.0);
+        painter.drawPolyline(QPolygonF{c + QPointF(-4, -2), c + QPointF(0, 2), c + QPointF(4, -2)});
+    }
+};
+
+void restyle(QWidget* widget, const char* property, bool on)
+{
+    if (widget->property(property).toBool() == on)
+        return;
+    widget->setProperty(property, on);
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+}
+
+/// The dye bar down the left edge of the form heading.
+class Heading : public QWidget
+{
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter painter(this);
+        painter.fillRect(QRect(0, 0, 4, height() - 1), Style::theme().dye);
+        painter.fillRect(QRect(0, height() - 1, width(), 1), Style::theme().soft);
+    }
+};
+}  // namespace
+
+SettingsForm::SettingsForm(CaseDocument& document, QWidget* parent)
+    : QScrollArea(parent), m_document(document)
+{
+    setWidgetResizable(true);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setFocusPolicy(Qt::NoFocus);
+}
+
+void SettingsForm::setObject(const QString& objectId)
+{
+    m_object = objectId;
+    m_built.clear();
+    refresh();
+}
+
+void SettingsForm::setShowKeys(bool on)
+{
+    m_showKeys = on;
+    for (Row& row : m_rows)
+        row.key->setVisible(on);
+}
+
+QString SettingsForm::shownKeys() const
+{
+    QString keys = m_object;
+    for (const Setting& s : SettingsTable::settings())
+        if (s.objectId == m_object && m_document.isVisible(s))
+            keys += '|' + s.key + m_document.label(s);
+    for (const SettingObject& object : SettingsTable::objects())
+        if (object.id == m_object)
+            keys += m_document.objectName(object);
+    return keys;
+}
+
+void SettingsForm::refresh()
+{
+    if (shownKeys() != m_built)
+    {
+        const QString focused = QApplication::focusWidget()
+                                    ? QApplication::focusWidget()->objectName()
+                                    : QString();
+        rebuild();
+        if (!focused.isEmpty())
+            if (auto* w = findChild<QWidget*>(focused))
+                w->setFocus(Qt::OtherFocusReason);
+    }
+    for (Row& row : m_rows)
+        update(row);
+}
+
+void SettingsForm::rebuild()
+{
+    m_built = shownKeys();
+    m_rows.clear();
+
+    // The old page may hold the widget whose signal got us here.
+    if (QWidget* old = takeWidget())
+    {
+        old->hide();
+        old->deleteLater();
+    }
+
+    auto* page = makeOwned<QWidget>();
+    page->setProperty("role", "panel");
+    auto* layout = makeOwned<QVBoxLayout>(page);
+    layout->setContentsMargins(0, 0, 0, 24);
+    layout->setSpacing(0);
+
+    for (const SettingObject& object : SettingsTable::objects())
+    {
+        if (object.id != m_object)
+            continue;
+        auto* head   = makeOwned<Heading>();
+        auto* column = makeOwned<QVBoxLayout>(head);
+        column->setContentsMargins(12, 12, 12, 10);
+        column->setSpacing(4);
+        auto* title = makeOwned<QLabel>(m_document.objectName(object));
+        title->setProperty("role", "heading");
+        title->setWordWrap(true);
+        auto* text = makeOwned<QLabel>(object.description);
+        text->setProperty("role", "secondary");
+        text->setWordWrap(true);
+        column->addWidget(title);
+        column->addWidget(text);
+        layout->addWidget(head);
+    }
+
+    QString section;
+    QVBoxLayout* body = nullptr;
+    for (const Setting& setting : SettingsTable::settings())
+    {
+        if (setting.objectId != m_object || !m_document.isVisible(setting))
+            continue;
+
+        if (setting.section != section)
+        {
+            section = setting.section;
+            const QString id   = m_object + "/" + section;
+            const bool    open = !m_closed.contains(id);
+            auto* header = makeOwned<QPushButton>(section + (open ? "  ▾" : "  ▸"));
+            header->setObjectName("section:" + id);
+            header->setProperty("kind", "section");
+            header->setFocusPolicy(Qt::TabFocus);
+            header->setAccessibleName(section + (open ? ", expanded" : ", collapsed"));
+            connect(header, &QPushButton::clicked, this, [this, id] {
+                if (!m_closed.remove(id))
+                    m_closed.insert(id);
+                m_built.clear();
+                refresh();
+            });
+            layout->addSpacing(6);
+            layout->addWidget(header);
+            auto* holder = makeOwned<QWidget>();
+            body = makeOwned<QVBoxLayout>(holder);
+            body->setContentsMargins(12, 0, 12, 0);
+            body->setSpacing(2);
+            holder->setVisible(open);
+            layout->addWidget(holder);
+        }
+
+        Row row;
+        row.setting = &setting;
+        auto* line = makeOwned<QHBoxLayout>();
+        line->setContentsMargins(0, 2, 0, 2);
+        line->setSpacing(6);
+
+        const QString label = m_document.label(setting);
+        row.label = makeOwned<QLabel>(label);
+        row.label->setWordWrap(true);
+        row.reset = makeOwned<QPushButton>();
+        row.reset->setObjectName("reset:" + setting.key);
+        row.reset->setProperty("kind", "reset");
+        row.reset->setFocusPolicy(Qt::TabFocus);
+        row.reset->setAccessibleName("Reset " + label);
+        connect(row.reset, &QPushButton::clicked, this, [this, key = setting.key] {
+            m_document.reset(key);
+            refresh();
+            emit edited();
+        });
+        line->addWidget(row.label, 0);
+        line->addWidget(row.reset, 0, Qt::AlignVCenter);
+        line->addStretch(1);
+
+        const QString help = setting.help
+                             + (setting.unit.isEmpty() ? QString() : " Unit: " + setting.unit + ".");
+        QWidget* control = nullptr;
+        if (setting.type == SettingType::CHOICE)
+        {
+            row.combo = makeOwned<Combo>();
+            for (const Choice& c : setting.choices)
+                row.combo->addItem(c.label, c.value);
+            row.combo->setFocusPolicy(Qt::StrongFocus);
+            row.combo->installEventFilter(this);
+            connect(row.combo, &QComboBox::activated, this,
+                    [this, key = setting.key, box = row.combo](int index) {
+                        commit(key, box->itemData(index).toString());
+                    });
+            control = row.combo;
+        }
+        else
+        {
+            row.frame = makeOwned<QFrame>();
+            auto* inside = makeOwned<QHBoxLayout>(row.frame);
+            inside->setContentsMargins(1, 1, 1, 1);
+            inside->setSpacing(0);
+            row.edit = makeOwned<QLineEdit>();
+            row.edit->installEventFilter(this);
+            inside->addWidget(row.edit, 1);
+            if (!setting.unit.isEmpty())
+                inside->addWidget(makeOwned<QLabel>(setting.unit));
+            if (setting.type != SettingType::TEXT)
+            {
+                row.edit->setAlignment(Qt::AlignRight);
+                row.edit->setFont(Style::monoFont());
+                row.edit->setStyleSheet("font-family: \"" + Style::monoFont().family()
+                                        + "\"; font-size: 13px;");
+            }
+            if (setting.type == SettingType::DERIVED)
+            {
+                row.edit->setReadOnly(true);
+                row.edit->setFocusPolicy(Qt::NoFocus);
+                row.frame->setProperty("role", "derived");
+            }
+            else
+            {
+                row.frame->setProperty("role", "input");
+                connect(row.edit, &QLineEdit::textEdited, this,
+                        [this, key = setting.key](const QString& text) { commit(key, text); });
+            }
+            control = row.frame;
+        }
+        QWidget* input = row.combo ? static_cast<QWidget*>(row.combo) : row.edit;
+        input->setObjectName(setting.key);
+        input->setAccessibleName(label);
+        input->setAccessibleDescription(help);
+        input->setToolTip(help);
+        row.label->setBuddy(input);
+        row.label->setToolTip(help);
+        control->setFixedWidth(CONTROL_WIDTH);
+        line->addWidget(control);
+        body->addLayout(line);
+
+        row.message = makeOwned<QLabel>();
+        row.message->setProperty("role", "bad");
+        row.message->setWordWrap(true);
+        body->addWidget(row.message);
+        row.key = makeOwned<QLabel>(setting.type == SettingType::DERIVED ? "worked out"
+                                                                         : setting.key);
+        row.key->setProperty("role", "secondary");
+        row.key->setStyleSheet("font-family: \"" + Style::monoFont().family()
+                               + "\"; font-size: 13px;");
+        row.key->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        row.key->setVisible(m_showKeys);
+        body->addWidget(row.key);
+        m_rows.push_back(row);
+    }
+    layout->addStretch(1);
+    setWidget(page);
+}
+
+void SettingsForm::update(Row& row)
+{
+    const Setting& setting = *row.setting;
+    const QString  value   = m_document.value(setting.key);
+    const QString  problem = m_document.problem(setting);
+    const bool     changed = m_document.isEdited(setting.key);
+
+    if (row.combo)
+    {
+        int index = -1;
+        for (int i = 0; i < row.combo->count(); ++i)
+            if (row.combo->itemData(i).toString().compare(value, Qt::CaseInsensitive) == 0)
+                index = i;
+        if (index < 0)
+        {
+            row.combo->addItem(value, value);
+            index = row.combo->count() - 1;
+        }
+        row.combo->setCurrentIndex(index);
+        restyle(row.combo, "invalid", !problem.isEmpty());
+    }
+    else
+    {
+        // Never rewrite the text under the user's cursor.
+        if (!row.edit->hasFocus() && row.edit->text() != value)
+        {
+            row.edit->setText(value);
+            row.edit->setCursorPosition(0);
+        }
+        if (setting.type != SettingType::DERIVED)
+            restyle(row.frame, "invalid", !problem.isEmpty());
+    }
+
+    row.reset->setVisible(changed);
+    const QString was = m_document.loadedValue(setting.key);
+    row.reset->setToolTip("Edited. Click to go back to "
+                          + (was.isEmpty() ? QString("not set") : was) + ".");
+    row.message->setText(problem);
+    row.message->setVisible(!problem.isEmpty());
+}
+
+void SettingsForm::commit(const QString& key, const QString& value)
+{
+    m_document.setValue(key, value);
+    refresh();
+    emit edited();
+}
+
+bool SettingsForm::eventFilter(QObject* watched, QEvent* event)
+{
+    if (auto* edit = qobject_cast<QLineEdit*>(watched))
+    {
+        if (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut)
+        {
+            auto* frame = qobject_cast<QFrame*>(edit->parentWidget());
+            if (frame && frame->property("role") == "input")
+                restyle(frame, "focused", event->type() == QEvent::FocusIn);
+        }
+    }
+    // The wheel scrolls the form, it does not change a choice by accident.
+    if (event->type() == QEvent::Wheel && qobject_cast<QComboBox*>(watched))
+    {
+        event->ignore();
+        return true;
+    }
+    return QScrollArea::eventFilter(watched, event);
+}

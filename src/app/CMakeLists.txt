@@ -17,3 +17,46 @@ add_library(lgflow_app_core STATIC
 )
 target_include_directories(lgflow_app_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(lgflow_app_core PUBLIC flowcore_lib Qt6::Core Qt6::Gui)
+
+add_executable(lgflow_app WIN32
+    ui/CaseTree.cpp
+    ui/CaseTree.hpp
+    ui/FlowView.cpp
+    ui/FlowView.hpp
+    ui/MainWindow.cpp
+    ui/MainWindow.hpp
+    ui/PreferencesDialog.cpp
+    ui/PreferencesDialog.hpp
+    ui/ResidualPlot.cpp
+    ui/ResidualPlot.hpp
+    ui/SettingsForm.cpp
+    ui/SettingsForm.hpp
+    ui/Style.cpp
+    ui/Style.hpp
+    ui/main.cpp
+)
+# Beside lgflow and lgflow_ui.
+set_target_properties(lgflow_app PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
+# Lets the exe find cases/ when started from another directory.
+target_compile_definitions(lgflow_app PRIVATE LGFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_link_libraries(lgflow_app PRIVATE lgflow_app_core Qt6::Widgets)
+
+qt_add_resources(lgflow_app lgflow_fonts
+    PREFIX "/"
+    FILES
+        fonts/AtkinsonHyperlegibleMono-Bold.ttf
+        fonts/AtkinsonHyperlegibleMono-Regular.ttf
+        fonts/AtkinsonHyperlegibleNext-Bold.ttf
+        fonts/AtkinsonHyperlegibleNext-Regular.ttf
+)
+
+# Copy the Qt DLLs and plugins next to the exe so it starts from Explorer.
+if(WIN32 AND TARGET Qt6::windeployqt)
+    add_custom_command(TARGET lgflow_app POST_BUILD
+        COMMAND ${CMAKE_COMMAND}
+            "-DTOOL=$<TARGET_FILE:Qt6::windeployqt>"
+            "-DEXE=$<TARGET_FILE:lgflow_app>"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/DeployQt.cmake"
+        COMMENT "Deploying Qt next to lgflow_app ($<CONFIG>)"
+        VERBATIM)
+endif()

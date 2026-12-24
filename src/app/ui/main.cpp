@@ -1,0 +1,141 @@
+/**
+ * @file
+ * @brief lgflow_app, the Qt desktop app.
+ *
+ * Developer option, renders the window to a PNG and exits without reading or
+ * changing saved preferences:
+ *
+ *   lgflow_app --screenshot out.png [--case file.cfg] [--run steps]
+ *              [--select object] [--set key=value]... [--theme light|dark]
+ *              [--colours cool|warm] [--size WxH] [--preferences]
+ *              [--field speed|u|v|pressure] [--keys]
+ *
+ * Objects: domain, mesh, fluid, top, left, right, bottom, schemes, relaxation,
+ * timestep, stopping, export.
+ */
+#include "ui/MainWindow.hpp"
+#include "ui/Style.hpp"
+
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QDir>
+#include <QEventLoop>
+#include <QFileInfo>
+#include <QPainter>
+#include <QPushButton>
+
+#include <cstdio>
+#include <string_view>
+
+namespace
+{
+/// The folder holding cases/: working directory, source tree, then up from the exe.
+QString findCasesRoot()
+{
+    if (QFileInfo("cases").isDir())
+        return QDir("cases").absolutePath();
+    const QString source = QString::fromUtf8(LGFLOW_SOURCE_DIR) + "/cases";
+    if (QFileInfo(source).isDir())
+        return source;
+    QDir dir(QCoreApplication::applicationDirPath());
+    do
+    {
+        if (dir.exists("cases"))
+            return dir.absoluteFilePath("cases");
+    } while (dir.cdUp());
+    return QDir("cases").absolutePath();
+}
+
+int screenshot(const QCommandLineParser& options)
+{
+    MainWindow window(findCasesRoot(), false);
+    window.setColours(options.value("colours") == "warm" ? PaletteId::WARM : PaletteId::COOL);
+    window.setAppearance(options.value("theme") == "dark" ? Appearance::DARK : Appearance::LIGHT);
+    window.setAttribute(Qt::WA_DontShowOnScreen);
+
+    const QStringList size = options.value("size").split('x');
+    if (size.size() == 2)
+        window.resize(size[0].toInt(), size[1].toInt());
+    window.show();
+
+    if (options.isSet("case") && !window.openCase(options.value("case")))
+        std::fputs("lgflow_app: could not open the case\n", stderr);
+    for (const QString& assignment : options.values("set"))
+        window.setSetting(assignment.section('=', 0, 0), assignment.section('=', 1));
+    if (options.isSet("select"))
+        window.selectObject(options.value("select"));
+    if (options.isSet("run"))
+    {
+        QEventLoop loop;
+        QObject::connect(&window, &MainWindow::runEnded, &loop, &QEventLoop::quit);
+        window.limitSteps(options.value("run").toInt());
+        window.startRun();
+        if (window.isRunning())
+            loop.exec();
+    }
+    QCoreApplication::processEvents();
+
+    // Press the named view buttons, as a user would.
+    const QString field = options.value("field");
+    for (QPushButton* button : window.findChildren<QPushButton*>())
+        if ((!field.isEmpty() && button->text().compare(field, Qt::CaseInsensitive) == 0)
+            || (options.isSet("keys") && button->text() == "Show keys"))
+            button->click();
+    QCoreApplication::processEvents();
+
+    QPixmap image = window.grab();
+    if (options.isSet("preferences"))
+    {
+        PreferencesDialog* dialog = window.createPreferences();
+        dialog->setAttribute(Qt::WA_DontShowOnScreen);
+        dialog->show();
+        QCoreApplication::processEvents();
+        QPainter painter(&image);
+        painter.fillRect(window.rect(), QColor(0, 0, 0, 100));
+        painter.drawPixmap((window.width() - dialog->width()) / 2, 60, dialog->grab());
+    }
+    if (!image.save(options.value("screenshot"), "PNG"))
+    {
+        std::fputs("lgflow_app: could not write the screenshot\n", stderr);
+        return 1;
+    }
+    return 0;
+}
+}  // namespace
+
+int main(int argc, char* argv[])
+{
+    // A screenshot has the requested size in pixels, whatever the screen scaling.
+    for (int i = 1; i < argc; ++i)
+        if (std::string_view(argv[i]) == "--screenshot")
+            qputenv("QT_ENABLE_HIGHDPI_SCALING", "0");
+
+    QApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("LG-Flow");
+    QCoreApplication::setApplicationName("LG-Flow App");
+
+    QCommandLineParser options;
+    options.addHelpOption();
+    options.addOption({"screenshot", "Developer: render the window to a PNG and exit.", "file"});
+    options.addOption({"case", "Case file to open.", "cfg"});
+    options.addOption({"run", "With --screenshot: run up to this many steps.", "steps"});
+    options.addOption({"select", "With --screenshot: tree object to select.", "object"});
+    options.addOption({"set", "With --screenshot: change a setting.", "key=value"});
+    options.addOption({"theme", "With --screenshot: light or dark.", "theme", "light"});
+    options.addOption({"colours", "With --screenshot: cool or warm.", "set", "cool"});
+    options.addOption({"size", "With --screenshot: window size.", "WxH"});
+    options.addOption({"field", "With --screenshot: speed, u, v or pressure.", "name"});
+    options.addOption({"keys", "With --screenshot: show the case-file keys."});
+    options.addOption({"preferences", "With --screenshot: show the preferences dialog."});
+    options.process(app);
+
+    Style::initialize();
+    if (options.isSet("screenshot"))
+        return screenshot(options);
+
+    MainWindow window(findCasesRoot(), true);
+    window.show();
+    if (options.isSet("case"))
+        window.openCase(options.value("case"));
+    return app.exec();
+}

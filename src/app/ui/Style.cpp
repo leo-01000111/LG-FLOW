@@ -1,0 +1,249 @@
+#include "ui/Style.hpp"
+
+#include <QApplication>
+#include <QFontDatabase>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPalette>
+#include <QPixmap>
+#include <QStyleFactory>
+
+namespace
+{
+Theme currentTheme;
+QString uiFamily   = "Segoe UI";
+QString monoFamily = "Consolas";
+
+QString addFont(const QString& file, const QString& fallback)
+{
+    const int id = QFontDatabase::addApplicationFont(":/fonts/" + file);
+    const QStringList families = QFontDatabase::applicationFontFamilies(id);
+    return families.isEmpty() ? fallback : families.first();
+}
+
+QFont face(const QString& family, int pixels, bool bold)
+{
+    QFont font(family);
+    font.setPixelSize(pixels);
+    font.setBold(bold);
+    return font;
+}
+
+const char* const SHEET = R"(
+QMainWindow, QWidget#root { background: @ground; }
+QDialog { background: @panel; }
+QWidget[role="bar"] { background: @chrome; }
+QWidget[role="panel"] { background: @panel; }
+QWidget[role="view"] { background: @field; }
+QScrollArea { background: @panel; border: 0; }
+QSplitter::handle { background: @ground; }
+QSplitter::handle:hover { background: @dye; }
+QToolTip { background: @field; color: @ink; border: 1px solid @line; padding: 4px; }
+
+QLabel[role="secondary"] { color: @ink2; }
+QLabel[role="bad"] { color: @bad; }
+QLabel[role="title"] { font-weight: 700; }
+QLabel[role="heading"] { font-size: 19px; font-weight: 700; }
+
+QPushButton { background: @panel; border: 1px solid @line; border-radius: 3px;
+              min-height: 26px; padding: 0 11px; }
+QPushButton:hover { background: @hover; }
+QPushButton:checked { background: @ink; color: @field; border-color: @ink; }
+QPushButton:focus { border: 2px solid @dye; padding: 0 10px; }
+QPushButton[kind="main"] { background: @ink; border-color: @ink; color: @field; font-weight: 700;
+                           min-width: 52px; }
+QPushButton[kind="main"]:focus { border: 2px solid @dye; }
+QPushButton[kind="main"]:disabled { background: @panel; border-color: @line; color: @ink2; }
+QPushButton[kind="small"] { min-height: 22px; padding: 0 8px; }
+QPushButton[kind="small"]:focus { padding: 0 7px; }
+QPushButton[kind="seg"] { border-radius: 0; min-height: 22px; padding: 0 10px; margin: 0; }
+QPushButton[kind="seg"]:focus { padding: 0 9px; }
+QPushButton[kind="section"] { background: transparent; border: 2px solid transparent;
+                              text-align: left; font-weight: 700; padding: 0 10px; }
+QPushButton[kind="section"]:hover { background: @hover; }
+QPushButton[kind="section"]:focus { border-color: @dye; }
+QPushButton[kind="reset"] { min-width: 9px; max-width: 9px; min-height: 9px; max-height: 9px;
+                            padding: 0; border: 2px solid @ink; border-radius: 6px;
+                            background: transparent; }
+QPushButton[kind="reset"]:hover { background: @ink; }
+QPushButton[kind="reset"]:focus { border-color: @dye; padding: 0; }
+
+QCheckBox { spacing: 6px; border: 2px solid transparent; border-radius: 3px; padding: 1px 4px; }
+QCheckBox:focus { border-color: @dye; }
+QCheckBox::indicator { width: 10px; height: 10px; border: 1px solid @ink2; border-radius: 2px;
+                       background: transparent; }
+QCheckBox::indicator:checked { background: @ink; border-color: @ink; }
+
+QLineEdit { background: @field; border: 1px solid @line; border-radius: 3px; min-height: 24px;
+            padding: 0 7px; selection-background-color: @ink; selection-color: @field; }
+QLineEdit:focus { border: 2px solid @dye; padding: 0 6px; }
+QFrame[role="input"] { background: @field; border: 1px solid @line; border-radius: 3px; }
+QFrame[role="input"][focused="true"] { border: 2px solid @dye; }
+QFrame[role="input"][invalid="true"] { border-color: @bad; background: @badWash; }
+QFrame[role="input"] QLineEdit { border: 0; background: transparent; padding: 0 6px;
+                                 min-height: 22px; }
+QFrame[role="derived"] QLineEdit { border: 0; background: transparent; padding: 0 6px; }
+QFrame[role="derived"] QLabel { color: @ink2; padding-right: 6px; }
+QFrame[role="input"] QLabel { color: @ink2; padding-right: 6px; background: transparent; }
+
+QComboBox { background: @field; border: 1px solid @line; border-radius: 3px; min-height: 24px;
+            padding: 0 7px; }
+QComboBox:focus { border: 2px solid @dye; padding: 0 6px; }
+QComboBox[invalid="true"] { border-color: @bad; background: @badWash; }
+QComboBox::drop-down { border: 0; width: 20px; }
+QComboBox::down-arrow { image: none; }
+QComboBox QAbstractItemView { background: @field; border: 1px solid @line;
+                              selection-background-color: @dyeWash; selection-color: @ink; }
+
+QTreeWidget { background: @panel; border: 0; outline: 0; }
+
+QWidget#banner { background: @badWash; }
+QWidget#banner QLabel { color: @ink; }
+QProgressBar { background: @soft; border: 0; max-height: 6px; min-height: 6px; }
+QProgressBar::chunk { background: @ink; }
+QPushButton[kind="card"] { min-width: 268px; min-height: 130px; padding: 0; }
+QPushButton[kind="card"]:checked { background: @panel; color: @ink; border: 3px solid @ink; }
+QPushButton[kind="card"]:focus { border: 3px solid @dye; padding: 0; }
+)";
+}  // namespace
+
+void Style::initialize()
+{
+    QApplication::setStyle(QStyleFactory::create("Fusion"));
+    uiFamily = addFont("AtkinsonHyperlegibleNext-Regular.ttf", uiFamily);
+    addFont("AtkinsonHyperlegibleNext-Bold.ttf", uiFamily);
+    monoFamily = addFont("AtkinsonHyperlegibleMono-Regular.ttf", monoFamily);
+    addFont("AtkinsonHyperlegibleMono-Bold.ttf", monoFamily);
+    QApplication::setFont(uiFont());
+}
+
+void Style::apply(const Theme& theme)
+{
+    currentTheme = theme;
+
+    QPalette palette;
+    palette.setColor(QPalette::Window, theme.panel);
+    palette.setColor(QPalette::WindowText, theme.ink);
+    palette.setColor(QPalette::Base, theme.field);
+    palette.setColor(QPalette::AlternateBase, theme.panel);
+    palette.setColor(QPalette::Text, theme.ink);
+    palette.setColor(QPalette::Button, theme.panel);
+    palette.setColor(QPalette::ButtonText, theme.ink);
+    palette.setColor(QPalette::Highlight, theme.dyeWash);
+    palette.setColor(QPalette::HighlightedText, theme.ink);
+    palette.setColor(QPalette::ToolTipBase, theme.field);
+    palette.setColor(QPalette::ToolTipText, theme.ink);
+    palette.setColor(QPalette::PlaceholderText, theme.ink2);
+    palette.setColor(QPalette::Disabled, QPalette::Text, theme.ink2);
+    palette.setColor(QPalette::Disabled, QPalette::ButtonText, theme.ink2);
+    palette.setColor(QPalette::Disabled, QPalette::WindowText, theme.ink2);
+    QApplication::setPalette(palette);
+
+    // Longest token first, so that "@ink2" is not read as "@ink".
+    QString sheet = QString::fromLatin1(SHEET);
+    const std::pair<const char*, QColor> tokens[] = {
+        {"@dyeWash", theme.dyeWash}, {"@badWash", theme.badWash}, {"@ground", theme.ground},
+        {"@chrome", theme.chrome},   {"@panel", theme.panel},     {"@field", theme.field},
+        {"@hover", theme.hover},     {"@line", theme.line},       {"@soft", theme.soft},
+        {"@ink2", theme.ink2},       {"@ink", theme.ink},         {"@dye", theme.dye},
+        {"@bad", theme.bad}};
+    for (const auto& [token, colour] : tokens)
+        sheet.replace(QLatin1String(token), colour.name());
+    qApp->setStyleSheet(sheet);
+}
+
+const Theme& Style::theme() { return currentTheme; }
+
+QFont Style::uiFont(int pixels, bool bold) { return face(uiFamily, pixels, bold); }
+
+QFont Style::monoFont(int pixels, bool bold) { return face(monoFamily, pixels, bold); }
+
+void Style::paintLogo(QPainter& painter, const QRectF& square)
+{
+    painter.save();
+    painter.translate(square.topLeft());
+    painter.scale(square.width() / 24.0, square.height() / 24.0);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(currentTheme.ink);
+    for (const QRectF& bar : {QRectF(2, 2, 7, 3), QRectF(2, 6.25, 15, 3), QRectF(2, 14.75, 15, 3),
+                              QRectF(2, 19, 7, 3)})
+        painter.drawRect(bar);
+    painter.setBrush(currentTheme.dye);
+    painter.drawRect(QRectF(2, 10.5, 20, 3));
+    painter.restore();
+}
+
+void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& square)
+{
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.translate(square.topLeft());
+    painter.scale(square.width() / 16.0, square.height() / 16.0);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(currentTheme.ink, 1.4));
+
+    QPainterPath path;
+    const auto line = [&path](double x1, double y1, double x2, double y2) {
+        path.moveTo(x1, y1);
+        path.lineTo(x2, y2);
+    };
+
+    const bool boundary = name == "top" || name == "bottom" || name == "left" || name == "right";
+    if (name == "domain" || name == "mesh" || name == "table")
+    {
+        path.addRect(2.5, 2.5, 11, 11);
+        if (name == "mesh")
+        {
+            line(6, 2.5, 6, 13.5);
+            line(10, 2.5, 10, 13.5);
+            line(2.5, 6, 13.5, 6);
+            line(2.5, 10, 13.5, 10);
+        }
+        if (name == "table")
+        {
+            line(2.5, 6.5, 13.5, 6.5);
+            line(7, 3, 7, 13);
+        }
+    }
+    else if (name == "fluid")
+    {
+        path.moveTo(8, 1.8);
+        path.cubicTo(11, 5.8, 12.3, 7.8, 12.3, 9.8);
+        path.cubicTo(12.3, 15.6, 3.7, 15.6, 3.7, 9.8);
+        path.cubicTo(3.7, 7.8, 5, 5.8, 8, 1.8);
+    }
+    else if (boundary)
+    {
+        painter.setOpacity(0.45);
+        painter.drawRect(QRectF(2.5, 2.5, 11, 11));
+        painter.setOpacity(1.0);
+        painter.setPen(QPen(currentTheme.ink, 3));
+        if (name == "top")
+            line(1.5, 3, 14.5, 3);
+        else if (name == "bottom")
+            line(1.5, 13, 14.5, 13);
+        else if (name == "left")
+            line(3, 1.5, 3, 14.5);
+        else
+            line(13, 1.5, 13, 14.5);
+    }
+    else
+    {
+        path.moveTo(3, 2.5);
+        path.lineTo(3, 13.5);
+        path.lineTo(13, 8);
+        path.closeSubpath();
+    }
+    painter.drawPath(path);
+    painter.restore();
+}
+
+QIcon Style::logoIcon()
+{
+    QPixmap pixmap(64, 64);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    paintLogo(painter, QRectF(0, 0, 64, 64));
+    painter.end();
+    return QIcon(pixmap);
+}

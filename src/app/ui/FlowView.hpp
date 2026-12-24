@@ -1,0 +1,87 @@
+#pragma once
+
+#include "core/FlowGrid.hpp"
+
+#include <QImage>
+#include <QWidget>
+
+#include <optional>
+
+/** @brief The flow field with streamlines, mesh, boundary highlight and colour bar. */
+class FlowView : public QWidget
+{
+    Q_OBJECT
+
+public:
+    /** @brief An empty view of a 1 m square. */
+    explicit FlowView(QWidget* parent = nullptr);
+
+    /**
+     * @brief Domain to draw while there is no result.
+     * @param lx Width [m]. @param ly Height [m]. @param nx Cells in x. @param ny Cells in y.
+     */
+    void setGeometryPreview(double lx, double ly, int nx, int ny);
+
+    /** @brief Shows a solver snapshot; nullptr returns to the preview. */
+    void setSnapshot(std::shared_ptr<const FlowSnapshot> snapshot);
+
+    /** @brief Chooses the quantity shown. */
+    void setField(FieldKind field);
+    /** @brief Shows or hides streamlines. */
+    void setStreamlines(bool on);
+    /** @brief Shows or hides the cell lines. */
+    void setMesh(bool on);
+
+    /**
+     * @brief Highlights the selected object in the flow.
+     * @param side  Boundary name, "all" for the whole domain, or empty.
+     * @param label Text of the boundary label.
+     */
+    void setSelection(const QString& side, const QString& label);
+
+    /** @brief Redraws after a theme change. */
+    void refresh();
+
+    /** @brief "Speed, m/s" and so on. */
+    [[nodiscard]] QString fieldTitle() const;
+
+signals:
+    /** @brief Cursor readout text. */
+    void probeChanged(const QString& text);
+
+    /** @brief The user clicked an edge of the domain. */
+    void sideClicked(const QString& side);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+
+private:
+    [[nodiscard]] ViewTransform transform() const;
+    [[nodiscard]] QString sideAt(const QPointF& pixel) const;
+    [[nodiscard]] std::pair<double, double> colourRange() const;
+    void rebuild();
+    void setProbe(const std::optional<QPointF>& physical);
+    void renderImage(const QSize& pixels);
+    void drawSelection(QPainter& painter, const QRectF& rect) const;
+    void drawColourBar(QPainter& painter, const QRectF& rect) const;
+
+    std::shared_ptr<const FlowSnapshot> m_snapshot;
+    std::optional<FlowGrid>             m_grid;
+    StreamFunction                      m_stream;
+    std::vector<QLineF>                 m_streams;  ///< Physical coordinates.
+    QImage                              m_image;    ///< Cache of the coloured field.
+    std::optional<QPointF>              m_probe;    ///< Physical coordinates.
+    double    m_lx{1.0};
+    double    m_ly{1.0};
+    int       m_nx{1};
+    int       m_ny{1};
+    FieldKind m_field{FieldKind::SPEED};
+    bool      m_showStreams{true};
+    bool      m_showMesh{false};
+    QString   m_side;
+    QString   m_label;
+};
