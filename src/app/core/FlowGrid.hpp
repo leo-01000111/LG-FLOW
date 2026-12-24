@@ -65,7 +65,8 @@ enum class FieldKind
     SPEED,
     U,
     V,
-    PRESSURE
+    PRESSURE,
+    VORTICITY  ///< dv/dx - du/dy [1/s].
 };
 
 /**
@@ -73,7 +74,8 @@ enum class FieldKind
  *
  * Nodes sit at the cell centres plus one row on every edge. Edge values come from
  * the boundary conditions (prescribed velocity, p = 0 at outlets) and otherwise
- * repeat the adjacent cell. Sampling is bilinear between nodes.
+ * repeat the adjacent cell. Sampling is bilinear between nodes. Vorticity is
+ * the central difference of the node velocities, one-sided on the edges.
  */
 class FlowGrid
 {
@@ -125,6 +127,9 @@ public:
 private:
     [[nodiscard]] std::size_t node(int i, int j) const;
     [[nodiscard]] double interpolate(const std::vector<double>& values, double x, double y) const;
+    /** @brief Node array of a field other than SPEED. */
+    [[nodiscard]] const std::vector<double>& values(FieldKind field) const;
+    void differentiate();
 
     int                 m_nx;
     int                 m_ny;
@@ -135,6 +140,7 @@ private:
     std::vector<double> m_u;
     std::vector<double> m_v;
     std::vector<double> m_p;
+    std::vector<double> m_w;  ///< Vorticity.
 };
 
 /**

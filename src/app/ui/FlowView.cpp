@@ -18,9 +18,17 @@ constexpr double BAR_SPACE    = 84.0;  ///< Colour bar and its tick labels.
 constexpr int    IMAGE_LIMIT  = 900;   ///< Longest side of the field image [px].
 constexpr double EDGE_GRAB    = 9.0;
 
-bool isSigned(FieldKind field) { return field == FieldKind::U || field == FieldKind::V; }
+bool isSigned(FieldKind field)
+{
+    return field == FieldKind::U || field == FieldKind::V || field == FieldKind::VORTICITY;
+}
 
-QString unitOf(FieldKind field) { return field == FieldKind::PRESSURE ? "Pa" : "m/s"; }
+QString unitOf(FieldKind field)
+{
+    return field == FieldKind::PRESSURE    ? "Pa"
+           : field == FieldKind::VORTICITY ? "1/s"
+                                           : "m/s";
+}
 
 QString number(double v, int digits = 3)
 {
@@ -101,6 +109,12 @@ void FlowView::setMesh(bool on)
     invalidate();
 }
 
+void FlowView::setVectors(bool on)
+{
+    m_showVectors = on;
+    invalidate();
+}
+
 void FlowView::setSelection(const QString& side, const QString& label)
 {
     m_side  = side;
@@ -133,6 +147,8 @@ QString FlowView::fieldTitle() const
         return "Horizontal velocity, m/s";
     case FieldKind::V:
         return "Vertical velocity, m/s";
+    case FieldKind::VORTICITY:
+        return "Vorticity, 1/s";
     case FieldKind::PRESSURE:
         break;
     }
@@ -157,6 +173,18 @@ std::pair<double, double> FlowView::colourRange() const
     {
         hi = std::max(std::abs(lo), std::abs(hi));
         lo = -hi;
+    }
+    if (m_field == FieldKind::VORTICITY)
+    {
+        // Where a moving wall meets one at rest the vorticity has no limit; a scale
+        // of the flow itself keeps the rest visible.
+        const double typical = 8.0 * m_grid->range(FieldKind::SPEED).second
+                               / std::min(m_lx, m_ly);
+        if (typical > 0.0 && typical < hi)
+        {
+            hi = typical;
+            lo = -typical;
+        }
     }
     if (hi - lo < 1e-12)
         hi = lo + 1.0;
@@ -237,6 +265,9 @@ void FlowView::drawBase(QPainter& painter) const
             painter.drawLine(line);
     }
 
+    if (m_showVectors && m_grid)
+        drawVectors(painter, view);
+
     painter.setPen(QPen(theme.ink, 1.5));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(domain);
@@ -248,6 +279,39 @@ void FlowView::drawBase(QPainter& painter) const
         painter.drawText(domain.adjusted(8, 8, -8, -8), Qt::AlignCenter | Qt::TextWordWrap,
                          "Press Run to compute the flow");
     }
+}
+
+void FlowView::drawVectors(QPainter& painter, const ViewTransform& view) const
+{
+    const QRectF domain = view.rect();
+    // Arrows about the same distance apart both ways, seventeen along the longer side.
+    const double spacing = std::max({domain.width() / 18.0, domain.height() / 18.0, 12.0});
+    const int columns = std::max(2, static_cast<int>(std::lround(domain.width() / spacing)));
+    const int rows    = std::max(4, static_cast<int>(std::lround(domain.height() / spacing)));
+    const double cell = std::min(domain.width() / columns, domain.height() / rows);
+    const double fastest = m_grid->range(FieldKind::SPEED).second;
+    if (!(fastest > 0.0))
+        return;
+
+    painter.setPen(QPen(isSigned(m_field) ? QColor(16, 24, 28) : QColor(Qt::white), 1.2));
+    for (int i = 0; i < columns; ++i)
+        for (int j = 0; j < rows; ++j)
+        {
+            const double x = (i + 0.5) * m_lx / columns;
+            const double y = (j + 0.5) * m_ly / rows;
+            const double u = m_grid->sample(FieldKind::U, x, y) / fastest;
+            const double v = m_grid->sample(FieldKind::V, x, y) / fastest;
+            const double speed = std::hypot(u, v);
+            if (speed < 0.01)
+                continue;
+            // Short arrows still show their direction.
+            const double length = cell * std::min(1.0, 0.3 + speed);
+            const QPointF d(u / speed * length, -v / speed * length);
+            const QPointF centre = view.toPixel({x, y});
+            const QPointF side(-d.y() * 0.2, d.x() * 0.2);
+            painter.drawLine(centre - d / 2, centre + d / 2);
+            painter.drawLine(centre + d / 2, centre + d * 0.2 + side);
+        }
 }
 
 void FlowView::paintEvent(QPaintEvent*)

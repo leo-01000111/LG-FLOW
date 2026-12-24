@@ -90,6 +90,43 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
         apply(Side::BOTTOM, i, 0);
         apply(Side::TOP, i, m_ny + 1);
     }
+    differentiate();
+}
+
+void FlowGrid::differentiate()
+{
+    m_w.resize(m_u.size());
+    for (int i = 0; i <= m_nx + 1; ++i)
+        for (int j = 0; j <= m_ny + 1; ++j)
+        {
+            const int w = std::max(i - 1, 0);
+            const int e = std::min(i + 1, m_nx + 1);
+            const int s = std::max(j - 1, 0);
+            const int n = std::min(j + 1, m_ny + 1);
+            const double dvdx = (m_v[node(e, j)] - m_v[node(w, j)])
+                                / (m_xs[static_cast<std::size_t>(e)]
+                                   - m_xs[static_cast<std::size_t>(w)]);
+            const double dudy = (m_u[node(i, n)] - m_u[node(i, s)])
+                                / (m_ys[static_cast<std::size_t>(n)]
+                                   - m_ys[static_cast<std::size_t>(s)]);
+            m_w[node(i, j)] = dvdx - dudy;
+        }
+}
+
+const std::vector<double>& FlowGrid::values(FieldKind field) const
+{
+    switch (field)
+    {
+    case FieldKind::U:
+        return m_u;
+    case FieldKind::V:
+        return m_v;
+    case FieldKind::VORTICITY:
+        return m_w;
+    default:
+        break;
+    }
+    return m_p;
 }
 
 std::size_t FlowGrid::node(int i, int j) const
@@ -107,18 +144,9 @@ double FlowGrid::interpolate(const std::vector<double>& values, double x, double
 
 double FlowGrid::sample(FieldKind field, double x, double y) const
 {
-    switch (field)
-    {
-    case FieldKind::SPEED:
+    if (field == FieldKind::SPEED)
         return std::hypot(interpolate(m_u, x, y), interpolate(m_v, x, y));
-    case FieldKind::U:
-        return interpolate(m_u, x, y);
-    case FieldKind::V:
-        return interpolate(m_v, x, y);
-    case FieldKind::PRESSURE:
-        break;
-    }
-    return interpolate(m_p, x, y);
+    return interpolate(values(field), x, y);
 }
 
 std::vector<double> FlowGrid::raster(FieldKind field, int width, int height) const
@@ -139,10 +167,8 @@ std::vector<double> FlowGrid::raster(FieldKind field, int width, int height) con
                 return (1.0 - a) * ((1.0 - b) * v[node(i, j)] + b * v[node(i, j + 1)])
                        + a * ((1.0 - b) * v[node(i + 1, j)] + b * v[node(i + 1, j + 1)]);
             };
-            out[k++] = field == FieldKind::SPEED      ? std::hypot(at(m_u), at(m_v))
-                       : field == FieldKind::U        ? at(m_u)
-                       : field == FieldKind::V        ? at(m_v)
-                                                      : at(m_p);
+            out[k++] = field == FieldKind::SPEED ? std::hypot(at(m_u), at(m_v))
+                                                 : at(values(field));
         }
     }
     return out;
@@ -155,9 +181,7 @@ std::pair<double, double> FlowGrid::range(FieldKind field) const
     for (std::size_t k = 0; k < m_u.size(); ++k)
     {
         const double value = field == FieldKind::SPEED ? std::hypot(m_u[k], m_v[k])
-                             : field == FieldKind::U   ? m_u[k]
-                             : field == FieldKind::V   ? m_v[k]
-                                                       : m_p[k];
+                                                       : values(field)[k];
         lo = k == 0 ? value : std::min(lo, value);
         hi = k == 0 ? value : std::max(hi, value);
     }

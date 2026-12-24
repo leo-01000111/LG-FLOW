@@ -105,6 +105,8 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     command("Show horizontal velocity, u", press("field:u"), "field");
     command("Show vertical velocity, v", press("field:v"), "field");
     command("Show pressure", press("field:pressure"), "field");
+    command("Show vorticity", press("field:vorticity"), "field rotation curl");
+    command("Show or hide vectors", press("vectors"), "arrows velocity");
     command("Show or hide streamlines", press("streamlines"));
     command("Show or hide the mesh", press("mesh"), "cells grid");
     command("Show or hide the section plot", press("sectionPlot"), "profile");

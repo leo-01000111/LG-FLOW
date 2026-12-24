@@ -108,7 +108,8 @@ QWidget* CentrePane::buildToolbar()
     for (const Option& option : {Option{FieldKind::SPEED, "Speed", "field:speed"},
                                  Option{FieldKind::U, "u", "field:u"},
                                  Option{FieldKind::V, "v", "field:v"},
-                                 Option{FieldKind::PRESSURE, "Pressure", "field:pressure"}})
+                                 Option{FieldKind::PRESSURE, "Pressure", "field:pressure"},
+                                 Option{FieldKind::VORTICITY, "Vorticity", "field:vorticity"}})
     {
         auto* b = Widgets::button(option.text, QString());
         b->setObjectName(option.id);
@@ -136,6 +137,7 @@ QWidget* CentrePane::buildToolbar()
     };
     toggle("Streamlines", "streamlines", true, [this](bool on) { m_flow->setStreamlines(on); });
     toggle("Mesh", "mesh", false, [this](bool on) { m_flow->setMesh(on); });
+    toggle("Vectors", "vectors", false, [this](bool on) { m_flow->setVectors(on); });
     toggle("Section plot", "sectionPlot", true,
            [this](bool on) { m_sectionPane->setVisible(on); });
     tools->addStretch(1);

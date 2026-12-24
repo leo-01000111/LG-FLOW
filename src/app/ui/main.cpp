@@ -8,7 +8,7 @@
  *   lgflow_app --screenshot out.png [--case file.cfg] [--run steps]
  *              [--select object] [--set key=value]... [--theme light|dark]
  *              [--colours cool|warm] [--size WxH] [--preferences]
- *              [--field speed|u|v|pressure] [--keys] [--press name]...
+ *              [--field speed|u|v|pressure|vorticity] [--keys] [--press name]...
  *              [--search text]
  *              [--tab name] [--command line]... [--compare run]
  *
@@ -160,7 +160,7 @@ int main(int argc, char* argv[])
     options.addOption({"theme", "With --screenshot: light or dark.", "theme", "light"});
     options.addOption({"colours", "With --screenshot: cool or warm.", "set", "cool"});
     options.addOption({"size", "With --screenshot: window size.", "WxH"});
-    options.addOption({"field", "With --screenshot: speed, u, v or pressure.", "name"});
+    options.addOption({"field", "With --screenshot: speed, u, v, pressure or vorticity.", "name"});
     options.addOption({"press", "With --screenshot: press a view toggle or field button.", "name"});
     options.addOption({"keys", "With --screenshot: show the case-file keys."});
     options.addOption({"tab", "With --screenshot: residual, console, runs or problems.", "name"});

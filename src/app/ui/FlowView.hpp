@@ -45,6 +45,8 @@ public:
     void setStreamlines(bool on);
     /** @brief Shows or hides the cell lines. */
     void setMesh(bool on);
+    /** @brief Shows or hides velocity arrows. */
+    void setVectors(bool on);
 
     /**
      * @brief Highlights the selected object in the flow.
@@ -91,6 +93,7 @@ private:
     void invalidate();
     void drawBase(QPainter& painter) const;
     void drawSection(QPainter& painter, const QRectF& rect) const;
+    void drawVectors(QPainter& painter, const ViewTransform& view) const;
     void setProbe(const std::optional<QPointF>& physical);
     void renderImage(const QSize& pixels);
     void drawSelection(QPainter& painter, const QRectF& rect) const;
@@ -113,6 +116,7 @@ private:
     FieldKind m_field{FieldKind::SPEED};
     bool      m_showStreams{true};
     bool      m_showMesh{false};
+    bool      m_showVectors{false};
     QString   m_side;
     QString   m_label;
 };

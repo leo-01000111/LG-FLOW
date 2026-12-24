@@ -101,3 +101,26 @@ TEST(StreamLevels, Levels_ClosedAndThroughFlow_StayInsideTheRange)
     }
     EXPECT_EQ(streamLevels({0.0, 1.0}, true).size(), 12u);
 }
+
+TEST(FlowGrid, Vorticity_CouetteFlow_IsMinusTheShearRate)
+{
+    // u = y between a floor at rest and a lid at 1 m/s.
+    FlowSnapshot s;
+    s.nx = 4;
+    s.ny = 4;
+    for (int i = 0; i < 4; ++i)
+        for (int j = 0; j < 4; ++j)
+        {
+            s.u.push_back((j + 0.5) / 4.0);
+            s.v.push_back(0.0);
+            s.p.push_back(0.0);
+        }
+    s.boundaries[static_cast<std::size_t>(Side::BOTTOM)] = {BoundaryType::WALL, 0.0, 0.0};
+    s.boundaries[static_cast<std::size_t>(Side::TOP)]    = {BoundaryType::WALL, 1.0, 0.0};
+
+    const FlowGrid grid(s);
+    for (const double y : {0.0, 0.125, 0.5, 0.875, 1.0})
+        EXPECT_NEAR(grid.sample(FieldKind::VORTICITY, 0.4, y), -1.0, 1e-12) << y;
+    EXPECT_NEAR(grid.range(FieldKind::VORTICITY).first, -1.0, 1e-12);
+    EXPECT_NEAR(grid.raster(FieldKind::VORTICITY, 3, 3)[4], -1.0, 1e-12);
+}
