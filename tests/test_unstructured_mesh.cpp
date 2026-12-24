@@ -194,3 +194,16 @@ TEST(UnstructuredMesh, CellFaceCount_Triangle)
     EXPECT_EQ(static_cast<int>(mesh.cell(CellId{0}).faces.size()), 3);
     EXPECT_EQ(static_cast<int>(mesh.cell(CellId{1}).faces.size()), 3);
 }
+
+// A thin cell at a wall, far from the origin.
+TEST(UnstructuredMesh, AddCell_TinyTriangleFarAway_HasItsCentreInside)
+{
+    UnstructuredMesh mesh;
+    const std::array<NodeId, 3> corners{mesh.addNode({{5.0, 4.0}}),
+                                        mesh.addNode({{5.0 + 3e-6, 4.0}}),
+                                        mesh.addNode({{5.0, 4.0 + 3e-6}})};
+    const MeshCell& cell = mesh.cell(mesh.addCell(corners));
+    EXPECT_NEAR(cell.centre.x() - 5.0, 1e-6, 1e-12);
+    EXPECT_NEAR(cell.centre.y() - 4.0, 1e-6, 1e-12);
+    EXPECT_NEAR(cell.volume / 4.5e-12, 1.0, 1e-6);
+}

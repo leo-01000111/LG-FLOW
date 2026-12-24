@@ -116,6 +116,9 @@ UnstructuredMesh::computeCentroidAndArea(std::span<const NodeId>      nodeIds,
 {
     // Shoelace formula for CCW polygon area and centroid.
     // Reference: Computational Geometry — Gauss area formula.
+    // Relative to the first corner: far from the origin the products of coordinates cancel to
+    // less than their rounding error in the thin cells at walls.
+    const Eigen::Vector2d origin = nodes[static_cast<std::size_t>(toInt(nodeIds[0]))].position;
     const int n = static_cast<int>(nodeIds.size());
     double area = 0.0;
     Eigen::Vector2d centroid = Eigen::Vector2d::Zero();
@@ -123,8 +126,10 @@ UnstructuredMesh::computeCentroidAndArea(std::span<const NodeId>      nodeIds,
     for (int i = 0; i < n; ++i)
     {
         const int j = (i + 1) % n;
-        const Eigen::Vector2d& pi = nodes[static_cast<std::size_t>(toInt(nodeIds[i]))].position;
-        const Eigen::Vector2d& pj = nodes[static_cast<std::size_t>(toInt(nodeIds[j]))].position;
+        const Eigen::Vector2d pi =
+            nodes[static_cast<std::size_t>(toInt(nodeIds[i]))].position - origin;
+        const Eigen::Vector2d pj =
+            nodes[static_cast<std::size_t>(toInt(nodeIds[j]))].position - origin;
 
         const double cross = pi.x() * pj.y() - pj.x() * pi.y();
         area     += cross;
@@ -142,7 +147,7 @@ UnstructuredMesh::computeCentroidAndArea(std::span<const NodeId>      nodeIds,
         return {avg, 0.0};
     }
     centroid /= (6.0 * area);  // complete shoelace centroid formula
-    return {centroid, std::abs(area)};
+    return {origin + centroid, std::abs(area)};
 }
 
 // ── buildConnectivity ─────────────────────────────────────────────────────────
