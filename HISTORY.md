@@ -1161,3 +1161,22 @@ Rules:
     5; reference 4.626, 4.506 and 4.322.
 - Risks/TODOs:
   - The reference values come from a quotation of the paper's Table 3, not the paper itself.
+
+## 2026-12-24 (Europe/Warsaw) - Spalart-Allmaras in the Unstructured Solver
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `EddyViscosity` solves the Spalart-Allmaras model (no f_t2 term) after the pressure
+    correction. The momentum equation takes the eddy viscosity at the faces, with the
+    transposed velocity gradient.
+  - Turbulent runs precondition the momentum equation with an incomplete LU.
+  - `ShippedCases` runs the test of the shipped cases from the source directory. It used to
+    skip itself, and its count was out of date.
+- Validation:
+  - `FlatPlate`: skin friction 0.002728 at x = 0.97 on 2 688 and on 10 752 cells; CFL3D 0.002706
+    and FUN3D 0.002705.
+- Risks/TODOs:
+  - The remaining 0.8 % does not shrink with the mesh. The reference is at Mach 0.2 and has a
+    different far boundary; the effect of either was not measured.
+  - 900 iterations on the coarse mesh, 3 200 on the fine one.
+  - Steady flow only, no heat, and no eddy viscosity in the .vtk files.

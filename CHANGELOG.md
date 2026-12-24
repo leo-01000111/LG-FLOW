@@ -10,6 +10,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.4.0.
 
 - Heated cavity with a conducting block compared with House, Beckermann and Smith (1990),
   CTest `HeatedCavityBlock`.
+- Turbulence: the Spalart-Allmaras model for steady flow in the unstructured solver
+  (`solver.turbulence = SA`), compared with NASA's flat plate, CTest `FlatPlate`.
 
 ## [0.4.0] - 2026-12-24
 

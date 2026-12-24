@@ -63,7 +63,7 @@ std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot, bool withSha
                 continue;
             }
 #ifndef LGFLOW_EXPERIMENTAL
-            if (requestsSpalartAllmaras(cfg))
+            if (requestsSpalartAllmaras(cfg) && !UnstructuredNavierStokesSolver::isNeeded(cfg))
             {
                 Logger::get().info("CaseCatalog: skipping '" + path +
                                    "' (turbulence model needs LGFLOW_EXPERIMENTAL)");

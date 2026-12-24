@@ -19,6 +19,7 @@ add_executable(lgflow_tests
     test_unstructured_mesh.cpp
     test_unstructured_field.cpp
     test_unstructured_solver.cpp
+    test_eddy_viscosity.cpp
     test_heat_transfer.cpp
     test_shape_mesher.cpp
     test_case_catalog.cpp
@@ -50,6 +51,10 @@ endif()
 
 include(GoogleTest)
 gtest_discover_tests(lgflow_tests)
+# Reads cases/, so it only does something in the source directory.
+add_test(NAME ShippedCases
+    COMMAND lgflow_tests --gtest_filter=CaseCatalog.Scan_RealCasesDirectory_FindsRunnableCases
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
 # The self-test shipped in the solver binary (exit code = failed checks).
 add_test(NAME LgflowSelfCheck COMMAND lgflow --check)
