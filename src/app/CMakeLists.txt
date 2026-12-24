@@ -10,6 +10,8 @@ add_library(lgflow_app_core STATIC
     core/ConsoleCommand.hpp
     core/LogTap.cpp
     core/LogTap.hpp
+    core/ResultExport.cpp
+    core/ResultExport.hpp
     core/RunRecord.hpp
     core/EditHistory.cpp
     core/EditHistory.hpp

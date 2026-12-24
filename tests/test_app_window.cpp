@@ -11,6 +11,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QElapsedTimer>
+#include <QFile>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QLabel>
@@ -21,6 +22,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeWidget>
+#include <QXmlStreamReader>
 #include <gtest/gtest.h>
 
 #include <cstdio>
@@ -426,6 +428,37 @@ TEST(AppWindow, Runs_Selected_ShowsItsFieldsAgain)
 
     QTest::keyClick(runs, Qt::Key_Space);  // overlay the current run
     EXPECT_EQ(runs->topLevelItem(1)->checkState(0), Qt::Checked);
+}
+
+TEST(AppWindow, Export_AfterARun_WritesReadableFiles)
+{
+    const auto window = openWindow();
+    QTemporaryDir dir;
+    EXPECT_FALSE(window->exportTo(dir.path()));  // nothing computed yet
+    window->setSetting("mesh.Nx", "8");
+    window->setSetting("mesh.Ny", "6");
+    runSteps(*window, 5);
+    ASSERT_TRUE(window->exportTo(dir.filePath("out")));
+
+    QFile history(dir.filePath("out/history.csv"));
+    ASSERT_TRUE(history.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QStringList rows = QString::fromUtf8(history.readAll()).split('\n', Qt::SkipEmptyParts);
+    ASSERT_EQ(rows.size(), 6);
+    EXPECT_EQ(rows[0], "iter,vel_residual,cont_residual,pressure_residual");
+    EXPECT_EQ(rows[5].split(',').size(), 4);
+    EXPECT_TRUE(rows[5].startsWith("5,"));
+
+    QFile vtu(dir.filePath("out/result.vtu"));
+    ASSERT_TRUE(vtu.open(QIODevice::ReadOnly));
+    QXmlStreamReader xml(&vtu);
+    bool cells = false;
+    while (!xml.atEnd())
+        if (xml.readNext() == QXmlStreamReader::StartElement && xml.name() == u"Piece")
+            cells = xml.attributes().value("NumberOfCells") == u"48";
+    EXPECT_FALSE(xml.hasError()) << xml.errorString().toStdString();
+    EXPECT_TRUE(cells);
+    window->selectObject("export");
+    EXPECT_NE(window->findChild<QPushButton*>("exportResults"), nullptr);
 }
 
 // The times a view update takes on a fine mesh. Printed, with a generous bound.

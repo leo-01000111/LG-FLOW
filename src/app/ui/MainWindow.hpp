@@ -80,6 +80,9 @@ public:
     /** @brief Draws a finished run on the section plot too; 0 removes it. */
     void compareRun(int number);
 
+    /** @brief Writes result.vtu and history.csv of the shown result. @return True on success. */
+    bool exportTo(const QString& folder);
+
     /** @brief Preferences dialog set to the current choices, owned by the window. */
     [[nodiscard]] PreferencesDialog* createPreferences();
 
@@ -108,6 +111,7 @@ private:
     void change(const QString& key, const QString& value);
     /** @brief Closes the current undo step. */
     void seal();
+    void chooseExport();
     void recordRun(bool failed);
     [[nodiscard]] const RunRecord* findRun(int number) const;
     void recorded(const EditStep& step);

@@ -131,11 +131,12 @@ std::vector<Setting> buildSettings()
 
         choice("output.vtk_format", "export", "Files", "VTK format", "ascii",
                {{"ascii", "ASCII"}, {"binary", "Binary"}},
-               "Used when the case is run with lgflow. This app does not write result files."),
+               "Encoding of result.vtu, for Export results and for lgflow."),
         integer("output.vtk_interval", "export", "Files", "Save every", "steps", "100", 1,
-                MAX_STEPS, "Used when the case is run with lgflow."),
+                MAX_STEPS, "lgflow also writes a numbered .vtu file this often. Export results writes "
+                "only the final fields."),
         text("output.dir", "export", "Files", "Folder", "output",
-             "Used when the case is run with lgflow."),
+             "Where lgflow writes, and the folder Export results offers first."),
     };
     rows.insert(rows.end(), solution.begin(), solution.end());
 
@@ -176,7 +177,8 @@ const std::vector<SettingObject>& SettingsTable::objects()
         {"stopping", "Solution", "Stopping", "The run ends at whichever comes first.", "", "run"},
         {"section", "Results", "Section", "Drag the line in the flow view to move it.", "",
          "section"},
-        {"export", "Results", "Export", "Files written by the command-line solver.", "", "table"},
+        {"export", "Results", "Export", "Result files. lgflow writes them when a run ends; here, use Export results.", "",
+         "table"},
     };
     return table;
 }

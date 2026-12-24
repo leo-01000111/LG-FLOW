@@ -1,11 +1,16 @@
 // Runs of the solver, what they leave behind and the lines of the console.
 #include "core/ConsoleCommand.hpp"
+#include "core/ResultExport.hpp"
 #include "ui/BottomPane.hpp"
 #include "ui/CentrePane.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/ResidualPlot.hpp"
 
 #include <QComboBox>
+#include <QDir>
+#include <QFileDialog>
+#include <QFileInfo>
+#include <QMessageBox>
 
 #include <algorithm>
 
@@ -179,6 +184,62 @@ void MainWindow::compareRun(int number)
     const RunRecord* record = findRun(number);
     m_centre->setCompare(record ? record->snapshot : nullptr,
                          record ? QString("Run %1").arg(number) : QString());
+}
+
+bool MainWindow::exportTo(const QString& folder)
+{
+    if (!m_snapshot || m_snapshot->step == 0)
+    {
+        showError("There is no result to export. Run the case first.");
+        return false;
+    }
+    const RunRecord* shown = findRun(m_shownRun);
+    const auto& residuals  = isRunning() || !shown ? m_pending.residuals : shown->residuals;
+    try
+    {
+        exportResults(folder, *m_snapshot, residuals, m_document.value("output.vtk_format"));
+    }
+    catch (const std::exception& e)
+    {
+        showError("The results were not written. Choose a folder you can write to, and check "
+                  "the VTK format. " + QString::fromStdString(e.what()));
+        return false;
+    }
+    m_dock->say("Exported result.vtu and history.csv to " + QDir::toNativeSeparators(folder));
+    return true;
+}
+
+void MainWindow::chooseExport()
+{
+    seal();
+    if (!m_snapshot || m_snapshot->step == 0)
+    {
+        showError("There is no result to export. Run the case first.");
+        return;
+    }
+    // lgflow resolves output.dir from the folder that holds cases/.
+    const QDir base(QFileInfo(m_casesRoot).absolutePath());
+    const QString offered = QDir::cleanPath(base.absoluteFilePath(m_document.value("output.dir")));
+    // The dialog can only start in a folder that exists.
+    QString start = offered;
+    while (!QFileInfo::exists(start) && start != QFileInfo(start).absolutePath())
+        start = QFileInfo(start).absolutePath();
+
+    QFileDialog dialog(this, "Export results", start);
+    dialog.setFileMode(QFileDialog::Directory);
+    dialog.setOption(QFileDialog::DontUseNativeDialog, !m_persistent);
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty())
+        return;
+    const QString folder = dialog.selectedFiles().first();
+    const QDir chosen(folder);
+    if ((chosen.exists("result.vtu") || chosen.exists("history.csv"))
+        && QMessageBox::warning(this, "Replace files?",
+                                QDir::toNativeSeparators(folder)
+                                    + " already holds results. Replace them?",
+                                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)
+               != QMessageBox::Yes)
+        return;
+    exportTo(folder);
 }
 
 void MainWindow::command(const QString& line)

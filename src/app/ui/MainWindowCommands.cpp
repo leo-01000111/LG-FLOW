@@ -100,6 +100,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     command("Undo the last change", [this] { undo(); });
     command("Redo the change", [this] { redo(); });
     command("Save the case as…", [this] { saveAs(); }, "write file");
+    command("Export results…", [this] { chooseExport(); }, "vtu vtk paraview history csv write");
     command("Open a case file…", [this] { openFile(); });
     command("Show speed", press("field:speed"), "field velocity magnitude");
     command("Show horizontal velocity, u", press("field:u"), "field");

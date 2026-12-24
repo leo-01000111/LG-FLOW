@@ -275,6 +275,19 @@ void SettingsForm::rebuild()
         body->addWidget(row.key);
         m_rows.push_back(row);
     }
+    if (m_object == "export")
+    {
+        auto* button = makeOwned<QPushButton>("Export results…");
+        button->setObjectName("exportResults");
+        button->setFocusPolicy(Qt::TabFocus);
+        button->setToolTip("Write result.vtu and history.csv of the shown result");
+        connect(button, &QPushButton::clicked, this, &SettingsForm::exportRequested);
+        auto* row = makeOwned<QHBoxLayout>();
+        row->setContentsMargins(12, 10, 12, 0);
+        row->addWidget(button);
+        row->addStretch(1);
+        layout->addLayout(row);
+    }
     layout->addStretch(1);
     setWidget(page);
 }

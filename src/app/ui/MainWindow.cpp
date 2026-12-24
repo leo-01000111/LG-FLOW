@@ -260,6 +260,7 @@ QWidget* MainWindow::buildSettings()
     connect(keys, &QPushButton::toggled, m_form, &SettingsForm::setShowKeys);
     connect(m_form, &SettingsForm::changeRequested, this, &MainWindow::change);
     connect(m_form, &SettingsForm::committed, this, &MainWindow::seal);
+    connect(m_form, &SettingsForm::exportRequested, this, &MainWindow::chooseExport);
     return pane;
 }
 
