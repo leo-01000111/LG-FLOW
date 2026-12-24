@@ -483,6 +483,9 @@ TEST(AppWindow, Export_AfterARun_WritesReadableFiles)
 // The times a view update takes on a fine mesh. Printed, with a generous bound.
 TEST(AppWindow, ViewUpdate_256Cells_StaysQuick)
 {
+#ifndef NDEBUG
+    GTEST_SKIP() << "timings need an optimised build";
+#endif
     const auto window = openWindow();
     window->setSetting("mesh.Nx", "256");
     window->setSetting("mesh.Ny", "256");
