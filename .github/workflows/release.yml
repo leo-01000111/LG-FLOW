@@ -39,6 +39,13 @@ jobs:
         shell: pwsh
         run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install eigen3:x64-windows gtest:x64-windows sfml:x64-windows'
 
+      - name: Install Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
+        with:
+          version: "6.8.3"
+          cache: true
+          arch: win64_msvc2022_64
+
       # MSVC Release uses /O2 /GL and no -march=native, so the binaries run on
       # any x64 machine.
       - name: Configure (Release)
@@ -61,10 +68,10 @@ jobs:
           $out = Join-Path $env:GITHUB_WORKSPACE $name
           New-Item -ItemType Directory -Force $out | Out-Null
 
-          $exes = 'lgflow', 'lgflow_ui', 'lgflow_validate_lid'
+          $exes = 'lgflow', 'lgflow_app', 'lgflow_ui', 'lgflow_validate_lid'
           foreach ($exe in $exes) {
             $src = "build/Release/$exe.exe"
-            if (-not (Test-Path $src)) { throw "missing $src (is SFML found for lgflow_ui?)" }
+            if (-not (Test-Path $src)) { throw "missing $src (are Qt and SFML found?)" }
             Copy-Item $src $out
           }
           # Runtime DLLs copied next to the executables by the build (SFML and
@@ -72,6 +79,11 @@ jobs:
           Get-ChildItem build/Release -Filter *.dll |
             Where-Object { $_.Name -notlike 'gtest*' -and $_.Name -notlike 'gmock*' } |
             Copy-Item -Destination $out
+
+          # Qt's plugins, which are loaded by name and live in subfolders.
+          windeployqt --no-translations --no-compiler-runtime --no-system-d3d-compiler `
+            --no-opengl-sw "$out/lgflow_app.exe"
+          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
 
           # App-local MSVC runtime, so no Visual C++ Redistributable install is needed.
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
@@ -83,7 +95,9 @@ jobs:
           Copy-Item -Recurse cases $out
           # These two need a build with LGFLOW_EXPERIMENTAL.
           Remove-Item -Recurse "$out/cases/flat_plate", "$out/cases/channel_unstruct"
-          Copy-Item LICENSE, README.md, CHANGELOG.md $out
+          Copy-Item LICENSE, README.md, CHANGELOG.md, THIRD-PARTY.md $out
+          New-Item -ItemType Directory -Force "$out/licenses" | Out-Null
+          Copy-Item src/app/fonts/OFL-*.txt "$out/licenses"
 
           Compress-Archive -Path $out -DestinationPath "$name.zip"
           "ZIP=$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -97,6 +111,15 @@ jobs:
           cmake "-DEXE=$PWD/$dir/lgflow_ui.exe" -P cmake/RuntimeDlls.cmake
           if ($LASTEXITCODE -ne 0) { throw "lgflow_ui.exe has missing DLLs in the package" }
           Push-Location $dir
+          # A short run in the app, rendered to a file. Qt's own folder is taken
+          # off the PATH, so this fails if the zip lacks a DLL or a plugin.
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch '\\Qt\\' }) -join ';'
+          Remove-Item Env:QT_PLUGIN_PATH -ErrorAction SilentlyContinue
+          $app = Start-Process ./lgflow_app.exe -PassThru -Wait -ArgumentList `
+            '--screenshot', "$env:RUNNER_TEMP/app.png", '--case', 'cases/channel_flow/case.cfg', '--run', '20'
+          if ($app.ExitCode -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP/app.png")) {
+            throw "lgflow_app.exe does not run from the package"
+          }
           ./lgflow.exe --check
           if ($LASTEXITCODE -ne 0) { throw "lgflow --check: $LASTEXITCODE checks failed" }
           # A short Re=100 cavity run from the packaged cases/ folder; only
