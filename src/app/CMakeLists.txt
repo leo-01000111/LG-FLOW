@@ -68,10 +68,20 @@ add_library(lgflow_app_ui STATIC
     ui/SettingsForm.hpp
     ui/Style.cpp
     ui/Style.hpp
+    ui/WindowFrame.cpp
+    ui/WindowFrame.hpp
 )
 target_link_libraries(lgflow_app_ui PUBLIC lgflow_app_core Qt6::Widgets)
+if(WIN32)
+    target_link_libraries(lgflow_app_ui PRIVATE dwmapi shell32 user32)
+endif()
 
 add_executable(lgflow_app WIN32 ui/main.cpp)
+if(WIN32)
+    # Icon and version shown by Explorer, the taskbar and the installer.
+    configure_file(lgflow_app.rc.in ${CMAKE_CURRENT_BINARY_DIR}/lgflow_app.rc @ONLY)
+    target_sources(lgflow_app PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/lgflow_app.rc)
+endif()
 # Beside lgflow and lgflow_ui.
 set_target_properties(lgflow_app PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 # Lets the exe find cases/ when started from another directory.

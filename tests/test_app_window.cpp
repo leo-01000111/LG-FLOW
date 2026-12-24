@@ -16,6 +16,7 @@
 #include <QMouseEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMimeData>
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
@@ -50,7 +51,7 @@ std::unique_ptr<MainWindow> openWindow(bool persistent = false)
 QPushButton* buttonNamed(const QWidget& window, const QString& text)
 {
     for (QPushButton* b : window.findChildren<QPushButton*>())
-        if (b->text() == text)
+        if (b->text() == text || b->accessibleName() == text)
             return b;
     return nullptr;
 }
@@ -202,6 +203,88 @@ TEST(AppWindow, Close_DuringRun_Finishes)
     EXPECT_TRUE(window->close());
     window.reset();
     SUCCEED();
+}
+
+TEST(AppWindow, PanelToggles_ClickAndShortcut_HideAndShow)
+{
+    const auto window = openWindow();
+    auto* tree = window->findChild<CaseTree*>();
+    auto* dock = window->findChild<BottomPane*>();
+    QTest::mouseClick(buttonNamed(*window, "Case tree"), Qt::LeftButton);
+    EXPECT_FALSE(tree->isVisible());
+    QTest::keyClick(window.get(), Qt::Key_B, Qt::ControlModifier);
+    EXPECT_TRUE(tree->isVisible());
+
+    // Asking for something in a hidden pane brings the pane back.
+    QTest::mouseClick(buttonNamed(*window, "Lower pane"), Qt::LeftButton);
+    EXPECT_FALSE(dock->isVisible());
+    window->setSetting("solver.alpha_u", "7");
+    window->startRun();
+    EXPECT_TRUE(dock->isVisible());
+    EXPECT_EQ(dock->currentIndex(), BottomPane::PROBLEMS);
+}
+
+TEST(AppWindow, EditedMark_ChangeAndUndo_AppearsAndGoes)
+{
+    const auto window = openWindow();
+    const auto* mark  = window->findChild<QLabel*>("edited");
+    EXPECT_FALSE(mark->isVisible());
+    window->setSetting("solver.nu", "0.02");
+    EXPECT_TRUE(mark->isVisible());
+    window->undo();
+    EXPECT_FALSE(mark->isVisible());
+}
+
+TEST(AppWindow, TitleBar_ButtonsPresentOnlyWhereIntegrated)
+{
+    const auto window = openWindow();
+    const auto buttons = window->findChildren<WindowButton*>();
+    EXPECT_EQ(buttons.size(), WindowFrame::isIntegrated() ? 3 : 0);
+    if (buttons.empty())
+        return;
+    QTest::mouseClick(buttons[1], Qt::LeftButton);
+    EXPECT_TRUE(window->isMaximized());
+    QTest::mouseClick(buttons[1], Qt::LeftButton);
+    EXPECT_FALSE(window->isMaximized());
+    QTest::mouseClick(buttons[2], Qt::LeftButton);
+    EXPECT_FALSE(window->isVisible());
+}
+
+TEST(AppWindow, DropFile_OnlyCaseFiles_AreOpened)
+{
+    const auto window = openWindow();
+    const auto drop = [&](const QString& file) {
+        QMimeData data;
+        data.setUrls({QUrl::fromLocalFile(casesRoot() + file)});
+        QDragEnterEvent enter({300, 300}, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(window.get(), &enter);
+        if (!enter.isAccepted())
+            return;
+        QDropEvent event({300, 300}, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(window.get(), &event);
+    };
+    const QString before = window->windowTitle();
+    drop("/lid_driven_cavity/ghia1982_re100.csv");
+    EXPECT_EQ(window->windowTitle(), before);
+    drop("/lid_driven_cavity/case_validate_re1000.cfg");
+    EXPECT_TRUE(window->windowTitle().startsWith("case_validate_re1000.cfg"));
+}
+
+TEST(AppWindow, Close_NewWindow_RemembersPanesAndCase)
+{
+    QTemporaryDir dir;
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+    {
+        const auto window = openWindow(true);
+        window->openCase(casesRoot() + "/lid_driven_cavity/case_validate_re1000.cfg");
+        QTest::mouseClick(buttonNamed(*window, "Settings pane"), Qt::LeftButton);
+        window->close();
+    }
+    const auto window = openWindow(true);
+    EXPECT_TRUE(window->windowTitle().startsWith("case_validate_re1000.cfg"));
+    EXPECT_FALSE(window->findChild<QPushButton*>("showKeys")->isVisible());
+    EXPECT_TRUE(window->findChild<CaseTree*>()->isVisible());
 }
 
 TEST(AppWindow, Preferences_NewWindow_KeepsTheChoice)

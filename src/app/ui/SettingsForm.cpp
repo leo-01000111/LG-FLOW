@@ -1,6 +1,7 @@
 #include "ui/SettingsForm.hpp"
 
 #include "ui/Style.hpp"
+#include "ui/Widgets.hpp"
 
 #include <QApplication>
 #include <QComboBox>
@@ -20,21 +21,6 @@ namespace
 {
 constexpr int CONTROL_WIDTH = 142;
 constexpr int CONTROL_HEIGHT = 26;
-
-/// Combo box with a drawn chevron; a stylesheet would otherwise drop the arrow.
-class Combo : public QComboBox
-{
-protected:
-    void paintEvent(QPaintEvent* event) override
-    {
-        QComboBox::paintEvent(event);
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(Style::theme().ink2, 1.5));
-        const QPointF c(width() - 12.0, height() / 2.0);
-        painter.drawPolyline(QPolygonF{c + QPointF(-4, -2), c + QPointF(0, 2), c + QPointF(4, -2)});
-    }
-};
 
 void restyle(QWidget* widget, const char* property, bool on)
 {
@@ -215,7 +201,7 @@ void SettingsForm::rebuild()
         QWidget* control = nullptr;
         if (setting.type == SettingType::CHOICE)
         {
-            row.combo = makeOwned<Combo>();
+            row.combo = makeOwned<ComboBox>();
             for (const Choice& c : setting.choices)
                 row.combo->addItem(c.label, c.value);
             row.combo->setFocusPolicy(Qt::StrongFocus);

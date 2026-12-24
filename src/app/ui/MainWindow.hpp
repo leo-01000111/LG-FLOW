@@ -5,7 +5,9 @@
 #include "core/RunRecord.hpp"
 #include "core/SolverWorker.hpp"
 #include "ui/PreferencesDialog.hpp"
+#include "ui/WindowFrame.hpp"
 
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QThread>
 
@@ -18,9 +20,11 @@ class CentrePane;
 class CommandPalette;
 struct SearchEntry;
 class QComboBox;
+class QHBoxLayout;
 class QLabel;
 class QProgressBar;
 class QPushButton;
+class QSplitter;
 class SettingsForm;
 
 /** @brief The workbench: case tree, flow view, settings, residuals and status. */
@@ -92,6 +96,11 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void changeEvent(QEvent* event) override;
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
+    bool nativeEvent(const QByteArray& type, void* message, qintptr* result) override;
+    void showEvent(QShowEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
 
 private:
@@ -101,6 +110,15 @@ private:
     [[nodiscard]] QWidget* buildSettings();
     [[nodiscard]] QWidget* buildFooter();
     void buildShortcuts();
+    void addWindowButtons(QWidget& bar, QHBoxLayout& layout);
+
+    /** @brief Restores size and panes of the last session. */
+    void restoreLayout();
+    void saveLayout() const;
+    /** @brief Shows a tab of the lower pane, and the pane if it was hidden. */
+    void showTab(int tab);
+    /** @brief Folder for the user's own cases, or empty when run from a build. */
+    [[nodiscard]] QString userFolder() const;
 
     void scanCases();
     void applyTheme();
@@ -145,7 +163,18 @@ private:
     std::string  m_runText;  ///< Case text of the shown result.
     QString      m_state{"Ready"};
     int          m_step{0};
+    QElapsedTimer m_clock;          ///< Started with the active run.
+    qint64       m_milliseconds{0}; ///< Duration of the shown run.
+    QString      m_lastCase;        ///< Case open when the last session ended.
 
+    WindowFrame   m_frame;
+    QSplitter*    m_columns{nullptr};
+    QSplitter*    m_rows{nullptr};
+    QPushButton*  m_treeToggle{nullptr};
+    QPushButton*  m_dockToggle{nullptr};
+    QPushButton*  m_formToggle{nullptr};
+    QLabel*       m_edited{nullptr};
+    QLabel*       m_timeLabel{nullptr};
     QComboBox*    m_cases{nullptr};
     QPushButton*  m_runButton{nullptr};
     QPushButton*  m_undoButton{nullptr};

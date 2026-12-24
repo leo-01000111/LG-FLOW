@@ -8,9 +8,17 @@
 #include <QPixmap>
 #include <QStyleFactory>
 
+#include <algorithm>
+
 namespace
 {
 Theme currentTheme;
+
+// The application icon looks the same in every theme.
+constexpr QColor ICON_TILE(0x19, 0x1e, 0x20);
+constexpr QColor ICON_BARS(0xe9, 0xed, 0xec);
+constexpr QColor ICON_LINE(0xff, 0x6a, 0xa8);
+
 QString uiFamily   = "Segoe UI";
 QString monoFamily = "Consolas";
 
@@ -71,6 +79,10 @@ QPushButton[kind="section"] { background: transparent; border: 2px solid transpa
                               text-align: left; font-weight: 700; padding: 0 10px; }
 QPushButton[kind="section"]:hover { background: @hover; }
 QPushButton[kind="section"]:focus { border-color: @dye; }
+QPushButton[kind="icon"] { background: transparent; border: 1px solid transparent; padding: 0;
+                           min-width: 26px; max-width: 26px; }
+QPushButton[kind="icon"]:hover:enabled { background: @hover; }
+QPushButton[kind="icon"]:focus { border: 2px solid @dye; padding: 0; }
 QPushButton[kind="reset"] { min-width: 9px; max-width: 9px; min-height: 9px; max-height: 9px;
                             padding: 0; border: 2px solid @ink; border-radius: 6px;
                             background: transparent; }
@@ -274,12 +286,90 @@ void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& squa
         path.moveTo(2.5, 13.5);
         path.cubicTo(6.5, 12.5, 9.5, 9.5, 13.5, 2.5);
     }
-    else
+    else if (name == "undo" || name == "redo")
     {
-        path.moveTo(3, 2.5);
-        path.lineTo(3, 13.5);
-        path.lineTo(13, 8);
-        path.closeSubpath();
+        if (name == "redo")
+        {
+            painter.translate(16, 0);
+            painter.scale(-1, 1);
+        }
+        path.moveTo(6, 2.5);
+        path.lineTo(2.8, 5.7);
+        path.lineTo(6, 8.9);
+        path.moveTo(2.8, 5.7);
+        path.lineTo(9.6, 5.7);
+        path.cubicTo(14.4, 5.7, 14.4, 12.9, 9.6, 12.9);
+        path.lineTo(5.5, 12.9);
+    }
+    else if (name.startsWith("panel"))
+    {
+        // The window with one pane marked off, filled while it is shown.
+        path.addRoundedRect(1.5, 2.5, 13, 11, 1.5, 1.5);
+        const bool shown = name.endsWith(":on");
+        QRectF pane(2, 3, 4, 10);
+        if (name.startsWith("panel-right"))
+            pane = QRectF(10, 3, 4, 10);
+        else if (name.startsWith("panel-bottom"))
+            pane = QRectF(2, 9, 12, 4);
+        if (shown)
+            painter.fillRect(pane, currentTheme.ink);
+        else if (name.startsWith("panel-bottom"))
+            line(1.5, 9, 14.5, 9);
+        else
+            line(name.startsWith("panel-right") ? 10 : 6, 2.5,
+                 name.startsWith("panel-right") ? 10 : 6, 13.5);
+    }
+    else if (name == "preferences")
+    {
+        // Three sliders.
+        const double knobs[] = {10.5, 5.0, 8.5};
+        for (int k = 0; k < 3; ++k)
+        {
+            const double y = 3.5 + 4.5 * k;
+            line(1.5, y, knobs[k] - 1.8, y);
+            line(knobs[k] + 1.8, y, 14.5, y);
+            path.addEllipse(QPointF(knobs[k], y), 1.8, 1.8);
+        }
+    }
+    else if (name == "schemes")
+    {
+        // A cell with its four neighbours.
+        for (const QPointF& p : {QPointF(8, 2.8), QPointF(8, 13.2), QPointF(2.8, 8),
+                                 QPointF(13.2, 8)})
+            path.addEllipse(p, 1.4, 1.4);
+        path.addRect(6.2, 6.2, 3.6, 3.6);
+        line(8, 4.2, 8, 6.2);
+        line(8, 9.8, 8, 11.8);
+        line(4.2, 8, 6.2, 8);
+        line(9.8, 8, 11.8, 8);
+    }
+    else if (name == "relaxation")
+    {
+        // An oscillation dying out.
+        path.moveTo(1.5, 8);
+        path.cubicTo(3, -1, 5, -1, 6, 8);
+        path.cubicTo(6.8, 14.5, 8.8, 14.5, 9.6, 8);
+        path.cubicTo(10.2, 4.8, 11.6, 4.8, 12.2, 8);
+        path.cubicTo(12.6, 9.4, 13.6, 9.4, 14.5, 8);
+    }
+    else if (name == "timestep")
+    {
+        path.addEllipse(QPointF(8, 8), 6, 6);
+        path.moveTo(8, 4.2);
+        path.lineTo(8, 8);
+        path.lineTo(10.8, 9.8);
+    }
+    else if (name == "stopping")
+    {
+        // A residual falling to its limit.
+        path.moveTo(2, 2.5);
+        path.cubicTo(3.5, 9, 7, 11, 14, 11);
+        painter.drawPath(path);
+        path = QPainterPath();
+        QPen dashed(currentTheme.ink, 1.4);
+        dashed.setDashPattern({2.0, 1.6});
+        painter.setPen(dashed);
+        line(2, 13.8, 14, 13.8);
     }
     painter.drawPath(path);
     painter.restore();
@@ -287,10 +377,27 @@ void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& squa
 
 QIcon Style::logoIcon()
 {
-    QPixmap pixmap(64, 64);
-    pixmap.fill(Qt::transparent);
-    QPainter painter(&pixmap);
-    paintLogo(painter, QRectF(0, 0, 64, 64));
-    painter.end();
-    return QIcon(pixmap);
+    // The bars on a dark tile, as in lgflow.ico, readable on any taskbar.
+    QIcon icon;
+    for (const int size : {16, 24, 32, 48, 64, 128, 256})
+    {
+        QPixmap pixmap(size, size);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(ICON_TILE);
+        const double corner = size * 0.18;
+        painter.drawRoundedRect(QRectF(0, 0, size, size), corner, corner);
+        painter.setRenderHint(QPainter::Antialiasing, false);
+        const double unit = size / 16.0;
+        const double widths[] = {5, 9, 12, 9, 5};
+        for (int k = 0; k < 5; ++k)
+            painter.fillRect(QRect(qRound(2 * unit), qRound((2 + 2.5 * k) * unit),
+                                   qRound(widths[k] * unit), std::max(1, qRound(1.75 * unit))),
+                             k == 2 ? ICON_LINE : ICON_BARS);
+        painter.end();
+        icon.addPixmap(pixmap);
+    }
+    return icon;
 }

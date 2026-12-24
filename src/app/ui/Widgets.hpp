@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QComboBox>
 #include <QString>
 
 class QHBoxLayout;
@@ -7,6 +8,13 @@ class QLabel;
 class QPushButton;
 class QVBoxLayout;
 class QWidget;
+
+/** @brief Combo box with a drawn chevron; a stylesheet would otherwise drop the arrow. */
+class ComboBox : public QComboBox
+{
+protected:
+    void paintEvent(QPaintEvent* event) override;
+};
 
 /** @brief Small building blocks shared by the panes of the window. */
 namespace Widgets
@@ -19,6 +27,15 @@ namespace Widgets
 
 /** @brief Push button reachable with Tab. */
 [[nodiscard]] QPushButton* button(const QString& text, const QString& tip);
+
+/**
+ * @brief Button that shows only an icon.
+ * @param icon Name understood by Style::paintIcon().
+ * @param name Name for screen readers.
+ * @param tip  Tooltip.
+ */
+[[nodiscard]] QPushButton* iconButton(const QString& icon, const QString& name,
+                                      const QString& tip);
 
 /** @brief Label with a stylesheet role. */
 [[nodiscard]] QLabel* label(const QString& text, const char* role);

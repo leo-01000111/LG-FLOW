@@ -271,14 +271,6 @@ void FlowView::drawBase(QPainter& painter) const
     painter.setPen(QPen(theme.ink, 1.5));
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(domain);
-
-    if (!m_grid)
-    {
-        painter.setFont(Style::uiFont());
-        painter.setPen(theme.ink2);
-        painter.drawText(domain.adjusted(8, 8, -8, -8), Qt::AlignCenter | Qt::TextWordWrap,
-                         "Press Run to compute the flow");
-    }
 }
 
 void FlowView::drawVectors(QPainter& painter, const ViewTransform& view) const
@@ -294,6 +286,7 @@ void FlowView::drawVectors(QPainter& painter, const ViewTransform& view) const
         return;
 
     painter.setPen(QPen(isSigned(m_field) ? QColor(16, 24, 28) : QColor(Qt::white), 1.2));
+    painter.setBrush(painter.pen().color());
     for (int i = 0; i < columns; ++i)
         for (int j = 0; j < rows; ++j)
         {
@@ -308,9 +301,11 @@ void FlowView::drawVectors(QPainter& painter, const ViewTransform& view) const
             const double length = cell * std::min(1.0, 0.3 + speed);
             const QPointF d(u / speed * length, -v / speed * length);
             const QPointF centre = view.toPixel({x, y});
-            const QPointF side(-d.y() * 0.2, d.x() * 0.2);
-            painter.drawLine(centre - d / 2, centre + d / 2);
-            painter.drawLine(centre + d / 2, centre + d * 0.2 + side);
+            const QPointF tip  = centre + d / 2;
+            const QPointF neck = centre + d * 0.2;
+            const QPointF side(-d.y() * 0.13, d.x() * 0.13);
+            painter.drawLine(centre - d / 2, neck);
+            painter.drawPolygon(QPolygonF{tip, neck + side, neck - side});
         }
 }
 
@@ -354,6 +349,18 @@ void FlowView::paintEvent(QPaintEvent*)
     painter.setRenderHint(QPainter::Antialiasing);
     if (m_section)
         drawSection(painter, domain);
+    if (!m_grid)
+    {
+        const QString hint = "Press Run to compute the flow";
+        const QRectF  area = domain.adjusted(8, 8, -8, -8);
+        constexpr int FLAGS = Qt::AlignCenter | Qt::TextWordWrap;
+        painter.setFont(Style::uiFont());
+        // Interrupts the section line, which would cross the text.
+        painter.fillRect(painter.boundingRect(area, FLAGS, hint).adjusted(-6, -4, 6, 4),
+                         theme.field);
+        painter.setPen(theme.ink2);
+        painter.drawText(area, FLAGS, hint);
+    }
     drawSelection(painter, domain);
     if (m_grid)
         drawColourBar(painter, domain);

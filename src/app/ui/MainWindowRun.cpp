@@ -6,6 +6,7 @@
 #include "ui/MainWindow.hpp"
 #include "ui/ResidualPlot.hpp"
 
+#include <QApplication>
 #include <QComboBox>
 #include <QDir>
 #include <QFileDialog>
@@ -31,7 +32,7 @@ void MainWindow::startRun()
     seal();
     if (!m_document.blockingProblems().empty())
     {
-        m_dock->setCurrentIndex(BottomPane::PROBLEMS);
+        showTab(BottomPane::PROBLEMS);
         return;
     }
 
@@ -65,6 +66,7 @@ void MainWindow::startRun()
     m_snapshot.reset();
     m_step  = 0;
     m_state = "Solving";
+    m_clock.start();
     m_centre->hideError();
     m_dock->residuals()->clear();
     m_centre->setSnapshot(nullptr);
@@ -104,6 +106,9 @@ void MainWindow::onFinished(int run, RunOutcome outcome, int step, const QString
         return;
     m_cancel.reset();
     m_step = step;
+    // Flashes the taskbar button when the user has turned to another window.
+    if (m_persistent)
+        QApplication::alert(this);
     switch (outcome)
     {
     case RunOutcome::CONVERGED:
@@ -131,6 +136,8 @@ void MainWindow::recordRun(bool failed)
     m_pending        = {};
     record.number    = ++m_runNumber;
     record.steps     = m_step;
+    m_milliseconds   = m_clock.elapsed();
+    record.milliseconds = m_milliseconds;
     record.state     = m_state;
     record.snapshot  = m_snapshot;
     if (m_snapshot)
@@ -179,6 +186,7 @@ void MainWindow::showRun(int number)
     m_shownRun = number;
     m_snapshot = record->snapshot;
     m_step     = record->steps;
+    m_milliseconds = record->milliseconds;
     // A run of other settings says so instead of asking to run again.
     const bool current = record->runText == m_document.toText();
     m_runText = current ? record->runText : std::string();

@@ -34,9 +34,13 @@
 
 namespace
 {
-/// The folder holding cases/: working directory, source tree, then up from the exe.
+/// The folder holding cases/: beside the exe (an installed copy), working directory,
+/// source tree, then up from the exe.
 QString findCasesRoot()
 {
+    const QString installed = QCoreApplication::applicationDirPath() + "/cases";
+    if (QFileInfo(installed).isDir())
+        return installed;
     if (QFileInfo("cases").isDir())
         return QDir("cases").absolutePath();
     const QString source = QString::fromUtf8(LGFLOW_SOURCE_DIR) + "/cases";

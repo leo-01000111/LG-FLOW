@@ -19,6 +19,7 @@ struct RunRecord
     QString     scheme;
     int         steps{0};
     double      residual{0.0};
+    qint64      milliseconds{0};  ///< Time from start to end.
     QString     error;      ///< Difference from reference data, empty when none applies.
     QString     state;      ///< "Converged", "Stopped" and so on.
     SnapshotPtr snapshot;   ///< Last fields; null when the run failed at once.

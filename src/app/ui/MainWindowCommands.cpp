@@ -8,6 +8,7 @@
 
 #include <QAbstractButton>
 #include <QComboBox>
+#include <QPushButton>
 
 void MainWindow::change(const QString& key, const QString& value)
 {
@@ -71,6 +72,7 @@ void MainWindow::showSetting(const QString& key)
 {
     if (const Setting* setting = SettingsTable::find(key))
     {
+        m_formToggle->setChecked(true);
         selectObject(setting->objectId);
         m_form->focusSetting(key);
     }
@@ -122,12 +124,15 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     command("Follow the system appearance",
             [this] { setAppearance(Appearance::SYSTEM); }, "theme");
     const auto tab = [this](int index) {
-        return [this, index] { m_dock->setCurrentIndex(index); };
+        return [this, index] { showTab(index); };
     };
     command("Show the residual plot", tab(BottomPane::RESIDUAL), "tab convergence");
     command("Show the console", tab(BottomPane::CONSOLE), "tab log");
     command("Show the runs", tab(BottomPane::RUNS), "tab compare history");
     command("Show the problems", tab(BottomPane::PROBLEMS), "tab errors");
+    command("Show or hide the case tree", [this] { m_treeToggle->toggle(); }, "panel left");
+    command("Show or hide the lower pane", [this] { m_dockToggle->toggle(); }, "panel bottom");
+    command("Show or hide the settings pane", [this] { m_formToggle->toggle(); }, "panel right");
     command("Open preferences", [this] { choosePreferences(); }, "settings appearance");
 
     for (int k = 0; k < m_cases->count(); ++k)

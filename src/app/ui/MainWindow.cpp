@@ -14,11 +14,13 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDir>
+#include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMimeData>
 #include <QMessageBox>
 #include <QPainter>
 #include <QProgressBar>
@@ -26,7 +28,9 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStandardPaths>
 #include <QStyleHints>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -35,6 +39,7 @@
 
 using Widgets::button;
 using Widgets::column;
+using Widgets::iconButton;
 using Widgets::label;
 using Widgets::strip;
 
@@ -43,7 +48,11 @@ namespace
 class LogoMark : public QWidget
 {
 public:
-    LogoMark() { setFixedSize(24, 24); }
+    LogoMark()
+    {
+        setFixedSize(24, 24);
+        setProperty("movesWindow", true);
+    }
 
 protected:
     void paintEvent(QPaintEvent*) override
@@ -60,6 +69,7 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
     setWindowTitle("LG-Flow");
     setMinimumSize(1100, 700);
     resize(1360, 840);
+    setAcceptDrops(true);
 
     if (m_persistent)
     {
@@ -68,6 +78,7 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
             std::clamp(settings.value("appearance", 0).toInt(), 0, 2));
         m_palette = settings.value("colours").toString() == "warm" ? PaletteId::WARM
                                                                    : PaletteId::COOL;
+        m_lastCase = settings.value("case").toString();
     }
 
     auto* root = makeOwned<QWidget>();
@@ -85,6 +96,7 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
     split->addWidget(buildSettings());
     split->setStretchFactor(1, 1);
     split->setSizes({248, 796, 316});
+    m_columns = split;
 
     layout->addWidget(top);
     layout->addWidget(split, 1);
@@ -92,6 +104,7 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
     setCentralWidget(root);
     m_search = makeOwned<CommandPalette>(root);
     buildShortcuts();
+    restoreLayout();
 
     m_worker = makeOwned<SolverWorker>();
     m_worker->moveToThread(&m_thread);
@@ -108,6 +121,7 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
 
     scanCases();
     m_tree->select(m_object);
+    m_tree->setFocus();
 }
 
 MainWindow::~MainWindow()
@@ -123,15 +137,16 @@ MainWindow::~MainWindow()
 QWidget* MainWindow::buildTopBar()
 {
     QHBoxLayout* layout = nullptr;
-    QWidget* bar = strip("bar", 42, &layout);
+    QWidget* bar = strip("bar", 44, &layout);
     layout->addWidget(makeOwned<LogoMark>());
     auto* name = label("LG-Flow", "title");
     name->setStyleSheet("font-size: 16px;");
     layout->addWidget(name);
     layout->addSpacing(14);
 
-    m_cases = makeOwned<QComboBox>();
-    m_cases->setMinimumWidth(230);
+    m_cases = makeOwned<ComboBox>();
+    m_cases->setMinimumWidth(180);
+    m_cases->setMaximumWidth(340);
     m_cases->setAccessibleName("Case");
     m_cases->setToolTip("Case file");
     connect(m_cases, &QComboBox::activated, this, [this](int index) {
@@ -142,12 +157,23 @@ QWidget* MainWindow::buildTopBar()
             m_cases->setCurrentIndex(m_cases->findData(m_document.path()));
     });
     layout->addWidget(m_cases);
+    m_edited = label("Edited", "secondary");
+    m_edited->setObjectName("edited");
+    m_edited->setToolTip("The case has changes that are not saved");
+    m_edited->hide();
+    layout->addWidget(m_edited);
     auto* open = button("Open…", "Open a case file (Ctrl+O)");
     connect(open, &QPushButton::clicked, this, &MainWindow::openFile);
     layout->addWidget(open);
     auto* save = button("Save as…", "Save the case to a .cfg file (Ctrl+S)");
     connect(save, &QPushButton::clicked, this, &MainWindow::saveAs);
     layout->addWidget(save);
+    m_undoButton = iconButton("undo", "Undo", "Take back the last change (Ctrl+Z)");
+    m_redoButton = iconButton("redo", "Redo", "Repeat the change just undone (Ctrl+Y)");
+    connect(m_undoButton, &QPushButton::clicked, this, &MainWindow::undo);
+    connect(m_redoButton, &QPushButton::clicked, this, &MainWindow::redo);
+    layout->addWidget(m_undoButton);
+    layout->addWidget(m_redoButton);
     layout->addStretch(1);
 
     auto* find = button(QString(), "Find a setting, object or command (Ctrl+K)");
@@ -158,14 +184,20 @@ QWidget* MainWindow::buildTopBar()
     find->setMaximumWidth(360);
     connect(find, &QPushButton::clicked, this, &MainWindow::openSearch);
     layout->addWidget(find, 3);
-    m_undoButton = button("Undo", "Take back the last change (Ctrl+Z)");
-    m_redoButton = button("Redo", "Repeat the change just undone (Ctrl+Y)");
-    connect(m_undoButton, &QPushButton::clicked, this, &MainWindow::undo);
-    connect(m_redoButton, &QPushButton::clicked, this, &MainWindow::redo);
-    layout->addWidget(m_undoButton);
-    layout->addWidget(m_redoButton);
+    layout->addStretch(1);
 
-    auto* preferences = button("Preferences", "Appearance and colours (Ctrl+,)");
+    const auto toggle = [layout](const QString& icon, const QString& name, const QString& keys) {
+        auto* b = iconButton(icon, name, "Show or hide the " + name.toLower() + " (" + keys + ")");
+        b->setCheckable(true);
+        b->setChecked(true);
+        layout->addWidget(b);
+        return b;
+    };
+    m_treeToggle = toggle("panel-left", "Case tree", "Ctrl+B");
+    m_dockToggle = toggle("panel-bottom", "Lower pane", "Ctrl+J");
+    m_formToggle = toggle("panel-right", "Settings pane", "Ctrl+Alt+B");
+    auto* preferences =
+        iconButton("preferences", "Preferences", "Appearance and colours (Ctrl+,)");
     connect(preferences, &QPushButton::clicked, this, &MainWindow::choosePreferences);
     layout->addWidget(preferences);
     m_runButton = button("Run", "Run (F5)");
@@ -173,6 +205,7 @@ QWidget* MainWindow::buildTopBar()
     connect(m_runButton, &QPushButton::clicked, this,
             [this] { isRunning() ? stopRun() : startRun(); });
     layout->addWidget(m_runButton);
+    addWindowButtons(*bar, *layout);
     return bar;
 }
 
@@ -210,6 +243,7 @@ QWidget* MainWindow::buildTree()
         m_form->setObject(id);
         updateSelection();
     });
+    connect(m_treeToggle, &QPushButton::toggled, pane, &QWidget::setVisible);
     return pane;
 }
 
@@ -235,6 +269,8 @@ QWidget* MainWindow::buildCentre()
     split->setStretchFactor(0, 1);
     split->setSizes({560, 210});
     split->setMinimumWidth(420);
+    m_rows = split;
+    connect(m_dockToggle, &QPushButton::toggled, m_dock, &QWidget::setVisible);
     return split;
 }
 
@@ -262,6 +298,7 @@ QWidget* MainWindow::buildSettings()
     connect(m_form, &SettingsForm::changeRequested, this, &MainWindow::change);
     connect(m_form, &SettingsForm::committed, this, &MainWindow::seal);
     connect(m_form, &SettingsForm::exportRequested, this, &MainWindow::chooseExport);
+    connect(m_formToggle, &QPushButton::toggled, pane, &QWidget::setVisible);
     return pane;
 }
 
@@ -283,14 +320,16 @@ QWidget* MainWindow::buildFooter()
     layout->addLayout(state);
     m_stepLabel     = label(QString(), "secondary");
     m_residualLabel = label(QString(), "secondary");
+    m_timeLabel     = label(QString(), "secondary");
     m_meshLabel     = label(QString(), "secondary");
     m_reLabel       = label(QString(), "secondary");
     layout->addWidget(m_stepLabel);
     layout->addWidget(m_residualLabel);
+    layout->addWidget(m_timeLabel);
     layout->addStretch(1);
     layout->addWidget(m_meshLabel);
     layout->addWidget(m_reLabel);
-    for (QLabel* l : {m_stateLabel, m_stepLabel, m_residualLabel, m_meshLabel, m_reLabel})
+    for (QLabel* l : {m_stateLabel, m_stepLabel, m_residualLabel, m_timeLabel, m_meshLabel, m_reLabel})
         l->setStyleSheet("font-size: 13px;");
     return bar;
 }
@@ -308,6 +347,9 @@ void MainWindow::buildShortcuts()
     add(QKeySequence(Qt::CTRL | Qt::Key_S), [this] { saveAs(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_Comma), [this] { choosePreferences(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_K), [this] { openSearch(); });
+    add(QKeySequence(Qt::CTRL | Qt::Key_B), [this] { m_treeToggle->toggle(); });
+    add(QKeySequence(Qt::CTRL | Qt::Key_J), [this] { m_dockToggle->toggle(); });
+    add(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_B), [this] { m_formToggle->toggle(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_Z), [this] { undo(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_Y), [this] { redo(); });
     add(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), [this] { redo(); });
@@ -317,8 +359,12 @@ void MainWindow::scanCases()
 {
     m_cases->clear();
     QString preferred;
-    for (const CaseEntry& entry :
-         CaseCatalog::scan(std::filesystem::path(m_casesRoot.toStdWString())))
+    std::vector<CaseEntry> entries =
+        CaseCatalog::scan(std::filesystem::path(m_casesRoot.toStdWString()));
+    if (const QString own = userFolder(); !own.isEmpty() && QFileInfo(own).isDir())
+        for (CaseEntry& entry : CaseCatalog::scan(std::filesystem::path(own.toStdWString())))
+            entries.push_back(std::move(entry));
+    for (const CaseEntry& entry : entries)
     {
         const QString path = QDir::cleanPath(QString::fromStdString(entry.path));
         QString title = QString::fromStdString(entry.title);
@@ -328,6 +374,8 @@ void MainWindow::scanCases()
         if (path.endsWith("lid_driven_cavity/case.cfg"))
             preferred = path;
     }
+    if (m_cases->findData(m_lastCase) >= 0)
+        preferred = m_lastCase;
     if (!m_document.path().isEmpty())
     {
         if (m_cases->findData(m_document.path()) < 0)
@@ -392,6 +440,7 @@ void MainWindow::documentChanged()
     m_tree->refresh(m_document);
     m_form->refresh();
     const bool edits = m_document.hasEdits();
+    m_edited->setVisible(edits);
     setWindowTitle(QString("%1%2 - LG-Flow")
                        .arg(QFileInfo(m_document.path()).fileName(), edits ? " (edited)" : ""));
     m_centre->setGeometryPreview(m_document.value("mesh.Lx").toDouble(),
@@ -463,6 +512,14 @@ void MainWindow::updateStatus()
     m_residualLabel->setText(m_snapshot && m_snapshot->step > 0
                                  ? QString("Residual %1").arg(residual, 0, 'e', 1)
                                  : QString("Residual –"));
+    const qint64 seconds = (running ? m_clock.elapsed() : m_milliseconds) / 1000;
+    m_timeLabel->setVisible(m_snapshot && m_snapshot->step > 0);
+    m_timeLabel->setText(seconds < 3600
+                             ? QString("Time %1:%2").arg(seconds / 60)
+                                   .arg(seconds % 60, 2, 10, QChar('0'))
+                             : QString("Time %1:%2:%3").arg(seconds / 3600)
+                                   .arg(seconds / 60 % 60, 2, 10, QChar('0'))
+                                   .arg(seconds % 60, 2, 10, QChar('0')));
     const bool meshOk = m_document.value("=cells") != "–";
     m_meshLabel->setText(meshOk ? QString("%1 × %2 cells").arg(m_document.value("mesh.Nx"),
                                                                m_document.value("mesh.Ny"))
@@ -520,7 +577,13 @@ void MainWindow::saveAs()
         showError("Fix the marked settings before saving, so that the file can be run.");
         return;
     }
-    QString path = QFileDialog::getSaveFileName(this, "Save case as", m_document.path(),
+    // The supplied cases of an installed copy are replaced by the next version,
+    // so the user's own ones are kept in Documents.
+    QString offered = m_document.path();
+    if (const QString own = userFolder(); !own.isEmpty() && offered.startsWith(m_casesRoot + '/')
+                                          && QDir().mkpath(own))
+        offered = own + '/' + QFileInfo(offered).fileName();
+    QString path = QFileDialog::getSaveFileName(this, "Save case as", offered,
                                                 "Case files (*.cfg)", nullptr,
                                                 QFileDialog::DontConfirmOverwrite);
     if (path.isEmpty())
@@ -564,7 +627,8 @@ bool MainWindow::confirmDiscard()
 void MainWindow::resizeEvent(QResizeEvent* event)
 {
     QMainWindow::resizeEvent(event);
-    m_findButton->setText(width() < 1300 ? "Find…   Ctrl K"
+    m_edited->setText(width() < 1250 ? "●" : "Edited");
+    m_findButton->setText(width() < 1450 ? "Find…   Ctrl K"
                                          : "Find a setting, object or command   Ctrl K");
 }
 
@@ -576,7 +640,119 @@ void MainWindow::closeEvent(QCloseEvent* event)
         return;
     }
     stopRun();
+    if (m_persistent)
+        saveLayout();
     event->accept();
+}
+
+void MainWindow::changeEvent(QEvent* event)
+{
+    QMainWindow::changeEvent(event);
+    // The window buttons show whether the window is active and maximised.
+    if (event->type() == QEvent::ActivationChange || event->type() == QEvent::WindowStateChange)
+        for (WindowButton* b : findChildren<WindowButton*>())
+            b->update();
+}
+
+void MainWindow::showEvent(QShowEvent* event)
+{
+    QMainWindow::showEvent(event);
+    m_frame.refresh();
+}
+
+bool MainWindow::nativeEvent(const QByteArray& type, void* message, qintptr* result)
+{
+    return m_frame.handle(type, message, result) || QMainWindow::nativeEvent(type, message, result);
+}
+
+namespace
+{
+/// The case file in a drag, or empty.
+QString droppedCase(const QMimeData* data)
+{
+    const QList<QUrl> urls = data->urls();
+    const QString path = urls.size() == 1 ? urls.first().toLocalFile() : QString();
+    return path.endsWith(".cfg", Qt::CaseInsensitive) ? path : QString();
+}
+}  // namespace
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (!droppedCase(event->mimeData()).isEmpty())
+        event->acceptProposedAction();
+}
+
+void MainWindow::dropEvent(QDropEvent* event)
+{
+    const QString path = droppedCase(event->mimeData());
+    if (path.isEmpty())
+        return;
+    event->acceptProposedAction();
+    if (confirmDiscard())
+        openCase(path);
+}
+
+void MainWindow::addWindowButtons(QWidget& bar, QHBoxLayout& layout)
+{
+    if (!WindowFrame::isIntegrated())
+    {
+        m_frame.attach(*this, bar, nullptr);
+        return;
+    }
+    // Apart from Run, so that neither is pressed for the other.
+    layout.addSpacing(8);
+    layout.setContentsMargins(10, 0, 0, 0);
+    auto* row = makeOwned<QHBoxLayout>();
+    row->setSpacing(0);
+    auto* minimize = makeOwned<WindowButton>(WindowButton::Kind::MINIMIZE);
+    auto* maximize = makeOwned<WindowButton>(WindowButton::Kind::MAXIMIZE);
+    auto* close    = makeOwned<WindowButton>(WindowButton::Kind::CLOSE);
+    connect(minimize, &QAbstractButton::clicked, this, &QWidget::showMinimized);
+    connect(maximize, &QAbstractButton::clicked, this,
+            [this] { m_frame.setMaximized(!isMaximized()); });
+    connect(close, &QAbstractButton::clicked, this, &QWidget::close);
+    for (WindowButton* b : {minimize, maximize, close})
+        row->addWidget(b);
+    layout.addLayout(row);
+    m_frame.attach(*this, bar, maximize);
+}
+
+void MainWindow::restoreLayout()
+{
+    if (!m_persistent)
+        return;
+    const QSettings settings;
+    m_frame.restoreState(settings.value("window/placement").toByteArray());
+    m_columns->restoreState(settings.value("window/columns").toByteArray());
+    m_rows->restoreState(settings.value("window/rows").toByteArray());
+    m_treeToggle->setChecked(settings.value("window/tree", true).toBool());
+    m_dockToggle->setChecked(settings.value("window/dock", true).toBool());
+    m_formToggle->setChecked(settings.value("window/form", true).toBool());
+}
+
+void MainWindow::saveLayout() const
+{
+    QSettings settings;
+    settings.setValue("window/placement", m_frame.saveState());
+    settings.setValue("window/columns", m_columns->saveState());
+    settings.setValue("window/rows", m_rows->saveState());
+    settings.setValue("window/tree", m_treeToggle->isChecked());
+    settings.setValue("window/dock", m_dockToggle->isChecked());
+    settings.setValue("window/form", m_formToggle->isChecked());
+    settings.setValue("case", m_document.path());
+}
+
+void MainWindow::showTab(int tab)
+{
+    m_dockToggle->setChecked(true);
+    m_dock->setCurrentIndex(tab);
+}
+
+QString MainWindow::userFolder() const
+{
+    if (QFileInfo(m_casesRoot).absolutePath() != QCoreApplication::applicationDirPath())
+        return {};
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/LG-Flow";
 }
 
 PreferencesDialog* MainWindow::createPreferences()
