@@ -130,8 +130,19 @@ std::string CaseDocument::fileKey(const std::string& key) const
     return !alias.empty() && m_entries.contains(alias) ? alias : key;
 }
 
+QString CaseDocument::defaultValue(const Setting& setting) const
+{
+    if (setting.key != "section.position")
+        return setting.defaultValue;
+    const double length = number(value("section.axis") == "horizontal" ? "mesh.Ly" : "mesh.Lx");
+    return QString::number(length > 0.0 ? length / 2.0 : 0.5, 'g', 10);
+}
+
 QString CaseDocument::loadedValue(const QString& key) const
 {
+    const Setting* view = SettingsTable::find(key);
+    if (view && view->view)
+        return defaultValue(*view);
     const auto it = m_entries.find(fileKey(key.toStdString()));
     if (it != m_entries.end())
         return QString::fromStdString(it->second);
@@ -143,21 +154,32 @@ QString CaseDocument::value(const QString& key) const
 {
     if (key.startsWith('='))
         return derived(key);
+    if (const auto shown = m_view.find(key); shown != m_view.end())
+        return shown->second;
     const auto edit = m_edits.find(key);
     return edit != m_edits.end() ? edit->second : loadedValue(key);
 }
 
 void CaseDocument::setValue(const QString& key, const QString& text)
 {
-    if (sameValue(SettingsTable::find(key), text, loadedValue(key)))
-        m_edits.erase(key);
+    const Setting* setting = SettingsTable::find(key);
+    auto& changes = setting && setting->view ? m_view : m_edits;
+    if (sameValue(setting, text, loadedValue(key)))
+        changes.erase(key);
     else
-        m_edits[key] = text;
+        changes[key] = text;
 }
 
-void CaseDocument::reset(const QString& key) { m_edits.erase(key); }
+void CaseDocument::reset(const QString& key)
+{
+    m_edits.erase(key);
+    m_view.erase(key);
+}
 
-bool CaseDocument::isEdited(const QString& key) const { return m_edits.contains(key); }
+bool CaseDocument::isEdited(const QString& key) const
+{
+    return m_edits.contains(key) || m_view.contains(key);
+}
 
 bool CaseDocument::hasEdits() const { return !m_edits.empty(); }
 
@@ -181,6 +203,14 @@ QString CaseDocument::problem(const Setting& setting) const
     const QString basic   = SettingsTable::validate(setting, current);
     if (!basic.isEmpty())
         return basic;
+    if (setting.key == "section.position")
+    {
+        const double length =
+            number(value("section.axis") == "horizontal" ? "mesh.Ly" : "mesh.Lx");
+        const double at = current.toDouble();
+        if (length > 0.0 && (at < 0.0 || at > length))
+            return QString("Must lie inside the domain, 0 to %1 m.").arg(length);
+    }
     if (setting.key.endsWith(".type")
         && parseType(current) == BoundaryType::PARABOLIC_INLET
         && (setting.objectId == "top" || setting.objectId == "bottom"))
@@ -200,8 +230,35 @@ std::vector<Problem> CaseDocument::problems() const
     return found;
 }
 
+std::vector<Problem> CaseDocument::blockingProblems() const
+{
+    std::vector<Problem> found = problems();
+    std::erase_if(found, [](const Problem& p) { return p.setting->view; });
+    return found;
+}
+
+SectionSpec CaseDocument::section() const
+{
+    SectionSpec spec;
+    spec.axis = value("section.axis") == "horizontal" ? SectionAxis::HORIZONTAL
+                                                      : SectionAxis::VERTICAL;
+    bool ok = false;
+    const double at = value("section.position").toDouble(&ok);
+    const double length = number(spec.axis == SectionAxis::HORIZONTAL ? "mesh.Ly" : "mesh.Lx");
+    spec.position = std::clamp(ok && std::isfinite(at) ? at : length / 2.0, 0.0,
+                               std::max(length, 0.0));
+    const QString quantity = value("section.quantity");
+    spec.quantity = quantity == "speed"      ? SectionQuantity::SPEED
+                    : quantity == "pressure" ? SectionQuantity::PRESSURE
+                                             : SectionQuantity::VELOCITY;
+    spec.reference = value("section.reference") != "none";
+    return spec;
+}
+
 QString CaseDocument::label(const Setting& setting) const
 {
+    if (setting.key == "section.position")
+        return value("section.axis") == "horizontal" ? "At y" : "At x";
     if (setting.key.endsWith(".value_x")
         && parseType(value("bc." + setting.objectId + ".type")) == BoundaryType::PARABOLIC_INLET)
         return "Mean speed";

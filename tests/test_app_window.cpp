@@ -1,10 +1,14 @@
 // Drives the app window with clicks and key presses (offscreen platform).
+#include "ui/FlowView.hpp"
 #include "ui/MainWindow.hpp"
+#include "ui/SectionPlot.hpp"
 #include "ui/PreferencesDialog.hpp"
 #include "ui/Style.hpp"
 
 #include <QApplication>
 #include <QCheckBox>
+#include <QElapsedTimer>
+#include <QMouseEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -14,6 +18,8 @@
 #include <QTest>
 #include <QTreeWidget>
 #include <gtest/gtest.h>
+
+#include <cstdio>
 
 #include <memory>
 #include <set>
@@ -198,6 +204,111 @@ TEST(AppWindow, Preferences_NewWindow_KeepsTheChoice)
             ++found;
         }
     EXPECT_EQ(found, 2);
+}
+
+namespace
+{
+/// Runs the open case for a number of steps and waits for the end.
+void runSteps(MainWindow& window, int steps)
+{
+    QSignalSpy ended(&window, &MainWindow::runEnded);
+    window.limitSteps(steps);
+    window.startRun();
+    ASSERT_TRUE(ended.count() > 0 || ended.wait(RUN_TIMEOUT_MS));
+}
+
+void sendMouse(QWidget* widget, QEvent::Type type, const QPointF& at, Qt::MouseButtons held)
+{
+    QMouseEvent event(type, at, widget->mapToGlobal(at),
+                      type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, held,
+                      Qt::NoModifier);
+    QApplication::sendEvent(widget, &event);
+}
+
+void drag(QWidget* widget, const QPointF& from, const QPointF& to)
+{
+    sendMouse(widget, QEvent::MouseButtonPress, from, Qt::LeftButton);
+    sendMouse(widget, QEvent::MouseMove, (from + to) / 2, Qt::LeftButton);
+    sendMouse(widget, QEvent::MouseMove, to, Qt::LeftButton);
+    sendMouse(widget, QEvent::MouseButtonRelease, to, Qt::NoButton);
+}
+}  // namespace
+
+TEST(AppWindow, SectionLine_DraggedWithTheMouse_MovesAndIsNotSaved)
+{
+    const auto window = openWindow();
+    runSteps(*window, 20);
+    auto* flow = window->findChild<FlowView*>();
+    ASSERT_NE(flow, nullptr);
+    auto* plot = window->findChild<SectionPlot*>();
+    ASSERT_NE(plot, nullptr);
+    EXPECT_TRUE(plot->rms().has_value());
+
+    drag(flow, flow->pixelOf({0.5, 0.5}), flow->pixelOf({0.25, 0.5}));
+
+    auto* input = window->findChild<QLineEdit*>("section.position");
+    ASSERT_NE(input, nullptr) << "pressing the line selects the Section object";
+    EXPECT_EQ(input->text(), "0.25");
+    EXPECT_EQ(plot->title(), "Section at x = 0.25 m");
+    EXPECT_FALSE(plot->rms().has_value()) << "Ghia data only hold on the centreline";
+    EXPECT_TRUE(showsText(*window, "No reference data here"));
+    EXPECT_FALSE(window->windowTitle().contains("edited"));
+}
+
+TEST(AppWindow, SectionLine_ArrowKeysAndForm_MoveIt)
+{
+    const auto window = openWindow();
+    window->selectObject("section");
+    auto* flow = window->findChild<FlowView*>();
+    auto* plot = window->findChild<SectionPlot*>();
+    flow->setFocus();
+    QTest::keyClick(flow, Qt::Key_Right);
+    EXPECT_EQ(plot->title(), "Section at x = 0.51 m");
+    QTest::keyClick(flow, Qt::Key_Left, Qt::ShiftModifier);
+    EXPECT_EQ(plot->title(), "Section at x = 0.41 m");
+
+    retype(window->findChild<QLineEdit*>("section.position"), "0.8");
+    EXPECT_EQ(plot->title(), "Section at x = 0.8 m");
+}
+
+TEST(AppWindow, SectionPlot_Toggle_HidesThePlot)
+{
+    const auto window = openWindow();
+    auto* plot = window->findChild<SectionPlot*>();
+    EXPECT_TRUE(plot->isVisible());
+    window->findChild<QCheckBox*>("sectionPlot")->click();
+    EXPECT_FALSE(plot->isVisible());
+}
+
+// The times a view update takes on a fine mesh. Printed, with a generous bound.
+TEST(AppWindow, ViewUpdate_256Cells_StaysQuick)
+{
+    const auto window = openWindow();
+    window->setSetting("mesh.Nx", "256");
+    window->setSetting("mesh.Ny", "256");
+    window->selectObject("section");
+    runSteps(*window, 2);
+    auto* flow = window->findChild<FlowView*>();
+
+    QElapsedTimer clock;
+    flow->refresh();  // as for a new snapshot: field image, mesh and streamlines
+    clock.start();
+    flow->repaint();
+    const double whole = clock.nsecsElapsed() / 1e6;
+
+    clock.restart();
+    constexpr int MOVES = 20;
+    sendMouse(flow, QEvent::MouseButtonPress, flow->pixelOf({0.5, 0.5}), Qt::LeftButton);
+    for (int k = 1; k <= MOVES; ++k)
+    {
+        sendMouse(flow, QEvent::MouseMove, flow->pixelOf({0.5 - 0.01 * k, 0.5}), Qt::LeftButton);
+        window->repaint();
+    }
+    sendMouse(flow, QEvent::MouseButtonRelease, flow->pixelOf({0.3, 0.5}), Qt::NoButton);
+    const double move = clock.nsecsElapsed() / 1e6 / MOVES;
+
+    std::printf("[ timing   ] 256x256: field redraw %.1f ms, drag step %.1f ms\n", whole, move);
+    EXPECT_LT(move, 100.0);
 }
 
 int main(int argc, char** argv)

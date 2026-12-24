@@ -8,6 +8,7 @@
 #include <QPainterPath>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace
@@ -36,7 +37,8 @@ FlowView::FlowView(QWidget* parent) : QWidget(parent)
     setMinimumSize(240, 160);
     setCursor(Qt::CrossCursor);
     setAccessibleName("Flow field");
-    setAccessibleDescription("Arrow keys move the probe over the flow.");
+    setAccessibleDescription("Arrow keys move the probe over the flow. With the section selected, "
+                             "the arrows across its line move the line.");
 }
 
 void FlowView::setGeometryPreview(double lx, double ly, int nx, int ny)
@@ -47,45 +49,35 @@ void FlowView::setGeometryPreview(double lx, double ly, int nx, int ny)
         m_ly = ly > 0.0 ? ly : 1.0;
         m_nx = std::max(nx, 1);
         m_ny = std::max(ny, 1);
-        update();
+        invalidate();
     }
 }
 
-void FlowView::setSnapshot(std::shared_ptr<const FlowSnapshot> snapshot)
+void FlowView::setSnapshot(std::shared_ptr<const FlowSnapshot> snapshot,
+                           std::shared_ptr<const FlowGrid> grid)
 {
     m_snapshot = std::move(snapshot);
+    m_grid     = m_snapshot ? std::move(grid) : nullptr;
+    m_streams.clear();
     if (m_snapshot)
     {
         m_lx = m_snapshot->lx;
         m_ly = m_snapshot->ly;
         m_nx = m_snapshot->nx;
         m_ny = m_snapshot->ny;
+        if (m_snapshot->step > 0)
+            m_streams = m_snapshot->streamlines.empty()
+                            ? streamlines(m_stream, *m_grid, m_snapshot->boundaries)
+                            : m_snapshot->streamlines;
     }
-    rebuild();
+    m_image = QImage();
+    setProbe(m_probe);
+    invalidate();
 }
 
-void FlowView::rebuild()
+void FlowView::invalidate()
 {
-    m_grid.reset();
-    m_streams.clear();
-    m_image = QImage();
-    if (m_snapshot)
-    {
-        m_grid.emplace(*m_snapshot);
-        bool throughFlow = false;
-        for (const SideCondition& c : m_snapshot->boundaries)
-            throughFlow = throughFlow || c.type == BoundaryType::INLET
-                          || c.type == BoundaryType::PARABOLIC_INLET
-                          || c.type == BoundaryType::OUTLET;
-        const std::vector<double> psi = m_stream.solve(*m_grid);
-        if (m_snapshot->step > 0)
-            for (const double level : streamLevels(psi, throughFlow))
-            {
-                const auto lines = contourLines(psi, m_nx, m_ny, m_lx, m_ly, level);
-                m_streams.insert(m_streams.end(), lines.begin(), lines.end());
-            }
-    }
-    setProbe(m_probe);
+    m_base = QPixmap();
     update();
 }
 
@@ -94,19 +86,19 @@ void FlowView::setField(FieldKind field)
     m_field = field;
     m_image = QImage();
     setProbe(m_probe);
-    update();
+    invalidate();
 }
 
 void FlowView::setStreamlines(bool on)
 {
     m_showStreams = on;
-    update();
+    invalidate();
 }
 
 void FlowView::setMesh(bool on)
 {
     m_showMesh = on;
-    update();
+    invalidate();
 }
 
 void FlowView::setSelection(const QString& side, const QString& label)
@@ -116,10 +108,19 @@ void FlowView::setSelection(const QString& side, const QString& label)
     update();
 }
 
+void FlowView::setSection(const SectionSpec& spec, bool selected)
+{
+    m_section         = spec;
+    m_sectionSelected = selected;
+    update();
+}
+
+QPointF FlowView::pixelOf(const QPointF& physical) const { return transform().toPixel(physical); }
+
 void FlowView::refresh()
 {
     m_image = QImage();
-    update();
+    invalidate();
 }
 
 QString FlowView::fieldTitle() const
@@ -165,42 +166,38 @@ std::pair<double, double> FlowView::colourRange() const
 void FlowView::renderImage(const QSize& pixels)
 {
     m_image = QImage(pixels, QImage::Format_RGB32);
-    const auto [lo, hi]   = colourRange();
-    const bool diverging  = isSigned(m_field);
+    const auto [lo, hi]     = colourRange();
+    const bool diverging    = isSigned(m_field);
     const PaletteId colours = Style::theme().palette;
+    const std::vector<double> values = m_grid->raster(m_field, pixels.width(), pixels.height());
+
+    // One table look-up a pixel; finer steps cannot be told apart.
+    std::array<QRgb, 1024> table{};
+    for (std::size_t k = 0; k < table.size(); ++k)
+        table[k] = mapColour(colours, diverging, static_cast<double>(k) / (table.size() - 1));
+    const double scale = (table.size() - 1) / (hi - lo);
+    std::size_t k = 0;
     for (int row = 0; row < pixels.height(); ++row)
     {
-        QRgb* line     = reinterpret_cast<QRgb*>(m_image.scanLine(row));
-        const double y = (1.0 - (row + 0.5) / pixels.height()) * m_ly;
+        QRgb* line = reinterpret_cast<QRgb*>(m_image.scanLine(row));
         for (int col = 0; col < pixels.width(); ++col)
         {
-            const double x = (col + 0.5) / pixels.width() * m_lx;
-            const double v = m_grid->sample(m_field, x, y);
-            line[col] = mapColour(colours, diverging, (v - lo) / (hi - lo));
+            const double at = (values[k++] - lo) * scale;
+            line[col] = table[static_cast<std::size_t>(
+                std::clamp(std::isnan(at) ? 0.0 : at, 0.0, table.size() - 1.0))];
         }
     }
 }
 
-void FlowView::paintEvent(QPaintEvent*)
+void FlowView::drawBase(QPainter& painter) const
 {
     const Theme& theme = Style::theme();
-    QPainter painter(this);
     painter.fillRect(rect(), theme.field);
-
     const ViewTransform view = transform();
     const QRectF domain      = view.rect();
-    if (domain.width() < 2 || domain.height() < 2)
-        return;
 
     if (m_grid)
     {
-        QSizeF size = domain.size() * devicePixelRatioF();
-        const double longest = std::max(size.width(), size.height());
-        if (longest > IMAGE_LIMIT)
-            size *= IMAGE_LIMIT / longest;
-        const QSize pixels = size.toSize().expandedTo(QSize(1, 1));
-        if (m_image.size() != pixels)
-            renderImage(pixels);
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
         painter.drawImage(domain, m_image);
     }
@@ -232,8 +229,12 @@ void FlowView::paintEvent(QPaintEvent*)
     {
         painter.setPen(QPen(dim ? QColor(10, 20, 25, 150) : QColor(255, 255, 255, 180), 1.1,
                             Qt::SolidLine, Qt::RoundCap));
+        std::vector<QLineF> lines;
+        lines.reserve(m_streams.size());
         for (const QLineF& line : m_streams)
-            painter.drawLine(view.toPixel(line.p1()), view.toPixel(line.p2()));
+            lines.emplace_back(view.toPixel(line.p1()), view.toPixel(line.p2()));
+        for (const QLineF& line : lines)
+            painter.drawLine(line);
     }
 
     painter.setPen(QPen(theme.ink, 1.5));
@@ -247,7 +248,48 @@ void FlowView::paintEvent(QPaintEvent*)
         painter.drawText(domain.adjusted(8, 8, -8, -8), Qt::AlignCenter | Qt::TextWordWrap,
                          "Press Run to compute the flow");
     }
+}
 
+void FlowView::paintEvent(QPaintEvent*)
+{
+    const Theme& theme = Style::theme();
+    const ViewTransform view = transform();
+    const QRectF domain      = view.rect();
+    if (domain.width() < 2 || domain.height() < 2)
+    {
+        QPainter(this).fillRect(rect(), theme.field);
+        return;
+    }
+
+    if (m_grid)
+    {
+        QSizeF size = domain.size() * devicePixelRatioF();
+        const double longest = std::max(size.width(), size.height());
+        if (longest > IMAGE_LIMIT)
+            size *= IMAGE_LIMIT / longest;
+        const QSize pixels = size.toSize().expandedTo(QSize(1, 1));
+        if (m_image.size() != pixels)
+        {
+            renderImage(pixels);
+            m_base = QPixmap();
+        }
+    }
+
+    const qreal ratio   = devicePixelRatioF();
+    const QSize backing = (QSizeF(this->size()) * ratio).toSize();
+    if (m_base.size() != backing)
+    {
+        m_base = QPixmap(backing);
+        m_base.setDevicePixelRatio(ratio);
+        QPainter base(&m_base);
+        drawBase(base);
+    }
+
+    QPainter painter(this);
+    painter.drawPixmap(0, 0, m_base);
+    painter.setRenderHint(QPainter::Antialiasing);
+    if (m_section)
+        drawSection(painter, domain);
     drawSelection(painter, domain);
     if (m_grid)
         drawColourBar(painter, domain);
@@ -258,6 +300,7 @@ void FlowView::paintEvent(QPaintEvent*)
         for (const auto& [width, colour] : {std::pair{3.0, theme.field}, std::pair{1.0, theme.ink}})
         {
             painter.setPen(QPen(colour, width));
+            painter.setBrush(Qt::NoBrush);
             painter.drawEllipse(p, 4, 4);
         }
     }
@@ -267,6 +310,56 @@ void FlowView::paintEvent(QPaintEvent*)
         painter.setPen(QPen(theme.dye, 2));
         painter.setBrush(Qt::NoBrush);
         painter.drawRect(rect().adjusted(1, 1, -1, -1));
+    }
+}
+
+void FlowView::drawSection(QPainter& painter, const QRectF& r) const
+{
+    const Theme& theme  = Style::theme();
+    const bool vertical = m_section->axis == SectionAxis::VERTICAL;
+    const double at     = std::clamp(m_section->position, 0.0, vertical ? m_lx : m_ly);
+    const QPointF p     = pixelOf(vertical ? QPointF(at, 0.0) : QPointF(0.0, at));
+    const QLineF line   = vertical ? QLineF(p.x(), r.top(), p.x(), r.bottom())
+                                   : QLineF(r.left(), p.y(), r.right(), p.y());
+
+    if (m_sectionSelected)
+    {
+        painter.setPen(QPen(theme.field, 7, Qt::SolidLine, Qt::FlatCap));
+        painter.drawLine(line);
+        painter.setPen(QPen(theme.dye, 3, Qt::SolidLine, Qt::FlatCap));
+    }
+    else
+    {
+        const QColor over = !m_grid            ? theme.ink
+                            : isSigned(m_field) ? QColor(16, 24, 28)
+                                                : QColor(Qt::white);
+        QPen pen(over, 1.6, Qt::SolidLine, Qt::FlatCap);
+        pen.setDashPattern({4, 2.5});
+        painter.setPen(pen);
+    }
+    painter.drawLine(line);
+
+    // The handle outside the domain, where nothing else is drawn.
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(m_sectionSelected ? theme.dye : theme.ink);
+    const QPointF tip = vertical ? QPointF(p.x(), r.bottom() + 2) : QPointF(r.left() - 2, p.y());
+    painter.drawPolygon(vertical
+                            ? QPolygonF{tip, tip + QPointF(-7, 9), tip + QPointF(7, 9)}
+                            : QPolygonF{tip, tip + QPointF(-9, -7), tip + QPointF(-9, 7)});
+
+    if (m_sectionSelected)
+    {
+        const QString text = QString("%1 = %2 m").arg(vertical ? "x" : "y").arg(at, 0, 'g', 3);
+        painter.setFont(Style::uiFont(14, true));
+        const double w = painter.fontMetrics().horizontalAdvance(text) + 14;
+        QRectF box(0, 0, w, 22);
+        if (vertical)
+            box.moveCenter({std::clamp(p.x(), w / 2, width() - w / 2), r.top() - 14});
+        else
+            box.moveTopLeft({r.left() + 8, std::max(r.top() + 2, p.y() - 26)});
+        painter.fillRect(box, theme.dye);
+        painter.setPen(theme.onDye);
+        painter.drawText(box, Qt::AlignCenter, text);
     }
 }
 
@@ -381,18 +474,75 @@ void FlowView::setProbe(const std::optional<QPointF>& physical)
                               .arg(m_probe->y(), 0, 'f', 3));
 }
 
+bool FlowView::onSectionLine(const QPointF& pixel) const
+{
+    if (!m_section)
+        return false;
+    const QRectF r      = transform().rect();
+    const bool vertical = m_section->axis == SectionAxis::VERTICAL;
+    const QPointF p     = pixelOf(vertical ? QPointF(m_section->position, 0.0)
+                                           : QPointF(0.0, m_section->position));
+    // The line and its handle beyond the domain.
+    if (vertical)
+        return std::abs(pixel.x() - p.x()) < EDGE_GRAB && pixel.y() > r.top()
+               && pixel.y() < r.bottom() + 14;
+    return std::abs(pixel.y() - p.y()) < EDGE_GRAB && pixel.x() > r.left() - 14
+           && pixel.x() < r.right();
+}
+
+double FlowView::snapped(double position) const
+{
+    const double length = m_section->axis == SectionAxis::VERTICAL ? m_lx : m_ly;
+    const double step   = length / 100.0;
+    return std::clamp(std::round(position / step) * step, 0.0, length);
+}
+
 void FlowView::mouseMoveEvent(QMouseEvent* event)
 {
-    setCursor(sideAt(event->position()).isEmpty() ? Qt::CrossCursor : Qt::PointingHandCursor);
+    if (m_dragging)
+    {
+        const QPointF p = transform().toPhysical(event->position());
+        const double at = snapped(m_section->axis == SectionAxis::VERTICAL ? p.x() : p.y());
+        if (std::abs(at - m_section->position) > 0.0)
+            emit sectionMoved(at);
+        return;
+    }
+    if (!sideAt(event->position()).isEmpty())
+        setCursor(Qt::PointingHandCursor);
+    else if (onSectionLine(event->position()))
+        setCursor(m_section->axis == SectionAxis::VERTICAL ? Qt::SizeHorCursor
+                                                           : Qt::SizeVerCursor);
+    else
+        setCursor(Qt::CrossCursor);
     setProbe(transform().toPhysical(event->position()));
     update();
 }
 
 void FlowView::mousePressEvent(QMouseEvent* event)
 {
+    if (event->button() != Qt::LeftButton)
+        return;
+    // The handle below the domain lies within reach of the lower edge.
+    const QRectF r = transform().rect();
     const QString side = sideAt(event->position());
-    if (!side.isEmpty())
+    if (onSectionLine(event->position()) && (side.isEmpty() || !r.contains(event->position())))
+    {
+        m_dragging = true;
+        emit sectionPressed();
+    }
+    else if (!side.isEmpty())
+    {
         emit sideClicked(side);
+    }
+}
+
+void FlowView::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton && m_dragging)
+    {
+        m_dragging = false;
+        emit sectionReleased();
+    }
 }
 
 void FlowView::leaveEvent(QEvent*)
@@ -409,11 +559,28 @@ void FlowView::keyPressEvent(QKeyEvent* event)
         QWidget::keyPressEvent(event);
         return;
     }
+    const int dx = key == Qt::Key_Right ? 1 : key == Qt::Key_Left ? -1 : 0;
+    const int dy = key == Qt::Key_Up ? 1 : key == Qt::Key_Down ? -1 : 0;
+
+    // With the section selected, the arrows across its line move the line.
+    if (m_section && m_sectionSelected)
+    {
+        const bool vertical = m_section->axis == SectionAxis::VERTICAL;
+        const int  along    = vertical ? dx : dy;
+        if (along != 0)
+        {
+            const double step = (vertical ? m_lx : m_ly) / 100.0
+                                * ((event->modifiers() & Qt::ShiftModifier) ? 10.0 : 1.0);
+            emit sectionMoved(snapped(m_section->position + along * step));
+            return;
+        }
+    }
+
     QPointF p = m_probe.value_or(QPointF(m_lx / 2, m_ly / 2));
     if (m_probe)
     {
-        p.rx() += (key == Qt::Key_Right ? 1 : key == Qt::Key_Left ? -1 : 0) * m_lx / 50;
-        p.ry() += (key == Qt::Key_Up ? 1 : key == Qt::Key_Down ? -1 : 0) * m_ly / 50;
+        p.rx() += dx * m_lx / 50;
+        p.ry() += dy * m_ly / 50;
     }
     setProbe(QPointF(std::clamp(p.x(), 0.0, m_lx), std::clamp(p.y(), 0.0, m_ly)));
     update();

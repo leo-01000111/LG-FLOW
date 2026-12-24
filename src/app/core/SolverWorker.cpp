@@ -39,6 +39,8 @@ void SolverWorker::run(const RunRequest& request)
         NavierStokesSolver solver(request.config);
         solver.initialize();
 
+        StreamFunction stream;
+        const double nu = request.config.get<double>("solver.nu", 0.01);
         std::vector<std::array<double, 2>> residuals;
         const auto send = [&] {
             auto snapshot = std::make_shared<FlowSnapshot>();
@@ -63,6 +65,11 @@ void SolverWorker::run(const RunRequest& request)
             }
             snapshot->newResiduals = std::move(residuals);
             residuals.clear();
+            snapshot->nu   = nu;
+            snapshot->grid = std::make_shared<const FlowGrid>(*snapshot);
+            if (step > 0)
+                snapshot->streamlines =
+                    streamlines(stream, *snapshot->grid, snapshot->boundaries);
             emit snapshotReady(std::move(snapshot));
         };
 

@@ -227,6 +227,12 @@ void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& squa
         else
             line(13, 1.5, 13, 14.5);
     }
+    else if (name == "section")
+    {
+        line(8, 2, 8, 14);
+        path.moveTo(2.5, 13.5);
+        path.cubicTo(6.5, 12.5, 9.5, 9.5, 13.5, 2.5);
+    }
     else
     {
         path.moveTo(3, 2.5);

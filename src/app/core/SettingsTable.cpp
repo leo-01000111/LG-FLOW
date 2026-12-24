@@ -50,6 +50,12 @@ Setting derived(const QString& key, const QString& object, const QString& sectio
     return {key, object, section, label, SettingType::DERIVED, unit, {}, 0.0, 0.0, false, {}, help};
 }
 
+Setting view(Setting setting)
+{
+    setting.view = true;
+    return setting;
+}
+
 std::vector<Setting> buildSettings()
 {
     std::vector<Setting> rows{
@@ -132,6 +138,22 @@ std::vector<Setting> buildSettings()
              "Used when the case is run with lgflow."),
     };
     rows.insert(rows.end(), solution.begin(), solution.end());
+
+    // View state of the section plot. The position default is the middle of the domain.
+    rows.push_back(view(choice("section.axis", "section", "Line", "Direction", "vertical",
+                               {{"vertical", "Vertical"}, {"horizontal", "Horizontal"}},
+                               "A vertical line plots over y, a horizontal one over x.")));
+    rows.push_back(view(real("section.position", "section", "Line", "At x", "m", "",
+                             -UNBOUNDED, UNBOUNDED, false,
+                             "Drag the line in the flow view, or use the arrow keys there.")));
+    rows.push_back(view(choice("section.quantity", "section", "Line", "Plot", "velocity",
+                               {{"velocity", "Velocity"}, {"speed", "Speed"},
+                                {"pressure", "Pressure"}},
+                               "Velocity is u on a vertical line and v on a horizontal one.")));
+    rows.push_back(view(choice("section.reference", "section", "Compare", "Reference", "auto",
+                               {{"auto", "Automatic"}, {"none", "None"}},
+                               "Ghia et al. 1982 for the cavity at Re 100 or 1000, plane "
+                               "Poiseuille flow for a channel.")));
     return rows;
 }
 }  // namespace
@@ -152,6 +174,8 @@ const std::vector<SettingObject>& SettingsTable::objects()
         {"timestep", "Solution", "Time step", "Pseudo-time marching towards the steady state.", "",
          "run"},
         {"stopping", "Solution", "Stopping", "The run ends at whichever comes first.", "", "run"},
+        {"section", "Results", "Section", "Drag the line in the flow view to move it.", "",
+         "section"},
         {"export", "Results", "Export", "Files written by the command-line solver.", "", "table"},
     };
     return table;

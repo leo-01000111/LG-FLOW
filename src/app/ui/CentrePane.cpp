@@ -1,0 +1,216 @@
+#include "ui/CentrePane.hpp"
+
+#include "ui/FlowView.hpp"
+#include "ui/SectionPlot.hpp"
+#include "ui/Style.hpp"
+#include "ui/Widgets.hpp"
+
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPushButton>
+#include <QSplitter>
+#include <QVBoxLayout>
+
+namespace
+{
+constexpr int STACK_BELOW = 500;  ///< Narrower than this the plot goes under the flow [px].
+
+/// Title bar above a view: a bold name and a note that may be cut off.
+QWidget* titleBar(QLabel** title, QLabel** note)
+{
+    QHBoxLayout* layout = nullptr;
+    QWidget* bar = Widgets::strip("view", 30, &layout);
+    *title = Widgets::label(QString(), "title");
+    *note  = Widgets::label(QString(), "secondary");
+    (*note)->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    layout->addWidget(*title);
+    layout->addSpacing(2);
+    layout->addWidget(*note, 1);
+    return bar;
+}
+}  // namespace
+
+CentrePane::CentrePane(QWidget* parent) : QWidget(parent)
+{
+    setProperty("role", "view");
+    setAttribute(Qt::WA_StyledBackground);
+    auto* layout = makeOwned<QVBoxLayout>(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    layout->setSpacing(0);
+
+    m_flow    = makeOwned<FlowView>();
+    m_section = makeOwned<SectionPlot>();
+    layout->addWidget(buildToolbar());
+
+    m_banner = makeOwned<QWidget>();
+    m_banner->setObjectName("banner");
+    m_banner->setAttribute(Qt::WA_StyledBackground);
+    auto* banner = makeOwned<QHBoxLayout>(m_banner);
+    banner->setContentsMargins(10, 6, 8, 6);
+    m_bannerText = makeOwned<QLabel>();
+    m_bannerText->setWordWrap(true);
+    m_bannerText->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    auto* dismiss = Widgets::button("Dismiss", QString());
+    dismiss->setProperty("kind", "small");
+    connect(dismiss, &QPushButton::clicked, m_banner, &QWidget::hide);
+    banner->addWidget(m_bannerText, 1);
+    banner->addWidget(dismiss, 0, Qt::AlignTop);
+    m_banner->hide();
+    layout->addWidget(m_banner);
+
+    m_views = makeOwned<QSplitter>(Qt::Horizontal);
+    m_views->setHandleWidth(1);
+    m_views->setChildrenCollapsible(false);
+
+    QVBoxLayout* flowLayout = nullptr;
+    QWidget* flowPane = Widgets::column("view", &flowLayout);
+    flowLayout->addWidget(titleBar(&m_fieldTitle, &m_probe));
+    flowLayout->addWidget(m_flow, 1);
+    m_fieldTitle->setText(m_flow->fieldTitle());
+
+    QVBoxLayout* plotLayout = nullptr;
+    m_sectionPane = Widgets::column("view", &plotLayout);
+    plotLayout->addWidget(titleBar(&m_sectionTitle, &m_sectionNote));
+    m_sectionNote->setObjectName("sectionNote");
+    plotLayout->addWidget(m_section, 1);
+
+    m_views->addWidget(flowPane);
+    m_views->addWidget(m_sectionPane);
+    layout->addWidget(m_views, 1);
+
+    connect(m_flow, &FlowView::probeChanged, m_probe, &QLabel::setText);
+    connect(m_flow, &FlowView::sideClicked, this, &CentrePane::sideClicked);
+    connect(m_flow, &FlowView::sectionPressed, this, &CentrePane::sectionPressed);
+    connect(m_flow, &FlowView::sectionMoved, this, &CentrePane::sectionMoved);
+    connect(m_flow, &FlowView::sectionReleased, this, &CentrePane::sectionReleased);
+    connect(m_section, &SectionPlot::textChanged, this, [this] {
+        m_sectionTitle->setText(m_section->title());
+        m_sectionNote->setText(m_section->note());
+        m_sectionNote->setToolTip(m_section->note());
+    });
+}
+
+QWidget* CentrePane::buildToolbar()
+{
+    QHBoxLayout* tools = nullptr;
+    QWidget* toolbar = Widgets::strip("bar", 34, &tools);
+    tools->setContentsMargins(8, 0, 8, 0);
+    tools->setSpacing(0);
+    auto* fields = makeOwned<QButtonGroup>(this);
+    struct Option
+    {
+        FieldKind   kind;
+        const char* text;
+        const char* id;
+    };
+    for (const Option& option : {Option{FieldKind::SPEED, "Speed", "field:speed"},
+                                 Option{FieldKind::U, "u", "field:u"},
+                                 Option{FieldKind::V, "v", "field:v"},
+                                 Option{FieldKind::PRESSURE, "Pressure", "field:pressure"}})
+    {
+        auto* b = Widgets::button(option.text, QString());
+        b->setObjectName(option.id);
+        b->setProperty("kind", "seg");
+        b->setCheckable(true);
+        b->setChecked(option.kind == FieldKind::SPEED);
+        b->setAccessibleName(QString("Show ") + option.text);
+        fields->addButton(b);
+        tools->addWidget(b);
+        connect(b, &QPushButton::clicked, this, [this, kind = option.kind] {
+            m_flow->setField(kind);
+            m_fieldTitle->setText(m_flow->fieldTitle());
+        });
+    }
+    tools->addSpacing(8);
+
+    const auto toggle = [&](const char* text, const char* id, bool on, auto apply) {
+        auto* box = makeOwned<QCheckBox>(text);
+        box->setObjectName(id);
+        box->setChecked(on);
+        box->setFocusPolicy(Qt::TabFocus);
+        connect(box, &QCheckBox::toggled, this, apply);
+        tools->addWidget(box);
+        tools->addSpacing(2);
+    };
+    toggle("Streamlines", "streamlines", true, [this](bool on) { m_flow->setStreamlines(on); });
+    toggle("Mesh", "mesh", false, [this](bool on) { m_flow->setMesh(on); });
+    toggle("Section plot", "sectionPlot", true,
+           [this](bool on) { m_sectionPane->setVisible(on); });
+    tools->addStretch(1);
+    return toolbar;
+}
+
+void CentrePane::setSnapshot(const SnapshotPtr& snapshot)
+{
+    std::shared_ptr<const FlowGrid> grid;
+    ReferenceCase facts;
+    if (snapshot)
+    {
+        grid  = snapshot->grid ? snapshot->grid : std::make_shared<const FlowGrid>(*snapshot);
+        facts = {snapshot->boundaries, snapshot->lx, snapshot->ly, snapshot->ny, snapshot->nu};
+    }
+    m_flow->setSnapshot(snapshot, grid);
+    // At the start the fluid is at rest, which is not worth a plot.
+    m_section->setData(snapshot && snapshot->step > 0 ? grid : nullptr, facts);
+}
+
+void CentrePane::setCompare(const SnapshotPtr& snapshot, const QString& name)
+{
+    m_section->setCompare(snapshot ? snapshot->grid : nullptr, name);
+}
+
+void CentrePane::setGeometryPreview(double lx, double ly, int nx, int ny)
+{
+    m_flow->setGeometryPreview(lx, ly, nx, ny);
+}
+
+void CentrePane::setSelection(const QString& side, const QString& label)
+{
+    m_flow->setSelection(side, label);
+}
+
+void CentrePane::setSection(const SectionSpec& spec, bool selected)
+{
+    m_flow->setSection(spec, selected);
+    m_section->setSection(spec, selected);
+}
+
+void CentrePane::showError(const QString& message)
+{
+    m_bannerText->setText(message);
+    m_banner->show();
+}
+
+void CentrePane::hideError() { m_banner->hide(); }
+
+void CentrePane::refresh()
+{
+    m_flow->refresh();
+    m_section->update();
+}
+
+void CentrePane::press(const QString& objectName)
+{
+    if (auto* b = findChild<QAbstractButton*>(objectName))
+        b->click();
+}
+
+FlowView* CentrePane::flow() const { return m_flow; }
+
+SectionPlot* CentrePane::sectionPlot() const { return m_section; }
+
+void CentrePane::arrange()
+{
+    const Qt::Orientation wanted = width() < STACK_BELOW ? Qt::Vertical : Qt::Horizontal;
+    m_views->setOrientation(wanted);
+    const int total = wanted == Qt::Horizontal ? width() : m_views->height();
+    m_views->setSizes({total * 135 / 235, total * 100 / 235});
+}
+
+void CentrePane::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    arrange();
+}

@@ -2,14 +2,13 @@
 
 #include "io/CaseCatalog.hpp"
 #include "ui/CaseTree.hpp"
-#include "ui/FlowView.hpp"
+#include "ui/CentrePane.hpp"
 #include "ui/ResidualPlot.hpp"
 #include "ui/SettingsForm.hpp"
 #include "ui/Style.hpp"
+#include "ui/Widgets.hpp"
 
 #include <QApplication>
-#include <QButtonGroup>
-#include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDir>
@@ -32,6 +31,11 @@
 #include <cmath>
 #include <exception>
 
+using Widgets::button;
+using Widgets::column;
+using Widgets::label;
+using Widgets::strip;
+
 namespace
 {
 class LogoMark : public QWidget
@@ -46,45 +50,6 @@ protected:
         Style::paintLogo(painter, rect());
     }
 };
-
-/// A horizontal or vertical strip with the chrome, panel or field background.
-QWidget* strip(const char* role, int height, QHBoxLayout** layout)
-{
-    auto* widget = makeOwned<QWidget>();
-    widget->setProperty("role", role);
-    widget->setAttribute(Qt::WA_StyledBackground);
-    widget->setFixedHeight(height);
-    *layout = makeOwned<QHBoxLayout>(widget);
-    (*layout)->setContentsMargins(10, 0, 10, 0);
-    (*layout)->setSpacing(8);
-    return widget;
-}
-
-QWidget* column(const char* role, QVBoxLayout** layout)
-{
-    auto* widget = makeOwned<QWidget>();
-    widget->setProperty("role", role);
-    widget->setAttribute(Qt::WA_StyledBackground);
-    *layout = makeOwned<QVBoxLayout>(widget);
-    (*layout)->setContentsMargins(0, 0, 0, 0);
-    (*layout)->setSpacing(0);
-    return widget;
-}
-
-QPushButton* button(const QString& text, const QString& tip)
-{
-    auto* b = makeOwned<QPushButton>(text);
-    b->setFocusPolicy(Qt::TabFocus);
-    b->setToolTip(tip);
-    return b;
-}
-
-QLabel* label(const QString& text, const char* role)
-{
-    auto* l = makeOwned<QLabel>(text);
-    l->setProperty("role", role);
-    return l;
-}
 }  // namespace
 
 MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* parent)
@@ -232,78 +197,10 @@ QWidget* MainWindow::buildTree()
 
 QWidget* MainWindow::buildCentre()
 {
-    QVBoxLayout* layout = nullptr;
-    auto* view = column("view", &layout);
-
-    QHBoxLayout* tools = nullptr;
-    QWidget* toolbar = strip("bar", 34, &tools);
-    tools->setContentsMargins(8, 0, 8, 0);
-    tools->setSpacing(0);
-    auto* fields = makeOwned<QButtonGroup>(this);
-    const std::pair<FieldKind, const char*> options[] = {{FieldKind::SPEED, "Speed"},
-                                                         {FieldKind::U, "u"},
-                                                         {FieldKind::V, "v"},
-                                                         {FieldKind::PRESSURE, "Pressure"}};
-    for (const auto& [kind, name] : options)
-    {
-        auto* b = button(name, QString());
-        b->setProperty("kind", "seg");
-        b->setCheckable(true);
-        b->setChecked(kind == FieldKind::SPEED);
-        b->setAccessibleName(QString("Show ") + name);
-        fields->addButton(b);
-        tools->addWidget(b);
-        connect(b, &QPushButton::clicked, this, [this, kind] {
-            m_flow->setField(kind);
-            m_fieldTitle->setText(m_flow->fieldTitle());
-        });
-    }
-    tools->addSpacing(12);
-    auto* streams = makeOwned<QCheckBox>("Streamlines");
-    streams->setChecked(true);
-    auto* mesh = makeOwned<QCheckBox>("Mesh");
-    for (QCheckBox* box : {streams, mesh})
-    {
-        box->setFocusPolicy(Qt::TabFocus);
-        tools->addWidget(box);
-        tools->addSpacing(4);
-    }
-    tools->addStretch(1);
-    layout->addWidget(toolbar);
-
-    m_banner = makeOwned<QWidget>();
-    m_banner->setObjectName("banner");
-    m_banner->setAttribute(Qt::WA_StyledBackground);
-    auto* banner = makeOwned<QHBoxLayout>(m_banner);
-    banner->setContentsMargins(10, 6, 8, 6);
-    m_bannerText = makeOwned<QLabel>();
-    m_bannerText->setWordWrap(true);
-    m_bannerText->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    auto* dismiss = button("Dismiss", QString());
-    dismiss->setProperty("kind", "small");
-    connect(dismiss, &QPushButton::clicked, m_banner, &QWidget::hide);
-    banner->addWidget(m_bannerText, 1);
-    banner->addWidget(dismiss, 0, Qt::AlignTop);
-    m_banner->hide();
-    layout->addWidget(m_banner);
-
-    QHBoxLayout* title = nullptr;
-    QWidget* titleBar = strip("view", 30, &title);
-    m_fieldTitle = label(QString(), "title");
-    m_probe      = label(QString(), "secondary");
-    m_probe->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    title->addWidget(m_fieldTitle);
-    title->addSpacing(2);
-    title->addWidget(m_probe, 1);
-    layout->addWidget(titleBar);
-
-    m_flow = makeOwned<FlowView>();
-    m_fieldTitle->setText(m_flow->fieldTitle());
-    layout->addWidget(m_flow, 1);
-    connect(m_flow, &FlowView::probeChanged, m_probe, &QLabel::setText);
-    connect(m_flow, &FlowView::sideClicked, this, &MainWindow::selectObject);
-    connect(streams, &QCheckBox::toggled, m_flow, &FlowView::setStreamlines);
-    connect(mesh, &QCheckBox::toggled, m_flow, &FlowView::setMesh);
+    m_centre = makeOwned<CentrePane>();
+    connect(m_centre, &CentrePane::sideClicked, this, &MainWindow::selectObject);
+    connect(m_centre, &CentrePane::sectionPressed, this, [this] { selectObject("section"); });
+    connect(m_centre, &CentrePane::sectionMoved, this, &MainWindow::moveSection);
 
     QVBoxLayout* dockLayout = nullptr;
     QWidget* dock = column("view", &dockLayout);
@@ -318,11 +215,11 @@ QWidget* MainWindow::buildCentre()
     auto* split = makeOwned<QSplitter>(Qt::Vertical);
     split->setHandleWidth(1);
     split->setChildrenCollapsible(false);
-    split->addWidget(view);
+    split->addWidget(m_centre);
     split->addWidget(dock);
     split->setStretchFactor(0, 1);
     split->setSizes({560, 210});
-    split->setMinimumWidth(420);
+    split->setMinimumWidth(560);
     return split;
 }
 
@@ -448,13 +345,13 @@ bool MainWindow::openCase(const QString& path)
                   + QString::fromStdString(e.what()));
         return false;
     }
-    m_banner->hide();
+    m_centre->hideError();
     m_snapshot.reset();
     m_step  = 0;
     m_state = "Ready";
     m_runText.clear();
     m_plot->clear();
-    m_flow->setSnapshot(nullptr);
+    m_centre->setSnapshot(nullptr);
     if (m_cases->findData(clean) < 0)
         m_cases->addItem(QFileInfo(clean).fileName(), clean);
     m_cases->setCurrentIndex(m_cases->findData(clean));
@@ -470,18 +367,27 @@ void MainWindow::documentChanged()
     const bool edits = m_document.hasEdits();
     setWindowTitle(QString("%1%2 - LG-Flow")
                        .arg(QFileInfo(m_document.path()).fileName(), edits ? " (edited)" : ""));
-    m_flow->setGeometryPreview(m_document.value("mesh.Lx").toDouble(),
-                               m_document.value("mesh.Ly").toDouble(),
-                               m_document.value("mesh.Nx").toInt(),
-                               m_document.value("mesh.Ny").toInt());
+    m_centre->setGeometryPreview(m_document.value("mesh.Lx").toDouble(),
+                                 m_document.value("mesh.Ly").toDouble(),
+                                 m_document.value("mesh.Nx").toInt(),
+                                 m_document.value("mesh.Ny").toInt());
     m_plot->setTolerances(m_document.value("solver.tolerance").toDouble(),
                           m_document.value("solver.tolerance_continuity").toDouble());
     updateSelection();
     updateStatus();
 }
 
+void MainWindow::moveSection(double position)
+{
+    setSetting("section.position", QString::number(position, 'g', 10));
+    // The form leaves a focused field alone; the drag has made its text stale.
+    if (auto* edit = m_form->findChild<QLineEdit*>("section.position"))
+        edit->setText(m_document.value("section.position"));
+}
+
 void MainWindow::updateSelection()
 {
+    m_centre->setSection(m_document.section(), m_object == "section");
     for (const SettingObject& object : SettingsTable::objects())
     {
         if (object.id != m_object)
@@ -493,19 +399,19 @@ void MainWindow::updateSelection()
             const Setting* vx = SettingsTable::find("bc." + object.side + ".value_x");
             if (vx && m_document.isVisible(*vx) && std::abs(u) > 0.0)
                 text += QString(", %1 m/s").arg(u);
-            m_flow->setSelection(object.side, text);
+            m_centre->setSelection(object.side, text);
         }
         else
         {
             const bool whole = m_object == "domain" || m_object == "mesh" || m_object == "fluid";
-            m_flow->setSelection(whole ? "all" : "", {});
+            m_centre->setSelection(whole ? "all" : "", {});
         }
     }
 }
 
 void MainWindow::updateStatus()
 {
-    const std::size_t problems = m_document.problems().size();
+    const std::size_t problems = m_document.blockingProblems().size();
     const bool running = isRunning();
 
     m_runButton->setText(running ? "Stop" : "Run");
@@ -550,7 +456,7 @@ void MainWindow::limitSteps(int steps) { m_stepLimit = steps; }
 
 void MainWindow::startRun()
 {
-    if (isRunning() || m_document.path().isEmpty() || !m_document.problems().empty())
+    if (isRunning() || m_document.path().isEmpty() || !m_document.blockingProblems().empty())
         return;
 
     m_cancel = std::make_shared<std::atomic_bool>(false);
@@ -571,10 +477,10 @@ void MainWindow::startRun()
     m_snapshot.reset();
     m_step  = 0;
     m_state = "Solving";
-    m_banner->hide();
+    m_centre->hideError();
     m_plot->clear();
-    m_flow->setSnapshot(nullptr);
-    m_flow->setGeometryPreview(request.lx, request.ly, request.nx, request.ny);
+    m_centre->setSnapshot(nullptr);
+    m_centre->setGeometryPreview(request.lx, request.ly, request.nx, request.ny);
     updateStatus();
 
     SolverWorker* worker = m_worker;
@@ -595,7 +501,7 @@ void MainWindow::onSnapshot(SnapshotPtr snapshot)
     m_snapshot = std::move(snapshot);
     m_step     = m_snapshot->step;
     m_plot->append(m_snapshot->newResiduals);
-    m_flow->setSnapshot(m_snapshot);
+    m_centre->setSnapshot(m_snapshot);
     updateStatus();
 }
 
@@ -627,8 +533,7 @@ void MainWindow::onFinished(int run, RunOutcome outcome, int step, const QString
 
 void MainWindow::showError(const QString& message)
 {
-    m_bannerText->setText(message);
-    m_banner->show();
+    m_centre->showError(message);
 }
 
 void MainWindow::selectObject(const QString& objectId) { m_tree->select(objectId); }
@@ -653,7 +558,7 @@ void MainWindow::saveAs()
 {
     if (m_document.path().isEmpty())
         return;
-    if (!m_document.problems().empty())
+    if (!m_document.blockingProblems().empty())
     {
         showError("Fix the marked settings before saving, so that the file can be run.");
         return;
@@ -749,6 +654,6 @@ void MainWindow::applyTheme()
             && QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark);
     Style::apply(makeTheme(m_palette, dark));
     setWindowIcon(Style::logoIcon());
-    m_flow->refresh();
+    m_centre->refresh();
     update();
 }

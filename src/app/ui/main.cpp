@@ -8,7 +8,7 @@
  *   lgflow_app --screenshot out.png [--case file.cfg] [--run steps]
  *              [--select object] [--set key=value]... [--theme light|dark]
  *              [--colours cool|warm] [--size WxH] [--preferences]
- *              [--field speed|u|v|pressure] [--keys]
+ *              [--field speed|u|v|pressure] [--keys] [--press name]...
  *
  * Objects: domain, mesh, fluid, top, left, right, bottom, schemes, relaxation,
  * timestep, stopping, export.
@@ -76,10 +76,14 @@ int screenshot(const QCommandLineParser& options)
     QCoreApplication::processEvents();
 
     // Press the named view buttons, as a user would.
-    const QString field = options.value("field");
+    QStringList press = options.values("press");
+    if (options.isSet("field"))
+        press << "field:" + options.value("field").toLower();
+    for (const QString& name : press)
+        if (auto* button = window.findChild<QAbstractButton*>(name))
+            button->click();
     for (QPushButton* button : window.findChildren<QPushButton*>())
-        if ((!field.isEmpty() && button->text().compare(field, Qt::CaseInsensitive) == 0)
-            || (options.isSet("keys") && button->text() == "Show keys"))
+        if (options.isSet("keys") && button->text() == "Show keys")
             button->click();
     QCoreApplication::processEvents();
 
@@ -125,6 +129,7 @@ int main(int argc, char* argv[])
     options.addOption({"colours", "With --screenshot: cool or warm.", "set", "cool"});
     options.addOption({"size", "With --screenshot: window size.", "WxH"});
     options.addOption({"field", "With --screenshot: speed, u, v or pressure.", "name"});
+    options.addOption({"press", "With --screenshot: press a view toggle or field button.", "name"});
     options.addOption({"keys", "With --screenshot: show the case-file keys."});
     options.addOption({"preferences", "With --screenshot: show the preferences dialog."});
     options.process(app);

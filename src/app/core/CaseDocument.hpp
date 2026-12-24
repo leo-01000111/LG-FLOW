@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/FlowGrid.hpp"
+#include "core/Section.hpp"
 #include "core/SettingsTable.hpp"
 #include "utils/Config.hpp"
 
@@ -60,7 +61,7 @@ public:
     /** @brief True when the key differs from the loaded value. */
     [[nodiscard]] bool isEdited(const QString& key) const;
 
-    /** @brief True when anything is unsaved. */
+    /** @brief True when anything is unsaved. View settings never count. */
     [[nodiscard]] bool hasEdits() const;
 
     /** @brief False for boundary values that the boundary type ignores. */
@@ -71,6 +72,12 @@ public:
 
     /** @brief All problems, in table order. */
     [[nodiscard]] std::vector<Problem> problems() const;
+
+    /** @brief Problems that stop a run or a save: all but those of view settings. */
+    [[nodiscard]] std::vector<Problem> blockingProblems() const;
+
+    /** @brief The section the view settings describe. */
+    [[nodiscard]] SectionSpec section() const;
 
     /** @brief Field label, which depends on the boundary type for some rows. */
     [[nodiscard]] QString label(const Setting& setting) const;
@@ -99,6 +106,7 @@ public:
 private:
     [[nodiscard]] double number(const QString& key) const;
     [[nodiscard]] double largestBoundarySpeed() const;
+    [[nodiscard]] QString defaultValue(const Setting& setting) const;
     [[nodiscard]] QString derived(const QString& key) const;
     /** @brief Key under which the file holds a setting (bc.side.value is an alias). */
     [[nodiscard]] std::string fileKey(const std::string& key) const;
@@ -107,4 +115,5 @@ private:
     std::vector<std::string>           m_lines;
     std::map<std::string, std::string> m_entries;  ///< Keys in the file, last one wins.
     std::map<QString, QString>         m_edits;
+    std::map<QString, QString>         m_view;  ///< View settings that differ from default.
 };

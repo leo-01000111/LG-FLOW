@@ -10,8 +10,8 @@ namespace
 /// Keys read by the NavierStokesSolver constructor or initialize().
 bool readBySolver(const Setting& s)
 {
-    return s.type != SettingType::DERIVED && s.key != "case.title" && s.key != "output.dir"
-           && s.key != "solver.max_iter";
+    return !s.view && s.type != SettingType::DERIVED && s.key != "case.title"
+           && s.key != "output.dir" && s.key != "solver.max_iter";
 }
 
 /// A config that reaches every key: a wall on each side.

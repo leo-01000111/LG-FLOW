@@ -10,18 +10,35 @@ add_library(lgflow_app_core STATIC
     core/FlowGrid.hpp
     core/Palette.cpp
     core/Palette.hpp
+    core/Section.cpp
+    core/Section.hpp
     core/SettingsTable.cpp
     core/SettingsTable.hpp
     core/SolverWorker.cpp
     core/SolverWorker.hpp
 )
 target_include_directories(lgflow_app_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+# The reference tables are embedded, as SelfCheck does it: the CSVs stay the only copy.
+foreach(re 100 1000)
+    set(csv ${PROJECT_SOURCE_DIR}/cases/lid_driven_cavity/ghia1982_re${re}.csv)
+    file(READ ${csv} LGFLOW_GHIA_RE${re}_CSV)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${csv})
+endforeach()
+configure_file(core/GhiaData.hpp.in ${CMAKE_CURRENT_BINARY_DIR}/generated/GhiaData.hpp @ONLY)
+target_include_directories(lgflow_app_core PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 target_link_libraries(lgflow_app_core PUBLIC flowcore_lib Qt6::Core Qt6::Gui)
 
 # The window, apart from main(), so that the tests can drive it.
 add_library(lgflow_app_ui STATIC
     ui/CaseTree.cpp
     ui/CaseTree.hpp
+    ui/CentrePane.cpp
+    ui/CentrePane.hpp
+    ui/SectionPlot.cpp
+    ui/SectionPlot.hpp
+    ui/Widgets.cpp
+    ui/Widgets.hpp
     ui/FlowView.cpp
     ui/FlowView.hpp
     ui/MainWindow.cpp

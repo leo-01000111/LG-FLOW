@@ -1,8 +1,9 @@
 #pragma once
 
-#include "core/FlowGrid.hpp"
+#include "core/Section.hpp"
 
 #include <QImage>
+#include <QPixmap>
 #include <QWidget>
 
 #include <optional>
@@ -22,8 +23,21 @@ public:
      */
     void setGeometryPreview(double lx, double ly, int nx, int ny);
 
-    /** @brief Shows a solver snapshot; nullptr returns to the preview. */
-    void setSnapshot(std::shared_ptr<const FlowSnapshot> snapshot);
+    /**
+     * @brief Shows a solver snapshot; nullptr returns to the preview.
+     * @param grid Grid of that snapshot.
+     */
+    void setSnapshot(std::shared_ptr<const FlowSnapshot> snapshot,
+                     std::shared_ptr<const FlowGrid> grid);
+
+    /**
+     * @brief Draws the section line.
+     * @param selected Highlight it; arrow keys across it then move it.
+     */
+    void setSection(const SectionSpec& spec, bool selected);
+
+    /** @brief Pixel of a physical point, for drawing tests and hit tests. */
+    [[nodiscard]] QPointF pixelOf(const QPointF& physical) const;
 
     /** @brief Chooses the quantity shown. */
     void setField(FieldKind field);
@@ -52,10 +66,18 @@ signals:
     /** @brief The user clicked an edge of the domain. */
     void sideClicked(const QString& side);
 
+    /** @brief The section line was pressed. */
+    void sectionPressed();
+    /** @brief The line is being dragged or moved with the keys. */
+    void sectionMoved(double position);
+    /** @brief A drag of the line has ended. */
+    void sectionReleased();
+
 protected:
     void paintEvent(QPaintEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
 
@@ -63,15 +85,24 @@ private:
     [[nodiscard]] ViewTransform transform() const;
     [[nodiscard]] QString sideAt(const QPointF& pixel) const;
     [[nodiscard]] std::pair<double, double> colourRange() const;
-    void rebuild();
+    [[nodiscard]] bool onSectionLine(const QPointF& pixel) const;
+    /** @brief Position rounded to a hundredth of the domain and kept inside it. */
+    [[nodiscard]] double snapped(double position) const;
+    void invalidate();
+    void drawBase(QPainter& painter) const;
+    void drawSection(QPainter& painter, const QRectF& rect) const;
     void setProbe(const std::optional<QPointF>& physical);
     void renderImage(const QSize& pixels);
     void drawSelection(QPainter& painter, const QRectF& rect) const;
     void drawColourBar(QPainter& painter, const QRectF& rect) const;
 
     std::shared_ptr<const FlowSnapshot> m_snapshot;
-    std::optional<FlowGrid>             m_grid;
-    StreamFunction                      m_stream;
+    std::shared_ptr<const FlowGrid>     m_grid;
+    StreamFunction                      m_stream;   ///< For snapshots without streamlines.
+    QPixmap                             m_base;     ///< Cache of all but the overlays.
+    std::optional<SectionSpec>          m_section;
+    bool                                m_sectionSelected{false};
+    bool                                m_dragging{false};
     std::vector<QLineF>                 m_streams;  ///< Physical coordinates.
     QImage                              m_image;    ///< Cache of the coloured field.
     std::optional<QPointF>              m_probe;    ///< Physical coordinates.

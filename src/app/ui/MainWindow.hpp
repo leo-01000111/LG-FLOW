@@ -10,7 +10,7 @@
 #include <optional>
 
 class CaseTree;
-class FlowView;
+class CentrePane;
 class QComboBox;
 class QLabel;
 class QProgressBar;
@@ -79,6 +79,7 @@ private:
     void applyTheme();
     void documentChanged();
     void updateSelection();
+    void moveSection(double position);
     void updateStatus();
     void onSnapshot(SnapshotPtr snapshot);
     void onFinished(int run, RunOutcome outcome, int step, const QString& message);
@@ -108,12 +109,8 @@ private:
     QPushButton*  m_runButton{nullptr};
     CaseTree*     m_tree{nullptr};
     SettingsForm* m_form{nullptr};
-    FlowView*     m_flow{nullptr};
+    CentrePane*   m_centre{nullptr};
     ResidualPlot* m_plot{nullptr};
-    QWidget*      m_banner{nullptr};
-    QLabel*       m_bannerText{nullptr};
-    QLabel*       m_fieldTitle{nullptr};
-    QLabel*       m_probe{nullptr};
     QLabel*       m_stateLabel{nullptr};
     QLabel*       m_stepLabel{nullptr};
     QLabel*       m_residualLabel{nullptr};

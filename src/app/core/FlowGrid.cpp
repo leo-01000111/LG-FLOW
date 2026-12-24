@@ -121,6 +121,33 @@ double FlowGrid::sample(FieldKind field, double x, double y) const
     return interpolate(m_p, x, y);
 }
 
+std::vector<double> FlowGrid::raster(FieldKind field, int width, int height) const
+{
+    std::vector<std::pair<int, double>> columns;
+    columns.reserve(static_cast<std::size_t>(width));
+    for (int col = 0; col < width; ++col)
+        columns.push_back(locate(m_xs, (col + 0.5) / width * m_lx));
+
+    std::vector<double> out(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
+    std::size_t k = 0;
+    for (int row = 0; row < height; ++row)
+    {
+        const auto [j, b] = locate(m_ys, (1.0 - (row + 0.5) / height) * m_ly);
+        for (const auto& [i, a] : columns)
+        {
+            const auto at = [&, j = j, b = b, i = i, a = a](const std::vector<double>& v) {
+                return (1.0 - a) * ((1.0 - b) * v[node(i, j)] + b * v[node(i, j + 1)])
+                       + a * ((1.0 - b) * v[node(i + 1, j)] + b * v[node(i + 1, j + 1)]);
+            };
+            out[k++] = field == FieldKind::SPEED      ? std::hypot(at(m_u), at(m_v))
+                       : field == FieldKind::U        ? at(m_u)
+                       : field == FieldKind::V        ? at(m_v)
+                                                      : at(m_p);
+        }
+    }
+    return out;
+}
+
 std::pair<double, double> FlowGrid::range(FieldKind field) const
 {
     double lo = 0.0;
@@ -323,6 +350,24 @@ std::vector<double> streamLevels(const std::vector<double>& psi, bool throughFlo
                 levels.push_back(f * side);
     }
     return levels;
+}
+
+std::vector<QLineF> streamlines(StreamFunction& stream, const FlowGrid& grid,
+                                const BoundarySet& boundaries)
+{
+    bool throughFlow = false;
+    for (const SideCondition& c : boundaries)
+        throughFlow = throughFlow || c.type == BoundaryType::INLET
+                      || c.type == BoundaryType::PARABOLIC_INLET
+                      || c.type == BoundaryType::OUTLET;
+    const std::vector<double> psi = stream.solve(grid);
+    std::vector<QLineF> all;
+    for (const double level : streamLevels(psi, throughFlow))
+    {
+        const auto lines = contourLines(psi, grid.nx(), grid.ny(), grid.lx(), grid.ly(), level);
+        all.insert(all.end(), lines.begin(), lines.end());
+    }
+    return all;
 }
 
 ViewTransform::ViewTransform(const QRectF& area, double lx, double ly)

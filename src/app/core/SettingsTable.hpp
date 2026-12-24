@@ -35,6 +35,7 @@ struct Setting
     bool                minimumExclusive{false};
     std::vector<Choice> choices;
     QString             help;
+    bool                view{false};  ///< Changes only what is shown; never saved or run.
 };
 
 /** @brief One entry of the case tree. */

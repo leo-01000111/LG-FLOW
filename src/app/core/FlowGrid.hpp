@@ -32,6 +32,8 @@ struct SideCondition
 /** @brief Conditions on the four sides, indexed by Side. */
 using BoundarySet = std::array<SideCondition, 4>;
 
+class FlowGrid;
+
 /** @brief Immutable copy of the solver state handed from the worker to the UI. */
 struct FlowSnapshot
 {
@@ -49,6 +51,10 @@ struct FlowSnapshot
     std::vector<double> p;
     /** @brief (velocity, continuity) residuals of the steps since the previous snapshot. */
     std::vector<std::array<double, 2>> newResiduals;
+    double nu{0.0};  ///< Kinematic viscosity of the run.
+    /** @brief Prepared on the solver thread so that the window does not have to. */
+    std::shared_ptr<const FlowGrid> grid;
+    std::vector<QLineF>             streamlines;  ///< Physical coordinates.
 };
 
 /** @brief Quantity shown in the flow view. */
@@ -81,6 +87,14 @@ public:
      * @return Interpolated value.
      */
     [[nodiscard]] double sample(FieldKind field, double x, double y) const;
+
+    /**
+     * @brief Samples pixel centres of a picture of the whole domain.
+     * @param field  Quantity.
+     * @param width  Columns. @param height Rows, the first at the top.
+     * @return width * height values, row by row.
+     */
+    [[nodiscard]] std::vector<double> raster(FieldKind field, int width, int height) const;
 
     /** @brief Smallest and largest node value. @param field Quantity. */
     [[nodiscard]] std::pair<double, double> range(FieldKind field) const;
@@ -171,6 +185,14 @@ private:
  *                    weak counter-rotating eddies get their own levels.
  */
 [[nodiscard]] std::vector<double> streamLevels(const std::vector<double>& psi, bool throughFlow);
+
+/**
+ * @brief Streamlines of a velocity field as line segments in physical coordinates.
+ * @param stream Solver that keeps its factorisation between calls.
+ * @param grid   Velocity field. @param boundaries Decide the spacing of the levels.
+ */
+[[nodiscard]] std::vector<QLineF> streamlines(StreamFunction& stream, const FlowGrid& grid,
+                                              const BoundarySet& boundaries);
 
 /** @brief Maps between physical coordinates (y up) and widget pixels at true aspect ratio. */
 class ViewTransform

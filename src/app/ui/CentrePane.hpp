@@ -1,0 +1,76 @@
+#pragma once
+
+#include "core/Section.hpp"
+#include "core/SolverWorker.hpp"
+
+#include <QWidget>
+
+class FlowView;
+class QLabel;
+class QSplitter;
+class QHBoxLayout;
+class SectionPlot;
+
+/** @brief The view toolbar, the error banner, the flow and the section plot beside it. */
+class CentrePane : public QWidget
+{
+    Q_OBJECT
+
+public:
+    explicit CentrePane(QWidget* parent = nullptr);
+
+    /** @brief Shows a result in both views; nullptr returns to the preview. */
+    void setSnapshot(const SnapshotPtr& snapshot);
+
+    /** @brief Overlays another result on the section plot; nullptr removes it. */
+    void setCompare(const SnapshotPtr& snapshot, const QString& name);
+
+    /** @brief Domain to draw while there is no result. */
+    void setGeometryPreview(double lx, double ly, int nx, int ny);
+
+    /** @brief Highlights the selected boundary or domain. */
+    void setSelection(const QString& side, const QString& label);
+
+    /** @brief Places the section line. @param selected The Section object is selected. */
+    void setSection(const SectionSpec& spec, bool selected);
+
+    void showError(const QString& message);
+    void hideError();
+
+    /** @brief Redraws after a theme change. */
+    void refresh();
+
+    /** @brief Presses the field button or toggle of that name. */
+    void press(const QString& objectName);
+
+    [[nodiscard]] FlowView* flow() const;
+    [[nodiscard]] SectionPlot* sectionPlot() const;
+
+signals:
+    void sideClicked(const QString& side);
+    /** @brief The section line was pressed. */
+    void sectionPressed();
+    /** @brief The line is being dragged or moved with the keys. */
+    void sectionMoved(double position);
+    /** @brief The drag has ended. */
+    void sectionReleased();
+
+protected:
+    void resizeEvent(QResizeEvent* event) override;
+
+private:
+    [[nodiscard]] QWidget* buildToolbar();
+    void arrange();
+
+    FlowView*    m_flow{nullptr};
+    SectionPlot* m_section{nullptr};
+    QSplitter*   m_views{nullptr};
+    QWidget*     m_sectionPane{nullptr};
+    QWidget*     m_banner{nullptr};
+    QLabel*      m_bannerText{nullptr};
+    QLabel*      m_fieldTitle{nullptr};
+    QLabel*      m_probe{nullptr};
+    QLabel*      m_sectionTitle{nullptr};
+    QLabel*      m_sectionNote{nullptr};
+    SectionSpec  m_spec;
+};
