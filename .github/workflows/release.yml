@@ -30,14 +30,28 @@ jobs:
       - name: Create vcpkg binary cache directory
         shell: pwsh
         run: New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
-      - name: Cache vcpkg binaries
-        uses: actions/cache@v4
+      # A tag cannot read the caches of other tags, only those of main. Start the workflow by
+      # hand from main to leave a cache that every later release can use.
+      - name: Restore vcpkg binaries
+        id: vcpkg
+        uses: actions/cache/restore@v4
         with:
           path: vcpkg-cache
-          key: vcpkg-x64-windows-eigen3-gtest-sfml-gmsh-${{ hashFiles('packaging/vcpkg/**') }}
+          key: vcpkg-release-${{ hashFiles('packaging/vcpkg/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            vcpkg-release-${{ hashFiles('packaging/vcpkg/**') }}-
+            vcpkg-release-
+            vcpkg-x64-windows-eigen3-gtest-gmsh-
       - name: Install dependencies with vcpkg
         shell: pwsh
         run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install eigen3:x64-windows gtest:x64-windows sfml:x64-windows gmsh:x64-windows --overlay-ports=packaging/vcpkg'
+      # Also after a failed download, so that the next try goes on from there.
+      - name: Save vcpkg binaries
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: vcpkg-cache
+          key: ${{ steps.vcpkg.outputs.cache-primary-key }}
 
       - name: Install Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
