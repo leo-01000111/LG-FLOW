@@ -1033,3 +1033,26 @@ Rules:
     0.15, 0.07; van Leer 0.003, 0.002, 0.001.
 - Risks/TODOs:
   - The convection schemes are not conservative (see ROADMAP, stage 1).
+
+## 2026-12-24 (Europe/Warsaw) - Conservative Convection
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - All convection schemes sum F_f (phi_f - phi_P) over the faces, with F_f the Rhie-Chow
+    fluxes. These sum to zero at convergence, which makes the form conservative. Before,
+    `upwind` and `central` used u . grad(phi) and `van_leer` averaged face velocities.
+  - Validation limits set again to about 45 % above the measured errors.
+- Files changed:
+  - `src/solver/MomentumSolver.*`, `src/solver/Discretization.*`,
+    `src/validate/SelfCheck.cpp`, `tests/`, `cases/lid_driven_cavity/`, `README.md`,
+    `CHANGELOG.md`, `ROADMAP.md`
+- Validation:
+  - Re = 100 cavity, 16 x 16: wall forces cancel to 1e-6 of the lid friction, all schemes.
+  - Re = 1000, u/v L2: upwind 64 x 64 0.094/0.118 -> 0.064/0.078; van Leer 64 x 64
+    0.0134/0.0116 -> 0.0127/0.0109; van Leer 128 x 128 at 1e-6 0.0028/0.0042 -> 0.0028/0.0043.
+  - Re = 100, 32 x 32 upwind: 0.0115/0.0094 -> 0.0134/0.0085.
+  - Manufactured solution: velocity order 1.99 to 2.01 (central), 1.85 to 1.87 (van Leer),
+    0.89 (upwind). Poiseuille: order 1.995.
+- Risks/TODOs:
+  - The table on the website shows release 0.2.0; update it with the next release.
+  - The unstructured solver and the Spalart-Allmaras transport equation are unchanged.

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -91,259 +92,102 @@ void MomentumSolver::addMomentumSource(Field<double>& bSrcX, Field<double>& bSrc
 
 void MomentumSolver::computeExplicitSource(const Field<Eigen::Vector2d>& uOld,
                                            const Field<double>&          pressure,
+                                           double                        dt,
                                            double                        rho,
                                            ConvectionScheme              scheme,
                                            Field<double>&                bSrcX,
                                            Field<double>&                bSrcY) const
 {
-    const int  N             = m_mesh->numCells();
-    const int  Nx            = m_mesh->Nx();
-    const int  Ny            = m_mesh->Ny();
-    const bool hasBoundaries = !m_velocityFaces.empty();
-
-    // ── Decompose u^k into scalar components ─────────────────────────────────
-    Field<double> ux(*m_mesh, 0.0);
-    Field<double> uy(*m_mesh, 0.0);
-    for (int c = 0; c < N; ++c)
-    {
-        ux[c] = uOld[c].x();
-        uy[c] = uOld[c].y();
-    }
-
-    // ── Pressure gradient (explicit, from p^k) ────────────────────────────────
     // Central differencing via Gauss theorem; outlet faces use the fixed face
     // pressure when boundary faces are set.
     // Reference: Ferziger & Perić (2020) eq. 5.4.
     const Field<Eigen::Vector2d> gradP =
-        hasBoundaries ? Discretization::gradient(pressure, *m_mesh, m_pressureFaces)
-                      : Discretization::gradient(pressure, *m_mesh);
-
-    // ── Explicit convective source: bSrc = -(u·∇)u - (1/ρ)∇p ────────────────
-    // These terms remain explicit; only the viscous term is treated implicitly.
-    if (scheme == ConvectionScheme::CENTRAL)
-    {
-        // Gauss face-average gradient, 2nd order central differencing, with
-        // Dirichlet face velocities at walls and inlets.
-        // Reference: Ferziger & Perić (2020) eq. 4.22.
-        const Field<Eigen::Vector2d> gradUx =
-            hasBoundaries ? Discretization::gradient(ux, *m_mesh, m_velocityFaces, 0)
-                          : Discretization::gradient(ux, *m_mesh);
-        const Field<Eigen::Vector2d> gradUy =
-            hasBoundaries ? Discretization::gradient(uy, *m_mesh, m_velocityFaces, 1)
-                          : Discretization::gradient(uy, *m_mesh);
-        for (int c = 0; c < N; ++c)
-        {
-            bSrcX[c] = -uOld[c].dot(gradUx[c]) - (1.0 / rho) * gradP[c].x();
-            bSrcY[c] = -uOld[c].dot(gradUy[c]) - (1.0 / rho) * gradP[c].y();
-        }
-        return;
-    }
-
-    if (scheme == ConvectionScheme::VAN_LEER)
-    {
-        for (int c = 0; c < N; ++c)
-        {
-            bSrcX[c] = -(1.0 / rho) * gradP[c].x();
-            bSrcY[c] = -(1.0 / rho) * gradP[c].y();
-        }
-        subtractVanLeerConvection(uOld, bSrcX, bSrcY);
-        return;
-    }
-
-    // First-order upwind (donor-cell) differencing.
-    // For φ and direction x: if u_x ≥ 0, backward diff; if u_x < 0, forward diff.
-    // At a Dirichlet boundary face the donor is the face value at half-cell
-    // distance; at a zero-gradient face the derivative is zero.
-    // Reference: Ferziger & Perić (2020) eq. 4.24 (donor-cell).
-    //
-    // dx = spacing between cell centres in x; derived from uniform grid layout.
-    // For a uniform grid spanning [0, Lx] with Nx cells: centre(0,j).x = dx/2.
-    const double dx = 2.0 * m_mesh->getCellCenter(0, 0).x();
-    const double dy = 2.0 * m_mesh->getCellCenter(0, 0).y();
-
-    // One-sided derivative (φ_downstream − φ_upstream)/h with the boundary face
-    // as upstream (or downstream) point when it is Dirichlet.
-    const auto fromFace = [](const std::optional<Eigen::Vector2d>& face,
-                             double phiP, int axis, double halfH, bool faceIsUpstream) {
-        if (!face)
-            return 0.0;
-        const double phiB = (*face)[axis];
-        return faceIsUpstream ? (phiP - phiB) / halfH : (phiB - phiP) / halfH;
-    };
-
+        m_velocityFaces.empty() ? Discretization::gradient(pressure, *m_mesh)
+                                : Discretization::gradient(pressure, *m_mesh, m_pressureFaces);
+    const int N = m_mesh->numCells();
     for (int c = 0; c < N; ++c)
     {
-        const int    i    = c / Ny;
-        const int    j    = c % Ny;
-        const auto   si   = static_cast<std::size_t>(i);
-        const auto   sj   = static_cast<std::size_t>(j);
-        const double ux_c = uOld[c].x();
-        const double uy_c = uOld[c].y();
-
-        double dux_dx = 0.0, dux_dy = 0.0, duy_dx = 0.0, duy_dy = 0.0;
-
-        // x-direction upwind
-        if (ux_c >= 0.0)
-        {
-            if (i > 0)
-            {
-                dux_dx = (ux[c] - ux[(i - 1) * Ny + j]) / dx;
-                duy_dx = (uy[c] - uy[(i - 1) * Ny + j]) / dx;
-            }
-            else if (hasBoundaries)
-            {
-                dux_dx = fromFace(m_westValue[sj], ux[c], 0, 0.5 * dx, true);
-                duy_dx = fromFace(m_westValue[sj], uy[c], 1, 0.5 * dx, true);
-            }
-        }
-        else
-        {
-            if (i < Nx - 1)
-            {
-                dux_dx = (ux[(i + 1) * Ny + j] - ux[c]) / dx;
-                duy_dx = (uy[(i + 1) * Ny + j] - uy[c]) / dx;
-            }
-            else if (hasBoundaries)
-            {
-                dux_dx = fromFace(m_eastValue[sj], ux[c], 0, 0.5 * dx, false);
-                duy_dx = fromFace(m_eastValue[sj], uy[c], 1, 0.5 * dx, false);
-            }
-        }
-
-        // y-direction upwind
-        if (uy_c >= 0.0)
-        {
-            if (j > 0)
-            {
-                dux_dy = (ux[c] - ux[i * Ny + (j - 1)]) / dy;
-                duy_dy = (uy[c] - uy[i * Ny + (j - 1)]) / dy;
-            }
-            else if (hasBoundaries)
-            {
-                dux_dy = fromFace(m_southValue[si], ux[c], 0, 0.5 * dy, true);
-                duy_dy = fromFace(m_southValue[si], uy[c], 1, 0.5 * dy, true);
-            }
-        }
-        else
-        {
-            if (j < Ny - 1)
-            {
-                dux_dy = (ux[i * Ny + (j + 1)] - ux[c]) / dy;
-                duy_dy = (uy[i * Ny + (j + 1)] - uy[c]) / dy;
-            }
-            else if (hasBoundaries)
-            {
-                dux_dy = fromFace(m_northValue[si], ux[c], 0, 0.5 * dy, false);
-                duy_dy = fromFace(m_northValue[si], uy[c], 1, 0.5 * dy, false);
-            }
-        }
-
-        bSrcX[c] = -(ux_c * dux_dx + uy_c * dux_dy) - (1.0 / rho) * gradP[c].x();
-        bSrcY[c] = -(ux_c * duy_dx + uy_c * duy_dy) - (1.0 / rho) * gradP[c].y();
+        bSrcX[c] = -(1.0 / rho) * gradP[c].x();
+        bSrcY[c] = -(1.0 / rho) * gradP[c].y();
     }
+
+    const std::vector<double> fluxes = Discretization::rhieChowFaceFluxes(
+        uOld, pressure, gradP, *m_mesh, dt, rho, m_velocityFaces, m_pressureFaces);
+    subtractConvection(uOld, fluxes, scheme, bSrcX, bSrcY);
 }
 
-void MomentumSolver::subtractVanLeerConvection(const Field<Eigen::Vector2d>& uOld,
-                                               Field<double>&                bSrcX,
-                                               Field<double>&                bSrcY) const
+void MomentumSolver::subtractConvection(const Field<Eigen::Vector2d>& uOld,
+                                        std::span<const double>       fluxes,
+                                        ConvectionScheme              scheme,
+                                        Field<double>&                bSrcX,
+                                        Field<double>&                bSrcY) const
 {
-    const int  Nx            = m_mesh->Nx();
-    const int  Ny            = m_mesh->Ny();
-    const bool hasBoundaries = !m_velocityFaces.empty();
+    // Adds −F (φ_f − φ_P)/V_P for a flux F out of the cell.
+    const auto subtract = [&](int cell, double outflow, const Eigen::Vector2d& faceValue) {
+        const Eigen::Vector2d change =
+            outflow / m_mesh->getCellVolume(cell) * (faceValue - uOld[cell]);
+        bSrcX[cell] -= change.x();
+        bSrcY[cell] -= change.y();
+    };
 
-    // Uniform grid: centre(0,0) sits half a cell from both boundaries.
-    GridLine row;  // cells of constant j, x-normal faces
-    row.stride = Ny;
-    row.count  = Nx;
-    row.axis   = 0;
-    row.h      = 2.0 * m_mesh->getCellCenter(0, 0).x();
-    for (int j = 0; j < Ny; ++j)
+    const int nFaces = m_mesh->numFaces();
+    for (int f = 0; f < nFaces; ++f)
     {
-        row.first = j;
-        if (hasBoundaries)
-        {
-            row.lower = m_westValue[static_cast<std::size_t>(j)];
-            row.upper = m_eastValue[static_cast<std::size_t>(j)];
-        }
-        subtractVanLeerLine(row, uOld, bSrcX, bSrcY);
+        const auto [owner, neighbour] = m_mesh->getNeighbors(f);
+        if (neighbour == -1)
+            continue;
+        const double flux     = fluxes[static_cast<std::size_t>(f)];
+        const int    upwind   = flux >= 0.0 ? owner : neighbour;
+        const int    downwind = flux >= 0.0 ? neighbour : owner;
+
+        const Eigen::Vector2d faceValue = interpolateToFace(uOld, upwind, downwind, scheme);
+        subtract(owner, flux, faceValue);
+        subtract(neighbour, -flux, faceValue);
     }
 
-    GridLine column;  // cells of constant i, y-normal faces
-    column.stride = 1;
-    column.count  = Ny;
-    column.axis   = 1;
-    column.h      = 2.0 * m_mesh->getCellCenter(0, 0).y();
-    for (int i = 0; i < Nx; ++i)
-    {
-        column.first = i * Ny;
-        if (hasBoundaries)
-        {
-            column.lower = m_southValue[static_cast<std::size_t>(i)];
-            column.upper = m_northValue[static_cast<std::size_t>(i)];
-        }
-        subtractVanLeerLine(column, uOld, bSrcX, bSrcY);
-    }
+    // Dirichlet faces carry their own value. At zero-gradient faces φ_f = φ_P,
+    // which contributes nothing.
+    for (const VelocityBoundaryFace& bf : m_velocityFaces)
+        if (bf.kind == VelocityBCKind::DIRICHLET)
+            subtract(bf.owner, fluxes[static_cast<std::size_t>(bf.face)], bf.value);
 }
 
-void MomentumSolver::subtractVanLeerLine(const GridLine&               line,
-                                         const Field<Eigen::Vector2d>& uOld,
-                                         Field<double>&                bSrcX,
-                                         Field<double>&                bSrcY)
+Eigen::Vector2d MomentumSolver::interpolateToFace(const Field<Eigen::Vector2d>& uOld,
+                                                  int                           upwind,
+                                                  int                           downwind,
+                                                  ConvectionScheme              scheme) const
 {
-    const int last = line.first + (line.count - 1) * line.stride;
+    if (scheme == ConvectionScheme::UPWIND)
+        return uOld[upwind];  // donor cell, Ferziger & Perić (2020) eq. 4.24
+    if (scheme == ConvectionScheme::CENTRAL)
+        return 0.5 * (uOld[upwind] + uOld[downwind]);  // eq. 4.22, uniform grid
 
-    // Boundary faces. Dirichlet: u_f and φ_f are both the face value.
-    // Zero-gradient: φ_f = φ_P, so the face contributes nothing.
-    // A_f/V_P = 1/h; the outward normal is −axis at the lower end.
-    if (line.lower)
+    // van Leer: the far-upwind cell U lies opposite the downwind cell.
+    const int  Ny    = m_mesh->Ny();
+    const int  i     = upwind / Ny;
+    const int  j     = upwind % Ny;
+    const int  step  = downwind - upwind;  // cells are numbered i * Ny + j
+    const bool alongX = i != downwind / Ny;
+    const int  line   = alongX ? i : j;
+    const int  last   = (alongX ? m_mesh->Nx() : Ny) - 1;
+    const bool atEnd  = step > 0 ? line == 0 : line == last;
+
+    // a = φ_C − φ_U. When U lies beyond the boundary the ghost value
+    // φ_U = 2 φ_b − φ_C puts the face value half a cell from C, so
+    // a = 2 (φ_C − φ_b); a zero-gradient end has φ_U = φ_C, i.e. upwind.
+    Eigen::Vector2d a = Eigen::Vector2d::Zero();
+    if (!atEnd)
+        a = uOld[upwind] - uOld[upwind - step];
+    else if (!m_velocityFaces.empty())
     {
-        const double          flux = -(*line.lower)[line.axis] / line.h;
-        const Eigen::Vector2d dPhi = *line.lower - uOld[line.first];
-        bSrcX[line.first] -= flux * dPhi.x();
-        bSrcY[line.first] -= flux * dPhi.y();
+        const auto& values = alongX ? (step > 0 ? m_westValue : m_eastValue)
+                                    : (step > 0 ? m_southValue : m_northValue);
+        if (const auto& end = values[static_cast<std::size_t>(alongX ? j : i)])
+            a = 2.0 * (uOld[upwind] - *end);
     }
-    if (line.upper)
-    {
-        const double          flux = (*line.upper)[line.axis] / line.h;
-        const Eigen::Vector2d dPhi = *line.upper - uOld[last];
-        bSrcX[last] -= flux * dPhi.x();
-        bSrcY[last] -= flux * dPhi.y();
-    }
-
-    // Interior faces between cell L and the next cell R along the line.
-    for (int k = 0; k < line.count - 1; ++k)
-    {
-        const int left  = line.first + k * line.stride;
-        const int right = left + line.stride;
-
-        // F_f A_f/V_P with linear interpolation; positive from L to R.
-        const double flux = 0.5 * (uOld[left][line.axis] + uOld[right][line.axis]) / line.h;
-
-        const bool forward  = flux >= 0.0;
-        const int  upwind   = forward ? left : right;
-        const int  downwind = forward ? right : left;
-        const bool atEnd    = forward ? k == 0 : k == line.count - 2;
-        const std::optional<Eigen::Vector2d>& endValue = forward ? line.lower : line.upper;
-
-        // a = φ_C − φ_U. When U lies beyond the boundary the ghost value
-        // φ_U = 2 φ_b − φ_C puts the face value half a cell from C, so
-        // a = 2 (φ_C − φ_b); a zero-gradient end has φ_U = φ_C, i.e. upwind.
-        Eigen::Vector2d a = Eigen::Vector2d::Zero();
-        if (!atEnd)
-            a = uOld[upwind] - uOld[upwind - (downwind - upwind)];
-        else if (endValue)
-            a = 2.0 * (uOld[upwind] - *endValue);
-
-        const Eigen::Vector2d b = uOld[downwind] - uOld[upwind];
-        const Eigen::Vector2d phiF(
-            uOld[upwind].x() + vanLeerCorrection(a.x(), b.x()),
-            uOld[upwind].y() + vanLeerCorrection(a.y(), b.y()));
-
-        bSrcX[left]  -= flux * (phiF.x() - uOld[left].x());
-        bSrcY[left]  -= flux * (phiF.y() - uOld[left].y());
-        bSrcX[right] += flux * (phiF.x() - uOld[right].x());
-        bSrcY[right] += flux * (phiF.y() - uOld[right].y());
-    }
+    const Eigen::Vector2d b = uOld[downwind] - uOld[upwind];
+    return {uOld[upwind].x() + vanLeerCorrection(a.x(), b.x()),
+            uOld[upwind].y() + vanLeerCorrection(a.y(), b.y())};
 }
 
 void MomentumSolver::solve(Field<Eigen::Vector2d>&       uStar,
@@ -372,7 +216,7 @@ void MomentumSolver::solve(Field<Eigen::Vector2d>&       uStar,
     // ── Explicit source: −(u·∇)u − (1/ρ)∇p ───────────────────────────────────
     Field<double> bSrcX(*m_mesh, 0.0);
     Field<double> bSrcY(*m_mesh, 0.0);
-    computeExplicitSource(uOld, pressure, rho, scheme, bSrcX, bSrcY);
+    computeExplicitSource(uOld, pressure, dt, rho, scheme, bSrcX, bSrcY);
     addMomentumSource(bSrcX, bSrcY);
 
     // ── Build implicit viscous matrix ─────────────────────────────────────────
@@ -585,7 +429,7 @@ void MomentumSolver::solve(Field<Eigen::Vector2d>&       uStar,
     // ── Explicit source: −(u·∇)u − (1/ρ)∇p ───────────────────────────────────
     Field<double> bSrcX(*m_mesh, 0.0);
     Field<double> bSrcY(*m_mesh, 0.0);
-    computeExplicitSource(uOld, pressure, rho, scheme, bSrcX, bSrcY);
+    computeExplicitSource(uOld, pressure, dt, rho, scheme, bSrcX, bSrcY);
     addMomentumSource(bSrcX, bSrcY);
 
     // ── Build implicit viscous matrix (variable ν_eff) ────────────────────────

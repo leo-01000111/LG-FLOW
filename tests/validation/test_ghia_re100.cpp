@@ -5,8 +5,8 @@
  * v(x, y=0.5) centerlines, and checks RMS errors against Ghia 1982 Table 1/3.
  *
  * Thresholds (32x32 upwind, measured baseline in parentheses):
- *   u-centerline L2 < 0.017  (measured 0.0115)
- *   v-centerline L2 < 0.014  (measured 0.0094)
+ *   u-centerline L2 < 0.019  (measured 0.0134)
+ *   v-centerline L2 < 0.0125 (measured 0.0085)
  * The profiles are interpolated to the reference points (CavityCentrelines).
  *
  * Reference: Ghia, U., Ghia, K.N., Shin, C.T. (1982).
@@ -97,14 +97,14 @@ TEST_F(GhiaRe100, UCenterlineL2)
 {
     // u(x=0.5, y): RMS error vs Ghia Table 1.
     const double uL2 = centrelineError(s_lines.u, s_refs, "u").l2;
-    EXPECT_LT(uL2, 0.017)
-        << "u-centerline L2=" << uL2 << " exceeds threshold 0.017";
+    EXPECT_LT(uL2, 0.019)
+        << "u-centerline L2=" << uL2 << " exceeds threshold 0.019";
 }
 
 TEST_F(GhiaRe100, VCenterlineL2)
 {
     // v(x, y=0.5): RMS error vs Ghia Table 3.
     const double vL2 = centrelineError(s_lines.v, s_refs, "v").l2;
-    EXPECT_LT(vL2, 0.014)
-        << "v-centerline L2=" << vL2 << " exceeds threshold 0.014";
+    EXPECT_LT(vL2, 0.0125)
+        << "v-centerline L2=" << vL2 << " exceeds threshold 0.0125";
 }

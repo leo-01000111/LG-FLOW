@@ -686,3 +686,42 @@ TEST(MomentumSolver, VanLeer_DivergentFlux_UniformComponentUnchanged)
     for (int c = 0; c < mesh.numCells(); ++c)
         EXPECT_NEAR(uStar[c].y(), 5.0, 1e-10) << "cell " << c;
 }
+
+// The fluxes of one cell sum to its Rhie-Chow divergence times its volume.
+TEST(RhieChowFaceFluxes, AnyField_SumToTheDivergence)
+{
+    Mesh mesh;
+    mesh.load(5, 4, 2.0, 1.0);
+    BoundaryCondition bc;
+    bc.addPatch("left", {BoundaryType::INLET, Eigen::Vector2d(1.0, 0.0)});
+    bc.addPatch("right", {BoundaryType::OUTLET, Eigen::Vector2d::Zero()});
+    bc.addPatch("bottom", {BoundaryType::WALL, Eigen::Vector2d::Zero()});
+    bc.addPatch("top", {BoundaryType::SYMMETRY, Eigen::Vector2d::Zero()});
+    const auto velocityFaces = bc.buildVelocityFaces(mesh);
+    const auto pressureFaces = bc.buildPressureFaces(mesh);
+
+    Field<Eigen::Vector2d> velocity(mesh, Eigen::Vector2d::Zero());
+    Field<double>          pressure(mesh, 0.0);
+    for (int c = 0; c < mesh.numCells(); ++c)
+    {
+        velocity[c] = Eigen::Vector2d(std::sin(1.3 * c), std::cos(0.7 * c));
+        pressure[c] = std::sin(2.1 * c);
+    }
+    const std::vector<double> fluxes = Discretization::rhieChowFaceFluxes(
+        velocity, pressure, Discretization::gradient(pressure, mesh, pressureFaces), mesh, 0.02,
+        1.3, velocityFaces, pressureFaces);
+    const Field<double> divergence = Discretization::divergenceRhieChow(
+        velocity, pressure, mesh, 0.02, 1.3, velocityFaces, pressureFaces);
+
+    std::vector<double> sums(static_cast<std::size_t>(mesh.numCells()), 0.0);
+    for (int f = 0; f < mesh.numFaces(); ++f)
+    {
+        const auto [owner, neighbour] = mesh.getNeighbors(f);
+        const double flux = fluxes[static_cast<std::size_t>(f)];
+        sums[static_cast<std::size_t>(owner)] += flux;
+        if (neighbour != -1)
+            sums[static_cast<std::size_t>(neighbour)] -= flux;
+    }
+    for (int c = 0; c < mesh.numCells(); ++c)
+        EXPECT_NEAR(sums[static_cast<std::size_t>(c)], divergence[c] * mesh.getCellVolume(c), 1e-12);
+}

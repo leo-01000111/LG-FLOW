@@ -35,9 +35,8 @@ struct WallForce
  *   F_pressure = Σ p_f n A,   F_viscous = Σ ρ ν (u_P − u_b) A / d
  *
  * These are the boundary fluxes of the momentum predictor with opposite sign
- * (p_f is the owner value, one-sided first-order gradient at the wall). The
- * convection schemes do not conserve momentum exactly, so with convection the
- * sum over a closed box is zero only in the limit of a fine mesh.
+ * (p_f is the owner value, one-sided first-order gradient at the wall), so at
+ * convergence they balance the momentum fluxes of the other boundaries.
  * Reference: Ferziger, Perić & Street (2020) Ch. 8 (wall boundary conditions).
  *
  * @param velocityFaces Velocity closure of every boundary face.

@@ -11,6 +11,14 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.2.0.
 - Forces on walls, split into pressure and friction: `forces.csv` and the log of `lgflow`,
   a Forces tab in the app, and `NavierStokesSolver::wallForces()`.
 
+### Changed
+
+- Convection conserves momentum: `upwind`, `central` and `van_leer` use the face fluxes of
+  the pressure correction. Results change slightly. In the Re = 1000 cavity the upwind
+  errors fall by about a third, and `central` now converges on 64 x 64. At Re = 100 on
+  32 x 32 the u error rises from 0.0115 to 0.0134 and the v error falls from 0.0094 to
+  0.0085.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

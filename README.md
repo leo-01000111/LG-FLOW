@@ -154,9 +154,8 @@ same half-cell gradient as the momentum equation. In the test channel (32 x 32 c
 
 - Pressure counts from 0 at the outlet. In a closed box its level is arbitrary, so only the
   sum over all walls has a meaning.
-- The upwind scheme does not conserve momentum exactly. In the Re = 100 cavity the forces
-  should cancel, but the remainder is 15 % of the lid friction on 32 x 32 and 7 % on 64 x 64.
-  With `van_leer` it is 0.2 %.
+- In a converged closed cavity the forces cancel, with every convection scheme and on any
+  mesh.
 - The friction on a sliding lid grows with the mesh, because the velocity jumps in its
   corners.
 
@@ -190,7 +189,9 @@ Both values are written to `history.csv` and the log.
   rebuilt only when `dt_eff`, `nu` or `alpha_u` change.
 - Convection, evaluated explicitly: `upwind` (first-order donor cell), `central`
   (face average) or `van_leer` (second-order TVD scheme with the van Leer (1974)
-  limiter, bounded where `central` is not).
+  limiter, bounded where `central` is not). All three carry momentum with the Rhie-Chow
+  face fluxes that the pressure correction makes divergence-free, so a converged solution
+  conserves it.
 - Pressure correction: Poisson equation for `p'` with Rhie-Chow face
   velocities in the divergence, solved with sparse LU. The matrix depends only
   on the mesh and the boundaries, so it is factorised once per run.
@@ -354,19 +355,19 @@ limit. If the reference CSV is missing, the four error rows are written as
 
 The limits in the case files are about 45 % above the measured errors. They
 detect a solver that has become worse and are not taken from Ghia et al.
-`case_validate.cfg` sets `validation.max_u_l2 = 0.017` and
-`validation.max_v_l2 = 0.014`.
+`case_validate.cfg` sets `validation.max_u_l2 = 0.019` and
+`validation.max_v_l2 = 0.0125`.
 
 Measured on 2026-12-24 (Release, MSVC) with
 `lgflow_validate_lid cases/lid_driven_cavity/case_validate.cfg 2000`:
 
 | Metric | Value |
 |---|---|
-| Iterations to convergence | 1376 |
+| Iterations to convergence | 1429 |
 | Final velocity residual | 9.99e-6 |
-| Final relative continuity residual | 7.15e-6 |
-| u centreline L2 / Linf | 0.0115 / 0.0246 |
-| v centreline L2 / Linf | 0.0094 / 0.0258 |
+| Final relative continuity residual | 7.29e-6 |
+| u centreline L2 / Linf | 0.0134 / 0.0235 |
+| v centreline L2 / Linf | 0.0085 / 0.0230 |
 
 Exit codes of `lgflow_validate_lid`:
 
@@ -383,7 +384,7 @@ only return 0 or 1 and never fail on accuracy.
 
 `lgflow_validation_tests` (CTest name `GhiaRe100`) runs the same case and has
 three tests: the velocity residual must fall below `1e-4`, and the u and v
-centreline L2 errors must be below 0.017 and 0.014. It is skipped if the case
+centreline L2 errors must be below 0.019 and 0.0125. It is skipped if the case
 files are not found.
 
 ### Re = 1000
@@ -391,32 +392,33 @@ files are not found.
 CTest `GhiaRe1000` (labels `slow` and `validation`, about 35 s) runs
 `lgflow_validate_lid cases/lid_driven_cavity/case_validate_re1000.cfg 20000`
 and fails on a non-zero exit code. The config uses a 64 x 64 mesh with upwind
-convection and sets `validation.max_u_l2 = 0.14`, `validation.max_v_l2 = 0.17`
+convection and sets `validation.max_u_l2 = 0.092`, `validation.max_v_l2 = 0.113`
 and `validation.max_cont_residual = 1e-4`.
 
 Measured on 2026-12-24 (Release, MSVC), upwind convection:
 
 | Mesh | u L2 / Linf | v L2 / Linf | Iterations |
 |---|---|---|---|
-| 32 x 32 | 0.146 / 0.303 | 0.200 / 0.332 | 4402 |
-| 64 x 64 | 0.094 / 0.190 | 0.118 / 0.178 | 5111 |
-| 128 x 128 | 0.059 / 0.115 | 0.069 / 0.101 | 9616 |
+| 32 x 32 | 0.098 / 0.197 | 0.125 / 0.200 | 3992 |
+| 64 x 64 | 0.064 / 0.128 | 0.078 / 0.127 | 4551 |
+| 128 x 128 | 0.039 / 0.080 | 0.048 / 0.082 | 8976 |
 
-The errors are about ten times larger than at Re = 100 and fall by only about
-1.6 per mesh doubling. The numerical diffusion of first-order upwind
+The errors are about ten times larger than at Re = 100 on the same mesh and fall by
+only about 1.6 per mesh doubling. The numerical diffusion of first-order upwind
 convection is large compared with the physical viscosity at Re = 1000. Central
-differencing diverges on the 64 x 64 mesh, because the cell Péclet number
-U·dx/ν = 16 is far above the limit of 2 for a bounded central scheme.
+differencing converges on the 64 x 64 mesh, with L2 errors of 0.0143 (u) and 0.0150 (v),
+but the cell Péclet number U·dx/ν = 16 is above the limit of 2 for a bounded scheme, so
+over- and undershoots are possible.
 
 With `solver.convection_scheme = van_leer` the errors are much smaller:
 
 | Mesh | Velocity tolerance | u L2 / Linf | v L2 / Linf | Iterations |
 |---|---|---|---|---|
-| 32 x 32 | 1e-5 | 0.0419 / 0.0847 | 0.0474 / 0.0892 | 5253 |
-| 64 x 64 | 1e-5 | 0.0134 / 0.0250 | 0.0116 / 0.0206 | 5380 |
-| 128 x 128 | 1e-5 | 0.0075 / 0.0151 | 0.0057 / 0.0099 | 10100 |
-| 64 x 64 | 1e-6 | 0.0109 / 0.0200 | 0.0089 / 0.0181 | 7723 |
-| 128 x 128 | 1e-6 | 0.0028 / 0.0054 | 0.0042 / 0.0088 | 14753 |
+| 32 x 32 | 1e-5 | 0.0402 / 0.0812 | 0.0455 / 0.0870 | 5288 |
+| 64 x 64 | 1e-5 | 0.0127 / 0.0238 | 0.0109 / 0.0198 | 5363 |
+| 128 x 128 | 1e-5 | 0.0073 / 0.0149 | 0.0057 / 0.0098 | 10094 |
+| 64 x 64 | 1e-6 | 0.0102 / 0.0188 | 0.0080 / 0.0173 | 7759 |
+| 128 x 128 | 1e-6 | 0.0028 / 0.0052 | 0.0043 / 0.0090 | 14754 |
 
 With the tolerance at 1e-6 (continuity 1e-5), the 128 x 128 centrelines agree
 with Ghia et al. to within 0.5 % of the lid speed (L2). CTest `GhiaRe1000VanLeer`
@@ -466,10 +468,10 @@ Measured on 2026-12-24 (Release, MSVC, default budget). Q error columns are
 
 | Ny | Nx | Time [s] | Relative RMSE | Q error at 1 H | Q error, developed stations (max) |
 |---|---|---|---|---|---|
-| 8 | 41 | 0.2 | 1.01e-2 | 6.4e-3 | 3.1e-7 |
-| 16 | 82 | 2.0 | 2.63e-3 | 5.1e-4 | 2.5e-8 |
-| 32 | 164 | 16 | 6.65e-4 | 1.2e-5 | 2.6e-9 |
-| 64 | 328 | 152 | 1.67e-4 | 1.2e-6 | 2.9e-10 |
+| 8 | 41 | 0.2 | 1.01e-2 | 3.1e-3 | 3.8e-7 |
+| 16 | 82 | 2.0 | 2.63e-3 | 3.2e-4 | 2.7e-8 |
+| 32 | 164 | 16 | 6.65e-4 | 9.2e-6 | 2.7e-9 |
+| 64 | 328 | 152 | 1.67e-4 | 1.0e-6 | 3.0e-10 |
 
 The observed order of the finest pair is 1.995. It is second order, as expected
 from the central-differenced diffusion term, which dominates in fully developed
@@ -609,7 +611,7 @@ generated from the `mesh.*` keys instead.
 |---|---|
 | Structured mesh, fields, discretisation operators, BCs | Implemented and unit tested |
 | SIMPLE loop with implicit viscous term, Rhie-Chow, CFL clamp, upwind, central and van Leer convection | Implemented and unit tested. Order of accuracy checked with a manufactured solution (`ManufacturedSolution`) |
-| Lid-driven cavity vs Ghia et al. (1982), Re = 100 and Re = 1000 | Compared. Re = 1000 agrees to within 0.5 % of the lid speed (L2) with van Leer on 128 x 128; default upwind is off by 6 to 7 % on that mesh. Regression limits enforced by `GhiaRe100`, `GhiaRe1000` and `GhiaRe1000VanLeer` |
+| Lid-driven cavity vs Ghia et al. (1982), Re = 100 and Re = 1000 | Compared. Re = 1000 agrees to within 0.5 % of the lid speed (L2) with van Leer on 128 x 128; default upwind is off by 4 to 5 % on that mesh. Regression limits enforced by `GhiaRe100`, `GhiaRe1000` and `GhiaRe1000VanLeer` |
 | INLET, OUTLET, PARABOLIC_INLET with pressure reference cells; `channel_flow` case | Implemented. Developed profile vs analytical Poiseuille, second-order grid convergence enforced by `PoiseuilleChannel` |
 | Desktop app (`lgflow_app`) | Implemented for structured cases, with window tests (`LgflowAppWindow`) |
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |

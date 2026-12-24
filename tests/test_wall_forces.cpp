@@ -83,29 +83,33 @@ TEST(WallForces, Solver_BeforeInitialize_Throws)
 }
 
 // Steady flow in a closed box carries no momentum out, so the forces on its four
-// walls cancel. Creeping flow (Re = 1e-6), because the convection schemes are not
-// exactly conservative and would leave a remainder that depends on the mesh.
-TEST(WallForces, Solver_CreepingCavity_ForcesBalance)
+// walls cancel on any mesh if the scheme conserves momentum.
+TEST(WallForces, Solver_SteadyCavity_ForcesBalanceWithEveryScheme)
 {
-    Config config;
-    config.set("mesh.Nx", 16);
-    config.set("mesh.Ny", 16);
-    config.set("solver.nu", 1e6);
-    config.set("solver.max_cfl_diff", 10.0);
-    config.set("solver.tolerance", 1e-10);
-    config.set("solver.tolerance_continuity", 1e-8);
-    for (const std::string side : {"left", "right", "bottom", "top"})
-        config.set<std::string>("bc." + side + ".type", "WALL");
-    config.set("bc.top.value_x", 1.0);
-    NavierStokesSolver solver(config);
-    converge(solver, 0.05, 20000);
+    for (const std::string scheme : {"upwind", "van_leer", "central"})
+    {
+        SCOPED_TRACE(scheme);
+        Config config;
+        config.set("mesh.Nx", 16);
+        config.set("mesh.Ny", 16);
+        config.set("solver.nu", 0.01);
+        config.set<std::string>("solver.convection_scheme", scheme);
+        config.set("solver.max_cfl_diff", 10.0);
+        config.set("solver.tolerance", 1e-10);
+        config.set("solver.tolerance_continuity", 1e-8);
+        for (const std::string side : {"left", "right", "bottom", "top"})
+            config.set<std::string>("bc." + side + ".type", "WALL");
+        config.set("bc.top.value_x", 1.0);
+        NavierStokesSolver solver(config);
+        converge(solver, 0.05, 20000);
 
-    const std::vector<WallForce> forces = solver.wallForces();
-    ASSERT_EQ(forces.size(), 4u);
-    const double lid = named(forces, "top").viscous.x();
-    EXPECT_LT(lid, 0.0);  // the fluid holds the lid back
-    EXPECT_NEAR(sumWallForces(forces).total().x() / lid, 0.0, 1e-6);
-    EXPECT_NEAR(sumWallForces(forces).total().y() / lid, 0.0, 1e-6);
+        const std::vector<WallForce> forces = solver.wallForces();
+        ASSERT_EQ(forces.size(), 4u);
+        const double lid = named(forces, "top").viscous.x();
+        EXPECT_LT(lid, 0.0);  // the fluid holds the lid back
+        EXPECT_NEAR(sumWallForces(forces).total().x() / lid, 0.0, 1e-6);
+        EXPECT_NEAR(sumWallForces(forces).total().y() / lid, 0.0, 1e-6);
+    }
 }
 
 // Developed channel flow: friction 6*mu*U*L/H on each wall (White 2006, 6-2).

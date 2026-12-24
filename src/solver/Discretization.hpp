@@ -6,6 +6,7 @@
 
 #include <Eigen/Dense>
 #include <span>
+#include <vector>
 
 /**
  * @brief Static utility class providing FVM discretization operators.
@@ -173,6 +174,34 @@ public:
     [[nodiscard]] static Field<double>
     divergenceRhieChow(const Field<Eigen::Vector2d>&          velocity,
                        const Field<double>&                   pressure,
+                       const Mesh&                            mesh,
+                       double                                 dt,
+                       double                                 rho,
+                       std::span<const VelocityBoundaryFace>  velocityFaces,
+                       std::span<const PressureBoundaryFace>  pressureFaces);
+
+    /**
+     * @brief Rhie-Chow volume flux u_f · n_f A_f of every face.
+     *
+     * The fluxes whose sum over a cell is V · divergenceRhieChow(), with the same
+     * boundary closure. Positive from owner to neighbour, or out of the domain.
+     * Boundary faces missing from the lists get zero.
+     *
+     * @param velocity       Velocity field [m/s].
+     * @param pressure       Pressure field [Pa].
+     * @param gradP          Cell gradient of the pressure [Pa/m].
+     * @param mesh           Mesh defining cells and faces.
+     * @param dt             Effective time step [s].
+     * @param rho            Fluid density [kg/m³].
+     * @param velocityFaces  Velocity closure for every boundary face, or empty.
+     * @param pressureFaces  Pressure closure, same face order as velocityFaces.
+     * @return Flux per metre of depth [m²/s], indexed by global face ID.
+     * @throws std::invalid_argument on a mesh mismatch or if the lists do not match.
+     */
+    [[nodiscard]] static std::vector<double>
+    rhieChowFaceFluxes(const Field<Eigen::Vector2d>&          velocity,
+                       const Field<double>&                   pressure,
+                       const Field<Eigen::Vector2d>&          gradP,
                        const Mesh&                            mesh,
                        double                                 dt,
                        double                                 rho,

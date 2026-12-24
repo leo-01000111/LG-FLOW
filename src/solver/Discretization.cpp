@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 // FVM Gauss-theorem operators on a structured uniform Cartesian mesh.
 // All face loops iterate over the global face list provided by Mesh.
@@ -39,7 +40,31 @@ void addInteriorGradient(const Field<double>& field, const Mesh& mesh,
     }
 }
 
-/// Adds interior-face Rhie-Chow fluxes (Rhie & Chow 1983) to the divergence.
+/// Rhie-Chow volume flux u_f·n A_f through one interior face, owner → neighbour.
+/// The compact pressure gradient sees a checkerboard, the interpolated one does
+/// not; their difference damps decoupled pressure modes (Rhie & Chow 1983).
+double interiorRhieChowFlux(int                           face,
+                            const Field<Eigen::Vector2d>& velocity,
+                            const Field<double>&          pressure,
+                            const Field<Eigen::Vector2d>& gradP,
+                            const Mesh&                   mesh,
+                            double                        dtOverRho)
+{
+    const auto [owner, neighbour] = mesh.getNeighbors(face);
+    const Eigen::Vector2d n       = mesh.getFaceNormal(face);  // owner → neighbour
+
+    // ū_f · n̂ = 0.5*(u_P + u_N) · n̂
+    const double uBar_dot_n = 0.5 * (velocity[owner] + velocity[neighbour]).dot(n);
+    // (p_N − p_P) / |x_N − x_P|
+    const double dist = (cellCentreById(neighbour, mesh) - cellCentreById(owner, mesh)).norm();
+    const double compactGrad = (pressure[neighbour] - pressure[owner]) / dist;
+    // 0.5*(∇p_P + ∇p_N) · n̂
+    const double interpGrad = 0.5 * (gradP[owner] + gradP[neighbour]).dot(n);
+
+    return (uBar_dot_n - dtOverRho * (compactGrad - interpGrad)) * mesh.getFaceArea(face);
+}
+
+/// Adds interior-face Rhie-Chow fluxes to the divergence.
 void addInteriorRhieChowFlux(const Field<Eigen::Vector2d>& velocity,
                              const Field<double>&          pressure,
                              const Field<Eigen::Vector2d>& gradP,
@@ -53,32 +78,37 @@ void addInteriorRhieChowFlux(const Field<Eigen::Vector2d>& velocity,
         const auto [owner, neighbour] = mesh.getNeighbors(f);
         if (neighbour == -1)
             continue;
-
-        const Eigen::Vector2d n = mesh.getFaceNormal(f);  // owner → neighbour
-        const double          A = mesh.getFaceArea(f);
-
-        // Linearly interpolated normal face velocity:
-        //   ū_f · n̂ = 0.5*(u_P + u_N) · n̂
-        const double uBar_dot_n = 0.5 * (velocity[owner] + velocity[neighbour]).dot(n);
-
-        // Compact face pressure gradient in the face-normal direction:
-        //   (p_N − p_P) / |x_N − x_P|
-        const double dist =
-            (cellCentreById(neighbour, mesh) - cellCentreById(owner, mesh)).norm();
-        const double compactGrad = (pressure[neighbour] - pressure[owner]) / dist;
-
-        // Face-interpolated cell-centre gradient (projected on n̂):
-        //   0.5*(∇p_P + ∇p_N) · n̂
-        const double interpGrad = 0.5 * (gradP[owner] + gradP[neighbour]).dot(n);
-
-        // Rhie-Chow correction: subtract (dt/ρ) * (compact − interp).
-        // The compact gradient sees the checkerboard; the interpolated gradient
-        // does not.  The difference damps decoupled pressure modes.
-        const double faceFlux = (uBar_dot_n - dtOverRho * (compactGrad - interpGrad)) * A;
-
+        const double faceFlux =
+            interiorRhieChowFlux(f, velocity, pressure, gradP, mesh, dtOverRho);
         result[owner]     += faceFlux / mesh.getCellVolume(owner);
         result[neighbour] -= faceFlux / mesh.getCellVolume(neighbour);
     }
+}
+
+/// Rhie-Chow volume flux out of the domain through one boundary face.
+double boundaryRhieChowFlux(const VelocityBoundaryFace&   vf,
+                            const PressureBoundaryFace&   pf,
+                            const Field<Eigen::Vector2d>& velocity,
+                            const Field<double>&          pressure,
+                            const Field<Eigen::Vector2d>& gradP,
+                            double                        dtOverRho)
+{
+    if (vf.face != pf.face)
+        throw std::invalid_argument("Rhie-Chow flux: boundary face lists are not in the same order");
+
+    // Prescribed velocity: the boundary flux is known exactly.
+    if (vf.kind == VelocityBCKind::DIRICHLET)
+        return vf.value.dot(vf.normal) * vf.area;
+
+    const double cellVel = velocity[vf.owner].dot(vf.normal);
+    if (pf.kind != PressureBCKind::FIXED)
+        return cellVel * vf.area;
+
+    // Outlet: Rhie-Chow between owner and face with the fixed face pressure,
+    // consistent with the p' = 0 face condition in PressureSolver.
+    const double compactGrad = (pf.value - pressure[vf.owner]) / pf.distance;
+    const double cellGrad    = gradP[vf.owner].dot(vf.normal);
+    return (cellVel - dtOverRho * (compactGrad - cellGrad)) * vf.area;
 }
 }  // namespace
 
@@ -273,38 +303,42 @@ Discretization::divergenceRhieChow(const Field<Eigen::Vector2d>&          veloci
     addInteriorRhieChowFlux(velocity, pressure, gradP, mesh, dtOverRho, result);
 
     for (std::size_t k = 0; k < velocityFaces.size(); ++k)
-    {
-        const VelocityBoundaryFace& vf = velocityFaces[k];
-        const PressureBoundaryFace& pf = pressureFaces[k];
-        if (vf.face != pf.face)
-            throw std::invalid_argument(
-                "Discretization::divergenceRhieChow: face lists are not in the same order");
-
-        const int owner = vf.owner;
-        double faceVel;  // normal face velocity û_f · n̂
-
-        if (vf.kind == VelocityBCKind::DIRICHLET)
-        {
-            // Prescribed velocity: the boundary flux is known exactly.
-            faceVel = vf.value.dot(vf.normal);
-        }
-        else if (pf.kind == PressureBCKind::FIXED)
-        {
-            // Outlet: Rhie-Chow between owner and face with the fixed face
-            // pressure, consistent with the p' = 0 face condition in PressureSolver.
-            const double compactGrad = (pf.value - pressure[owner]) / pf.distance;
-            const double cellGrad    = gradP[owner].dot(vf.normal);
-            faceVel = velocity[owner].dot(vf.normal) - dtOverRho * (compactGrad - cellGrad);
-        }
-        else
-        {
-            faceVel = velocity[owner].dot(vf.normal);
-        }
-
-        result[owner] += faceVel * vf.area / mesh.getCellVolume(owner);
-    }
+        result[velocityFaces[k].owner] +=
+            boundaryRhieChowFlux(velocityFaces[k], pressureFaces[k], velocity, pressure, gradP,
+                                 dtOverRho)
+            / mesh.getCellVolume(velocityFaces[k].owner);
 
     return result;
+}
+
+std::vector<double>
+Discretization::rhieChowFaceFluxes(const Field<Eigen::Vector2d>&          velocity,
+                                   const Field<double>&                   pressure,
+                                   const Field<Eigen::Vector2d>&          gradP,
+                                   const Mesh&                            mesh,
+                                   double                                 dt,
+                                   double                                 rho,
+                                   std::span<const VelocityBoundaryFace>  velocityFaces,
+                                   std::span<const PressureBoundaryFace>  pressureFaces)
+{
+    if (&velocity.mesh() != &mesh || &pressure.mesh() != &mesh || &gradP.mesh() != &mesh)
+        throw std::invalid_argument(
+            "Discretization::rhieChowFaceFluxes: field is not on the supplied mesh");
+    if (velocityFaces.size() != pressureFaces.size())
+        throw std::invalid_argument(
+            "Discretization::rhieChowFaceFluxes: velocity and pressure face lists differ in size");
+
+    const double        dtOverRho = dt / rho;
+    const int           nFaces    = mesh.numFaces();
+    std::vector<double> fluxes(static_cast<std::size_t>(nFaces), 0.0);
+    for (int f = 0; f < nFaces; ++f)
+        if (mesh.getNeighbors(f)[1] != -1)
+            fluxes[static_cast<std::size_t>(f)] =
+                interiorRhieChowFlux(f, velocity, pressure, gradP, mesh, dtOverRho);
+    for (std::size_t k = 0; k < velocityFaces.size(); ++k)
+        fluxes[static_cast<std::size_t>(velocityFaces[k].face)] = boundaryRhieChowFlux(
+            velocityFaces[k], pressureFaces[k], velocity, pressure, gradP, dtOverRho);
+    return fluxes;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

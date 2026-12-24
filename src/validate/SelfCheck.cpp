@@ -222,14 +222,14 @@ SelfCheck SelfCheck::standard()
     };
 
     // The cavity bands are about +-10 % around the values measured when they
-    // were set (u 0.0115, v 0.0094). The lower limit is deliberate: an error
+    // were set (u 0.0134, v 0.0085). The lower limit is deliberate: an error
     // that drops without an intended change of scheme is also a changed solver.
     return SelfCheck({
         {"gradient of quadratic field, max error", 0.0, OPERATOR_TOLERANCE, gradientError},
         {"divergence of quadratic field, max error", 0.0, OPERATOR_TOLERANCE, divergenceError},
         {"laplacian of quadratic field, max error", 0.0, OPERATOR_TOLERANCE, laplacianError},
-        {"cavity Re=100 32x32, u L2 vs Ghia", 0.0104, 0.0127, [cavity] { return cavity().u; }},
-        {"cavity Re=100 32x32, v L2 vs Ghia", 0.0084, 0.0103, [cavity] { return cavity().v; }},
+        {"cavity Re=100 32x32, u L2 vs Ghia", 0.0120, 0.0147, [cavity] { return cavity().u; }},
+        {"cavity Re=100 32x32, v L2 vs Ghia", 0.0077, 0.0094, [cavity] { return cavity().v; }},
     });
 }
 

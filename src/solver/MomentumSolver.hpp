@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 /**
@@ -18,7 +19,7 @@
  *
  * Defined here so both MomentumSolver and NavierStokesSolver share the same enum.
  * UPWIND:  First-order donor-cell (upwind) — unconditionally stable.
- * CENTRAL: Second-order Gauss face-average — more accurate, less dissipative.
+ * CENTRAL: Second-order face average — more accurate, less dissipative.
  * VAN_LEER: Face-based TVD scheme, upwind plus a limited central correction
  *           (van Leer limiter) — second order where the solution is smooth and
  *           monotone, falls back to upwind at extrema, so it stays bounded at
@@ -41,8 +42,8 @@ enum class ConvectionScheme { CENTRAL, UPWIND, VAN_LEER };
  * - Convection: explicit (upwind, central or van Leer TVD, selected per call).
  * - Boundary faces: once setBoundaryFaces() has been called, Dirichlet faces
  *   (walls, inlets) contribute the wall-normal viscous flux ν·A·(u_b − u_P)/d_b
- *   with d_b the half-cell distance to the face, upwind convection uses the face
- *   value as donor, and the pressure gradient uses the face pressure closure.
+ *   with d_b the half-cell distance to the face, convection uses the face
+ *   value, and the pressure gradient uses the face pressure closure.
  *   Without boundary faces, all boundaries are zero-gradient (legacy behaviour).
  * - Linear solver: conjugate gradient with an incomplete-Cholesky preconditioner
  *   (SPD system), SparseLU as a fallback; the variable-ν overload uses SparseLU.
@@ -148,6 +149,7 @@ private:
      * @brief Explicit momentum source −(u·∇)u − (1/ρ)∇p per cell, shared by both solve() overloads.
      * @param uOld   Velocity u^k [m/s].
      * @param pressure Pressure p^k [Pa].
+     * @param dt     Time step of the Rhie-Chow fluxes [s].
      * @param rho    Density [kg/m³].
      * @param scheme Convection scheme.
      * @param bSrcX  Output: x-component source [m/s²].
@@ -155,63 +157,57 @@ private:
      */
     void computeExplicitSource(const Field<Eigen::Vector2d>& uOld,
                                const Field<double>&          pressure,
+                               double                        dt,
                                double                        rho,
                                ConvectionScheme              scheme,
                                Field<double>&                bSrcX,
                                Field<double>&                bSrcY) const;
 
     /**
-     * @brief Subtracts the van Leer TVD convection term (u·∇)u from the explicit source.
+     * @brief Subtracts the convection term from the explicit source, for every scheme.
      *
-     * Evaluates, on the uniform grid,
+     *   conv_P = (1/V_P) Σ_f F_f (φ_f − φ_P)
      *
-     *   conv_P = (1/V_P) Σ_f F_f (φ_f − φ_P),   F_f = (u_f·n_out) A_f
+     * with F_f the Rhie-Chow volume fluxes, the ones the pressure correction makes
+     * divergence-free. At convergence Σ_f F_f = 0, so conv_P is the conservative
+     * form Σ_f F_f φ_f: what leaves a cell enters its neighbour. The φ_P term only
+     * acts before that, when it keeps a uniform φ free of convection.
+     * Reference: Ferziger, Perić & Street (2020) Ch. 4 and 7.
      *
-     * with u_f from linear interpolation (the face value on Dirichlet faces) and
+     * @param uOld   Velocity u^k [m/s], the convected field.
+     * @param fluxes Volume flux of every face [m²/s], see rhieChowFaceFluxes().
+     * @param scheme Interpolation to the faces.
+     * @param bSrcX  In/out: x-component source [m/s²].
+     * @param bSrcY  In/out: y-component source [m/s²].
+     */
+    void subtractConvection(const Field<Eigen::Vector2d>& uOld,
+                            std::span<const double>       fluxes,
+                            ConvectionScheme              scheme,
+                            Field<double>&                bSrcX,
+                            Field<double>&                bSrcY) const;
+
+    /**
+     * @brief Face value between two cells on the uniform grid.
+     *
+     * van Leer, with C, D and U the upwind, downwind and far-upwind cells:
      *
      *   φ_f = φ_C + ½ ψ(r) (φ_D − φ_C),   r = (φ_C − φ_U)/(φ_D − φ_C),
      *   ψ(r) = (r + |r|)/(1 + |r|)
-     *
-     * where C, D and U are the upwind, downwind and far-upwind cells. Subtracting
-     * φ_P Σ_f F_f gives div(uφ) − φ div(u) = (u·∇)φ, the same non-conservative
-     * form as the other two schemes: a uniform φ has no convection even while the
-     * interpolated face fluxes do not sum to zero.
      *
      * References: van Leer (1974), J. Comput. Phys. 14 (limiter); Sweby (1984),
      * SIAM J. Numer. Anal. 21 (TVD region); Versteeg & Malalasekera (2007),
      * 2nd ed., Ch. 5 (face-value form on a finite-volume grid).
      *
-     * @param uOld  Velocity u^k [m/s], both the convecting and convected field.
-     * @param bSrcX In/out: x-component source [m/s²].
-     * @param bSrcY In/out: y-component source [m/s²].
+     * @param uOld     Velocity u^k [m/s].
+     * @param upwind   Cell the flow comes from.
+     * @param downwind Cell on the other side of the face.
+     * @param scheme   Convection scheme.
+     * @return Face velocity [m/s].
      */
-    void subtractVanLeerConvection(const Field<Eigen::Vector2d>& uOld,
-                                   Field<double>&                bSrcX,
-                                   Field<double>&                bSrcY) const;
-
-    /// One grid line of cells for the face loop of subtractVanLeerConvection().
-    struct GridLine
-    {
-        int    first{0};   ///< Index of the first cell (west or south end)
-        int    stride{1};  ///< Index step to the next cell along the line
-        int    count{0};   ///< Number of cells on the line
-        int    axis{0};    ///< Velocity component along the line (0 = x, 1 = y)
-        double h{0.0};     ///< Cell size along the line [m]
-        std::optional<Eigen::Vector2d> lower;  ///< Dirichlet face value before the first cell
-        std::optional<Eigen::Vector2d> upper;  ///< Dirichlet face value after the last cell
-    };
-
-    /**
-     * @brief Subtracts the van Leer convection of the faces normal to one grid line.
-     * @param line  Cells and end-face closure of the line.
-     * @param uOld  Velocity u^k [m/s].
-     * @param bSrcX In/out: x-component source [m/s²].
-     * @param bSrcY In/out: y-component source [m/s²].
-     */
-    static void subtractVanLeerLine(const GridLine&               line,
-                                    const Field<Eigen::Vector2d>& uOld,
-                                    Field<double>&                bSrcX,
-                                    Field<double>&                bSrcY);
+    [[nodiscard]] Eigen::Vector2d interpolateToFace(const Field<Eigen::Vector2d>& uOld,
+                                                    int                           upwind,
+                                                    int                           downwind,
+                                                    ConvectionScheme              scheme) const;
 
     /**
      * @brief Adds the user momentum source, if any, to the explicit source.

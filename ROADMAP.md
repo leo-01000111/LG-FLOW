@@ -124,6 +124,7 @@ integrated title bar and a Windows installer (`packaging/windows/`) followed the
 
 The front page is in `site/`, published by `.github/workflows/pages.yml`.
 
+- [ ] **Accuracy table:** new Ghia errors with the next release (it shows 0.2.0). **S**
 - [ ] **Documentation pages:** install, first case, the config reference, and a validation
       page with the Ghia and Poiseuille plots and the manufactured-solution result. **M**
 
@@ -164,9 +165,6 @@ are not planned.
 
 ### Stage 1 in detail
 
-- [ ] **Convection that conserves momentum.** With upwind the forces in a closed cavity at
-      Re = 100 are off balance by 7 % of the lid friction on 64 x 64 (van Leer: 0.1 %). To be
-      settled before drag values are compared with references. **S**
 - [ ] **Unstructured solver, laminar:** the solver tests, the Poiseuille channel and the
       non-orthogonal correction of section 5. **M**
 - [ ] **Cylinder at Re = 20,** drag and lift against the published reference values. **M**
