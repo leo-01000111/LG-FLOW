@@ -81,6 +81,8 @@ jobs:
           Copy-Item "$($crt.FullName)\*.dll" $out
 
           Copy-Item -Recurse cases $out
+          # These two need a build with LGFLOW_EXPERIMENTAL.
+          Remove-Item -Recurse "$out/cases/flat_plate", "$out/cases/channel_unstruct"
           Copy-Item LICENSE, README.md, CHANGELOG.md $out
 
           Compress-Archive -Path $out -DestinationPath "$name.zip"
