@@ -41,7 +41,8 @@ public:
      * @tparam T Target type (must be parseable from a string via std::istringstream).
      * @param key The configuration key to look up.
      * @return The parsed value.
-     * @throws std::runtime_error if the key does not exist or conversion fails.
+     * @throws std::runtime_error if the key does not exist or the value as a
+     *         whole is not a T (only a '#' comment may follow it).
      */
     template <typename T>
     [[nodiscard]] T get(const std::string& key) const;
@@ -88,6 +89,13 @@ T Config::get(const std::string& key) const
     T value{};
     if (!(ss >> value))
         throw std::runtime_error("Config: cannot parse value for key '" + key + "'");
+
+    // The whole value must be used: as an int, "1e5" would otherwise read as 1.
+    // A comment after the value is allowed.
+    char rest{};
+    if (ss >> rest && rest != '#')
+        throw std::runtime_error("Config: cannot parse value for key '" + key + "' (got '"
+                                 + it->second + "')");
 
     return value;
 }

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <stdexcept>
 #include <string>
 
 /**
@@ -13,11 +14,18 @@
  * only built with the CMake option LGFLOW_EXPERIMENTAL.
  *
  * @param config Parsed configuration object.
+ * @throws std::invalid_argument when the value names neither that model nor
+ *         "laminar", so that a typo does not run as laminar.
  */
 [[nodiscard]] inline bool requestsSpalartAllmaras(const Config& config)
 {
     std::string name = config.get<std::string>("solver.turbulence", std::string("LAMINAR"));
     std::transform(name.begin(), name.end(), name.begin(),
                    [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-    return name == "SA" || name == "SPALART-ALLMARAS";
+    if (name == "SA" || name == "SPALART-ALLMARAS")
+        return true;
+    if (name == "LAMINAR")
+        return false;
+    throw std::invalid_argument("solver.turbulence must be 'laminar' or 'SA' (got '"
+                                + config.get<std::string>("solver.turbulence") + "')");
 }

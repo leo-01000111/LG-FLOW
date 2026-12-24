@@ -191,6 +191,12 @@ TEST(NavierStokesSolverParams, Constructor_ToleranceContinuityNegative_Throws)
     EXPECT_THROW(NavierStokesSolver solver(cfg), std::invalid_argument);
 }
 
+TEST(NavierStokesSolverParams, Constructor_UnknownTurbulenceModel_Throws)
+{
+    const Config cfg = singleKeyConfig("p_turb_typo.cfg", "solver.turbulence", "k-epsilon");
+    EXPECT_THROW(NavierStokesSolver solver(cfg), std::invalid_argument);
+}
+
 #ifndef LGFLOW_EXPERIMENTAL
 // ── Constructor: turbulence model without LGFLOW_EXPERIMENTAL ────────────────
 

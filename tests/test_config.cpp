@@ -80,6 +80,24 @@ TEST(Config, Load_IntValue_ParsedCorrectly)
     std::filesystem::remove(path);
 }
 
+TEST(Config, Get_TextAfterNumber_Throws)
+{
+    Config cfg;
+    cfg.set("solver.max_iter", "1e5");
+    cfg.set("mesh.Nx", "64.5");
+    cfg.set("solver.nu", "0.01x");
+    EXPECT_THROW((void)cfg.get<int>("solver.max_iter"), std::runtime_error);
+    EXPECT_THROW((void)cfg.get<int>("mesh.Nx", 32), std::runtime_error);
+    EXPECT_THROW((void)cfg.get<double>("solver.nu"), std::runtime_error);
+}
+
+TEST(Config, Get_CommentAfterNumber_Accepted)
+{
+    Config cfg;
+    cfg.set("solver.nu", "0.01  # m2/s");
+    EXPECT_NEAR(cfg.get<double>("solver.nu"), 0.01, 1e-15);
+}
+
 // ── Duplicate-key policy: last-wins ──────────────────────────────────────────
 
 TEST(Config, Load_DuplicateKey_LastWins)
