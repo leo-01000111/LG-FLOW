@@ -997,3 +997,19 @@ Rules:
   - Installer: silent install, run without Qt on the PATH, install over itself, uninstall.
 - Risks/TODOs:
   - The installer is not signed. An automatically hidden taskbar was not tested.
+
+## 2026-12-24 (Europe/Warsaw) - Front Page and Long-Term Roadmap Proposal
+- Author: Claude Code
+- Status: on branch `feature/site`, not published
+- Summary:
+  - `site/` is the front page for `lgflow.leongorecki.eu`, in the app's colours and typeface.
+    Its flow is LG-Flow's own 128x128 van Leer result at Re = 1000, packed by
+    `site/make_field.py`, with the section line and the Ghia et al. (1982) points.
+  - `ROADMAP.md` section 8 proposes seven stages towards an open simulation workbench.
+- Files changed:
+  - `site/`, `.github/workflows/pages.yml`, `ROADMAP.md`, `README.md`
+- Validation:
+  - The page computes the same u error as the validation tool (0.0028).
+  - Checked at 1440 px and 375 px, both colour sets, light and dark.
+- Risks/TODOs:
+  - Needs the DNS record, the Pages setting and release 0.2.0 before it goes live.

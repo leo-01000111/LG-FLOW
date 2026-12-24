@@ -30,7 +30,8 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 | 4. Accuracy | 0 | |
 | 5. Experimental code (Milestones 5 and 6) | 5 | not extended without being asked |
 | 6. Desktop app | 3 | use it on a real screen |
-| 7. Site | 1 | later |
+| 7. Site | 2 | put `lgflow.leongorecki.eu` online |
+| 8. Towards an open workbench | 7 stages | agree on it, then stage 1 |
 
 ---
 
@@ -123,7 +124,73 @@ integrated title bar and a Windows installer (`packaging/windows/`) followed the
 
 ## 7. Site
 
-- [ ] A small documentation site for LG-Flow, like Evans's: install, cases, the config
-      reference, and a validation page with the Ghia and Poiseuille plots, the
-      convergence-order table and the manufactured-solution result. After sections 2 to
-      4. **M**
+The front page is in `site/`, published by `.github/workflows/pages.yml`.
+
+- [ ] **Go live:** the DNS record, the Pages setting, and the redirect from the old project
+      page. The download button needs release 0.2.0, the first one with the app. **S**
+- [ ] **Documentation pages:** install, first case, the config reference, and a validation
+      page with the Ghia and Poiseuille plots and the manufactured-solution result. **M**
+
+## 8. Towards an open workbench (*proposed 2026-12-24, not agreed yet*)
+
+The long-term aim is an open-source counterpart to Ansys. Ansys is a family of separate
+products: Fluent and CFX for flow, Mechanical and LS-DYNA for structures, Maxwell and HFSS
+for electromagnetics, Zemax and Speos for optics, with Workbench and optiSLang tying them
+together [1]. One project cannot match all of it. Good open solvers already exist for much of it:
+OpenFOAM and SU2 for flow, CalculiX for structures, Elmer for multiphysics.
+
+What appears to be missing is one application that is easy to install, covers the whole
+path from geometry to result, and shows how far each result can be trusted. FreeCAD comes
+closest, by calling Gmsh, Netgen and CalculiX as external programs [2]. That is the gap
+LG-Flow aims at.
+
+**Rules for every stage**
+- A stage is done when its benchmark runs in CTest with a fixed limit, and the feature can
+  be used from the app. Code without a benchmark stays behind `LGFLOW_EXPERIMENTAL`.
+- Flow and heat are solved by LG-Flow's own code. Geometry kernels and mesh generators are
+  not rewritten: existing ones are used.
+- Each stage ends in a release.
+
+| Stage | Adds | Done when | Size |
+|---|---|---|---|
+| 1. Flow around things | Forces on walls, body-fitted 2D meshes (section 5), time-accurate runs | Cylinder in a channel: drag and lift at Re = 20, then vortex shedding at Re = 100 [3] | L |
+| 2. Heat | Temperature, buoyancy, conduction in solids | Heated square cavity, Ra = 10³ to 10⁶, Nusselt numbers of de Vahl Davis (1983) [4] | M |
+| 3. Turbulence | Spalart-Allmaras finished, then k-omega SST | NASA flat plate, bump and NACA 0012 [5] | L |
+| 4. Three dimensions | 3D meshes and view, multigrid, several cores | 3D cavity, and stages 1 to 3 repeated on 3D meshes | L+ |
+| 5. Real geometry | STEP import, automatic mesh with wall layers | A STEP file to a converged result without leaving the app | L+ |
+| 6. Structures | Linear stress, vibration, thermal stress | NAFEMS LE1 (92.7 MPa) and a vibration benchmark | L |
+| 7. Everything together | Coupled flow, heat and structures, parameter studies, optimisation | Elastic flap behind a cylinder (Turek and Hron) [6] | L+ |
+
+**Later, or never.** Compressible flow, multiphase flow and low-frequency electromagnetics
+are possible after stage 7. Crash, high-frequency electromagnetics, optics and chip design
+are not planned.
+
+### Stage 1 in detail
+
+- [ ] **Forces on walls** for the structured solver: pressure and shear, lift and drag in the
+      app and in the CSV. This is the drag report of section 6. **M**
+- [ ] **Unstructured solver, laminar:** the solver tests, the Poiseuille channel and the
+      non-orthogonal correction of section 5. **M**
+- [ ] **Cylinder at Re = 20,** drag and lift against the published reference values. **M**
+- [ ] **Time-accurate mode:** second order in time, checked with a decaying Taylor-Green
+      vortex, then the cylinder at Re = 100. **M**
+- [ ] **Shapes in the app:** place a circle, a rectangle or an imported outline in the domain
+      and mesh it. Needs a mesh generator, see below. **L**
+
+### To decide
+
+- **Mesh generator** (stage 1). Proposed: Gmsh, GPL version 2 or later [7], compatible with
+  this project's licence. It also covers 3D and STEP files in stage 5.
+- **3D view** (stage 4). VTK (BSD licence [8]) or own OpenGL code.
+- **Structures** (stage 6). Own finite elements, or CalculiX run in the background.
+
+### Sources
+
+1. Ansys product list, <https://www.ansys.com/llms.txt>
+2. FreeCAD FEM workbench, <https://wiki.freecad.org/FEM_Workbench>
+3. DFG cylinder benchmarks, <https://wwwold.mathematik.tu-dortmund.de/~featflow/en/benchmarks/cfdbenchmarking/flow/dfg_benchmark1_re20.html>
+4. de Vahl Davis (1983), Int. J. Numer. Methods Fluids 3(3), 249-264
+5. NASA Turbulence Modeling Resource, <https://tmbwg.github.io/turbmodels/>
+6. FSI benchmark, <https://wwwold.mathematik.tu-dortmund.de/~featflow/en/benchmarks/cfdbenchmarking/fsi_benchmark.html>
+7. Gmsh, <https://gmsh.info/>
+8. VTK, <https://vtk.org/about/>
