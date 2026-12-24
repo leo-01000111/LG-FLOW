@@ -69,6 +69,25 @@ if(TARGET lgflow_app_core)
             COMMAND_EXPAND_LISTS)
     endif()
     gtest_discover_tests(lgflow_app_tests)
+
+    # Clicks and key presses on the real window, without a screen.
+    add_executable(lgflow_app_ui_tests test_app_window.cpp)
+    target_compile_definitions(lgflow_app_ui_tests PRIVATE
+        LGFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    target_link_libraries(lgflow_app_ui_tests PRIVATE
+        lgflow_app_ui Qt6::Test GTest::GTest)
+    get_target_property(qt_core_dll Qt6::Core LOCATION)
+    get_filename_component(qt_bin "${qt_core_dll}" DIRECTORY)
+    if(WIN32)
+        add_custom_command(TARGET lgflow_app_ui_tests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_RUNTIME_DLLS:lgflow_app_ui_tests>
+                $<TARGET_FILE_DIR:lgflow_app_ui_tests>
+            COMMAND_EXPAND_LISTS)
+    endif()
+    add_test(NAME LgflowAppWindow COMMAND lgflow_app_ui_tests)
+    set_tests_properties(LgflowAppWindow PROPERTIES ENVIRONMENT
+        "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${qt_bin}/../plugins")
 endif()
 
 add_subdirectory(validation)

@@ -18,7 +18,8 @@ add_library(lgflow_app_core STATIC
 target_include_directories(lgflow_app_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(lgflow_app_core PUBLIC flowcore_lib Qt6::Core Qt6::Gui)
 
-add_executable(lgflow_app WIN32
+# The window, apart from main(), so that the tests can drive it.
+add_library(lgflow_app_ui STATIC
     ui/CaseTree.cpp
     ui/CaseTree.hpp
     ui/FlowView.cpp
@@ -33,13 +34,15 @@ add_executable(lgflow_app WIN32
     ui/SettingsForm.hpp
     ui/Style.cpp
     ui/Style.hpp
-    ui/main.cpp
 )
+target_link_libraries(lgflow_app_ui PUBLIC lgflow_app_core Qt6::Widgets)
+
+add_executable(lgflow_app WIN32 ui/main.cpp)
 # Beside lgflow and lgflow_ui.
 set_target_properties(lgflow_app PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 # Lets the exe find cases/ when started from another directory.
 target_compile_definitions(lgflow_app PRIVATE LGFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
-target_link_libraries(lgflow_app PRIVATE lgflow_app_core Qt6::Widgets)
+target_link_libraries(lgflow_app PRIVATE lgflow_app_ui)
 
 qt_add_resources(lgflow_app lgflow_fonts
     PREFIX "/"

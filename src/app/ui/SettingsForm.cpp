@@ -191,6 +191,9 @@ void SettingsForm::rebuild()
         connect(row.reset, &QPushButton::clicked, this, [this, key = setting.key] {
             m_document.reset(key);
             refresh();
+            // refresh() leaves a focused field alone, but here its text is stale.
+            if (auto* edit = findChild<QLineEdit*>(key))
+                edit->setText(m_document.value(key));
             emit edited();
         });
         line->addWidget(row.label, 0);

@@ -333,7 +333,7 @@ void FlowView::drawColourBar(QPainter& painter, const QRectF& r) const
     {
         const double v = lo + (hi - lo) * k / 4.0;
         painter.drawText(QRectF(x + 19, top + h - h * k / 4.0 - 10, 60, 20),
-                         Qt::AlignLeft | Qt::AlignVCenter, number(v, 2));
+                         Qt::AlignLeft | Qt::AlignVCenter, number(v));
     }
     painter.drawText(QRectF(x - 10, top - 24, 60, 18), Qt::AlignLeft | Qt::AlignVCenter,
                      unitOf(m_field));
