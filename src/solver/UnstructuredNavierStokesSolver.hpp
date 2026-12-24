@@ -66,11 +66,12 @@ public:
 
     /**
      * @brief Starts from rest on a mesh built elsewhere.
-     * @param mesh Mesh with connectivity; copied.
+     * @param mesh  Mesh with connectivity; copied.
+     * @param solid Mesh of a solid body that conducts heat (see HeatTransfer); copied.
      * @throws std::invalid_argument if a patch of the mesh has no boundary condition, or a
      *         boundary face has no patch.
      */
-    void initialize(const UnstructuredMesh& mesh);
+    void initialize(const UnstructuredMesh& mesh, const UnstructuredMesh* solid = nullptr);
 
     /** @brief Sets the velocity, for example as the initial state of a transient run. */
     void setVelocity(const UnstructuredField<Eigen::Vector2d>& velocity);

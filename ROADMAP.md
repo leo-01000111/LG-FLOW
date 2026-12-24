@@ -175,8 +175,11 @@ are not planned.
 - [x] **Temperature and buoyancy:** done 2026-12-24, in the solver and the app. Heated cavity
       on 80 x 80 cells: Nusselt numbers within 0.6 % up to Ra = 10⁵ and 2 % at 10⁶
       (`HeatedCavity`).
-- [ ] **Conduction in solids:** the shape as a solid with its own conductivity, coupled to the
-      fluid. Needs a mesh inside the shape and a benchmark. **M**
+- [x] **Conduction in solids:** done 2026-12-24, in the solver and the app. Exact for two slabs
+      in series; checked for a disc with a heat source.
+- [ ] **Benchmark for flow and a conducting solid together:** a published case, such as the
+      cavity with a conducting block of House, Beckermann and Smith (1990). Its values still
+      have to be found. **S**
 
 ### To decide
 

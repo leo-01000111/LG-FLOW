@@ -141,7 +141,10 @@ void SolverWorker::run(const RunRequest& request)
                     snapshot.size      = size;
                     snapshot.rayleigh  = request.rayleigh;
                     if (solver.heat())
-                        snapshot.heat = solver.heat()->wallHeat();
+                    {
+                        snapshot.heat  = solver.heat()->wallHeat();
+                        snapshot.solid = solver.heat()->solidMesh() != nullptr;
+                    }
                 },
                 [&] {
                     if (transient)

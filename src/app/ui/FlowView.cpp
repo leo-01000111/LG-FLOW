@@ -293,7 +293,19 @@ void FlowView::drawBase(QPainter& painter) const
         QPolygonF pixels;
         for (const QPointF& p : m_shape)
             pixels << view.toPixel(p);
-        painter.setBrush(theme.field);
+        if (m_field == FieldKind::TEMPERATURE && m_snapshot && m_snapshot->solid)
+        {
+            // The solid has a temperature too; only the streamlines must not show in it.
+            QPainterPath inside;
+            inside.addPolygon(pixels);
+            painter.save();
+            painter.setClipPath(inside);
+            painter.drawImage(domain, m_image);
+            painter.restore();
+            painter.setBrush(Qt::NoBrush);
+        }
+        else
+            painter.setBrush(theme.field);
         painter.drawPolygon(pixels);
     }
     painter.setBrush(Qt::NoBrush);

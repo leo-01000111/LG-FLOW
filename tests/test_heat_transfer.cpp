@@ -1,5 +1,6 @@
 #include "TestMeshes.hpp"
 #include "mesh/RectangleMesher.hpp"
+#include "mesh/ShapeMesher.hpp"
 #include "solver/HeatTransfer.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
@@ -11,6 +12,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 using testmesh::Cells;
 
@@ -197,4 +199,170 @@ TEST(RectangleMesher, RectangleMesh_ThreeByTwo_CoversTheDomain)
     EXPECT_EQ(mesh.patchFaces("left").size(), 2u);
     EXPECT_EQ(mesh.patchFaces("top").size(), 3u);
     EXPECT_THROW((void)rectangleMesh(0, 2, 1.0, 1.0), std::invalid_argument);
+}
+
+namespace
+{
+/// Rectangle from x0 to x0 + 1 and one high, whose left and right patches have these names.
+UnstructuredMesh slab(double x0, int n, Cells cells, const char* left, const char* right)
+{
+    testmesh::Builder                b;
+    std::vector<std::vector<NodeId>> node(static_cast<std::size_t>(n + 1));
+    for (int i = 0; i <= n; ++i)
+        for (int j = 0; j <= n; ++j)
+        {
+            const bool inner = i > 0 && i < n && j > 0 && j < n;
+            node[static_cast<std::size_t>(i)].push_back(
+                b.node(x0 + (i + (inner ? 0.2 * std::sin(12.9 * i + 78.2 * j) : 0.0)) / n,
+                       (j + (inner ? 0.2 * std::cos(39.3 * i + 11.1 * j) : 0.0)) / n));
+        }
+    const auto at = [&](int i, int j) {
+        return node[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)];
+    };
+    for (int i = 0; i < n; ++i)
+        for (int j = 0; j < n; ++j)
+            b.quad({at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)}, cells, (i + j) % 2 == 1);
+    for (int k = 0; k < n; ++k)
+    {
+        b.edge(at(k, 0), at(k + 1, 0), "bottom");
+        b.edge(at(k, n), at(k + 1, n), "top");
+        b.edge(at(0, k), at(0, k + 1), left);
+        b.edge(at(n, k), at(n, k + 1), right);
+    }
+    return b.build();
+}
+
+/// Fluid from 0 to 1 at rest with k = 0.2, against a solid from 1 to 2.
+Config slabs(double solidConductivity)
+{
+    Config c = insulatedBox();
+    c.set("bc.shape.type", "WALL");
+    c.set("bc.shape.thermal", "solid");
+    c.set("solid.conductivity", solidConductivity);
+    c.set("bc.left.temperature", 310.0);
+    return c;
+}
+}  // namespace
+
+// Two materials in series: T is linear in each and the joint follows from equal heat flux.
+TEST(HeatTransfer, Solid_TwoSlabs_IsExact)
+{
+    for (const Cells cells : {Cells::QUADS, Cells::TRIANGLES})
+        for (const double k : {0.01, 1.0, 100.0})
+        {
+            Config c = slabs(k);
+            c.set("bc.outer.temperature", 290.0);
+            UnstructuredNavierStokesSolver solver(c);
+            const UnstructuredMesh solid = slab(1.0, 6, cells, "shape", "outer");
+            solver.initialize(slab(0.0, 6, cells, "left", "shape"), &solid);
+            ASSERT_LT(iterateToConvergence(solver, 500), 500);
+            const double q     = 20.0 / (1.0 / 0.2 + 1.0 / k);
+            const double joint = 310.0 - q / 0.2;
+            for (int i = 0; i < solid.numCells(); ++i)
+                EXPECT_NEAR(solver.heat()->solidTemperature()[CellId{i}],
+                            joint - q / k * (solid.cell(CellId{i}).centre.x() - 1.0), 1e-4);
+            EXPECT_NEAR(heatOf(solver).at("left"), q, 1e-4 * q);
+            EXPECT_NEAR(heatOf(solver).at("shape"), -q, 1e-4 * q);
+        }
+}
+
+// A heat source in the solid, insulated behind: T = T_joint + s/k (ξ − ξ²/2).
+TEST(HeatTransfer, Solid_HeatSource_IsSecondOrder)
+{
+    std::array<double, 2> error{};
+    for (int level = 0; level < 2; ++level)
+    {
+        Config c = slabs(0.5);
+        c.set("solid.heat_source", 10.0);
+        UnstructuredNavierStokesSolver solver(c);
+        const int              n     = 8 << level;
+        const UnstructuredMesh solid = slab(1.0, n, Cells::QUADS, "shape", "outer");
+        solver.initialize(slab(0.0, n, Cells::QUADS, "left", "shape"), &solid);
+        ASSERT_LT(iterateToConvergence(solver, 500), 500);
+        EXPECT_NEAR(heatOf(solver).at("shape"), 10.0, 1e-4);
+        const double joint = 310.0 + 10.0 / 0.2;
+        double       sum   = 0.0;
+        for (int i = 0; i < solid.numCells(); ++i)
+        {
+            const double xi = solid.cell(CellId{i}).centre.x() - 1.0;
+            const double e  = solver.heat()->solidTemperature()[CellId{i}] - joint
+                             - 10.0 / 0.5 * (xi - 0.5 * xi * xi);
+            sum += e * e * solid.cell(CellId{i}).volume;
+        }
+        error[static_cast<std::size_t>(level)] = std::sqrt(sum);
+    }
+    EXPECT_GT(error[0] / error[1], 3.0);
+}
+
+// T + s r²/(4k) is harmonic in the disc, so its centre is s R²/(4k) above the mean of its rim.
+TEST(HeatTransfer, Solid_DiscWithHeatSource_MatchesTheMeanValueProperty)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    Config c = insulatedBox();
+    c.set("mesh.Nx", 12);
+    c.set("mesh.Ny", 12);
+    c.set("shape.type", "circle");
+    c.set("shape.width", 0.4);
+    c.set("shape.x", 0.4);
+    c.set("bc.right.temperature", 300.0);
+    c.set("bc.top.temperature", 320.0);
+    c.set("bc.shape.thermal", "solid");
+    c.set("solid.conductivity", 0.5);
+    c.set("solid.heat_source", 100.0);
+    UnstructuredNavierStokesSolver solver(c);
+    solver.initialize();
+    ASSERT_LT(iterateToConvergence(solver, 1000), 1000);
+    const HeatTransfer&     heat  = *solver.heat();
+    const UnstructuredMesh& solid = *heat.solidMesh();
+    double area = 0.0, rim = 0.0, length = 0.0, centre = 0.0, nearest = 1.0;
+    for (int i = 0; i < solid.numCells(); ++i)
+    {
+        const MeshCell& cell = solid.cell(CellId{i});
+        area += cell.volume;
+        const Eigen::Vector2d middle(0.4, 0.5);
+        if ((cell.centre - middle).norm() < nearest)
+        {
+            nearest = (cell.centre - middle).norm();
+            centre  = heat.solidTemperatureAt(CellId{i}, middle);
+        }
+    }
+    for (FaceId f : solid.patchFaces("shape"))
+    {
+        const MeshFace& face = solid.face(f);
+        rim += face.area * heat.solidTemperatureAt(face.owner, face.centre);
+        length += face.area;
+    }
+    EXPECT_NEAR(area, std::numbers::pi * 0.04, 1e-3);
+    EXPECT_NEAR(heatOf(solver).at("shape"), 100.0 * area, 1e-4);
+    EXPECT_NEAR(centre - rim / length, 100.0 * 0.04 / (4.0 * 0.5), 0.02);
+}
+
+// Insulated all around, the two regions together keep all the heat made in the solid.
+TEST(HeatTransfer, Solid_TimeAccurate_KeepsTheHeat)
+{
+    Config c = insulatedBox();
+    c.set("bc.shape.type", "WALL");
+    c.set("bc.shape.thermal", "solid");
+    c.set("solid.conductivity", 5.0);
+    c.set("solid.density", 3.0);
+    c.set("solid.specific_heat", 4.0);
+    c.set("solid.heat_source", 10.0);
+    c.set("solver.time_scheme", "bdf2");
+    c.set("solver.dt", 0.1);
+    UnstructuredNavierStokesSolver solver(c);
+    const UnstructuredMesh solid = slab(1.0, 6, Cells::TRIANGLES, "shape", "outer");
+    solver.initialize(slab(0.0, 6, Cells::TRIANGLES, "left", "shape"), &solid);
+    for (int s = 0; s < 10; ++s)
+        solver.advance();
+    double stored = 0.0;
+    for (int i = 0; i < solid.numCells(); ++i)
+        stored += 12.0 * solid.cell(CellId{i}).volume
+                  * (solver.heat()->solidTemperature()[CellId{i}] - 300.0);
+    const double inSolid = stored;
+    for (int i = 0; i < solver.mesh().numCells(); ++i)
+        stored += 2.0 * solver.mesh().cell(CellId{i}).volume
+                  * (solver.heat()->temperature()[CellId{i}] - 300.0);
+    EXPECT_NEAR(stored, 10.0, 1e-3);
+    EXPECT_LT(inSolid, 9.9);  // some of it has reached the fluid
 }

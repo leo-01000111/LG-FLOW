@@ -41,6 +41,11 @@ void runUnstructured(const Config& config)
     reportForces(outDir, solver.wallForces());
     if (!heat)
         return;
+    if (const UnstructuredMesh* solid = heat->solidMesh())
+        VTKWriter().write(outDir + "/result_solid.vtk", *solid,
+                          UnstructuredField<double>(*solid, 0.0),
+                          UnstructuredField<Eigen::Vector2d>(*solid, Eigen::Vector2d::Zero()),
+                          &heat->solidTemperature());
     for (const WallHeat& w : heat->wallHeat())
         Logger::get().info(std::format("Heat from the {} wall [W/m]: {:.6g}", w.wall, w.heat));
     writeWallHeat(outDir + "/heat.csv", heat->wallHeat());

@@ -12,6 +12,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 /** @brief Heat that enters the fluid through one wall. */
@@ -37,7 +38,14 @@ struct WallHeat
  * temperature), `heat.gravity_x` and `heat.gravity_y` [m/s²], `solver.alpha_t`, and per patch
  * `bc.<patch>.temperature` [K] or, on a wall, `bc.<patch>.heat_flux` [W/m²] into the fluid. A
  * wall with neither is insulated, and an inlet brings fluid at T₀ by default. Optionally
- * `bc.<patch>.thermal` (insulated, temperature or heat_flux) names the condition of a wall.
+ * `bc.<patch>.thermal` (insulated, temperature, heat_flux or solid) names the condition of a
+ * wall.
+ *
+ * With `bc.shape.thermal = solid` the shape is a body that conducts heat, on a mesh of its own
+ * whose boundary faces match those of the fluid. Both sides share the temperature of these
+ * faces, which follows from equal heat flux, and are solved in one matrix. Its keys are
+ * `solid.conductivity` [W/(m K)], `solid.density` [kg/m³], `solid.specific_heat` [J/(kg K)]
+ * and `solid.heat_source` [W/m³].
  *
  * Reference: Ferziger, Perić & Street (2020) sec. 1.7.5 and 10.
  */
@@ -60,10 +68,15 @@ public:
      * @param geometry  One entry per face.
      * @param faceTypes Flow condition of every boundary face.
      * @param steady    A steady run needs a given temperature somewhere.
+     * @param solid     Mesh of the solid body; needed if a patch is `solid`. Copied.
      * @throws std::invalid_argument on contradicting or missing conditions.
      */
     void initialize(const UnstructuredMesh& mesh, std::span<const FaceGeometry> geometry,
-                    std::span<const BoundaryType> faceTypes, bool steady);
+                    std::span<const BoundaryType> faceTypes, bool steady,
+                    const UnstructuredMesh* solid = nullptr);
+
+    /** @brief True if `bc.shape.thermal = solid`, so that the shape needs a mesh inside. */
+    [[nodiscard]] static bool hasSolid(const Config& config);
 
     /** @brief Sets the temperature, for example as the initial state of a transient run. */
     void setTemperature(const UnstructuredField<double>& temperature);
@@ -90,38 +103,65 @@ public:
     /** @brief Temperature at a point of a cell, from the cell value and its gradient. */
     [[nodiscard]] double temperatureAt(CellId cell, const Eigen::Vector2d& point) const;
 
-    /** @brief Heat through every WALL patch. */
+    /** @brief Mesh of the solid body; null without one. */
+    [[nodiscard]] const UnstructuredMesh* solidMesh() const;
+
+    /** @brief Temperature of the solid body [K]. @throws std::logic_error without one. */
+    [[nodiscard]] const UnstructuredField<double>& solidTemperature() const;
+
+    /** @brief Temperature at a point of a cell of the solid body. */
+    [[nodiscard]] double solidTemperatureAt(CellId cell, const Eigen::Vector2d& point) const;
+
+    /** @brief Heat through every WALL patch of the fluid. */
     [[nodiscard]] std::vector<WallHeat> wallHeat() const;
 
 private:
-    /// Thermal condition of a boundary face.
-    enum class Condition { FLUX, TEMPERATURE };
+    /// Thermal condition of a boundary face. A shared face touches the other region.
+    enum class Condition { FLUX, TEMPERATURE, SHARED };
 
-    /// a ∇T·S through a face, out of the owner's side.
-    [[nodiscard]] double diffusiveFlux(int face) const;
+    /// The fluid, or the solid body.
+    struct Region
+    {
+        const UnstructuredMesh*       mesh{nullptr};
+        std::span<const FaceGeometry> geometry;
+        double conductivity{0.0};  ///< [W/(m K)].
+        double capacity{0.0};      ///< ρ c_p [J/(m³ K)].
+        double source{0.0};        ///< [W/m³].
+        int    offset{0};          ///< Row of its first cell in the matrix.
+
+        std::vector<Condition> condition;
+        std::vector<double>    faceTemperature;  ///< Where it is given or shared [K].
+        std::vector<double>    faceFlux;         ///< Inwards [W/m²].
+        std::optional<LeastSquaresGradient>               gradientOf;
+        std::optional<UnstructuredField<double>>          temperature;
+        std::optional<UnstructuredField<Eigen::Vector2d>> gradient;
+        std::vector<UnstructuredField<double>>            old;  ///< Newest first, at most two.
+    };
+
+    /// Reads the patches of one region. Returns whether a temperature is given somewhere.
+    bool readPatches(Region& region, std::span<const BoundaryType> faceTypes);
+    void pairFaces();
+    /// Gives the shared faces the temperature at which both sides conduct the same heat.
+    void updateSharedFaces();
+    /// k ∇T·S through a face [W/m], positive into the owner.
+    [[nodiscard]] static double diffusiveFlux(const Region& region, int face);
 
     Config          m_config;
     bool            m_linearUpwind;
     double          m_rho{1.0};
-    double          m_conductivity{0.01};
-    double          m_diffusivity{0.01};  ///< a = k/(ρ c_p) [m²/s].
     double          m_expansion{0.0034};
     double          m_reference{293.15};
     double          m_alpha{1.0};
     Eigen::Vector2d m_gravity{0.0, -9.81};
     double          m_residual{1.0};
 
-    const UnstructuredMesh*             m_mesh{nullptr};
-    std::span<const FaceGeometry>       m_geometry;
-    std::vector<BoundaryType>           m_faceType;
-    std::vector<Condition>              m_condition;
-    std::vector<double>                 m_faceTemperature;  ///< Where it is given.
-    std::vector<double>                 m_faceFlux;         ///< Inwards, q/(ρ c_p) [K m/s].
-    std::optional<LeastSquaresGradient> m_gradientOf;
-
-    std::optional<UnstructuredField<double>>          m_temperature;
-    std::optional<UnstructuredField<Eigen::Vector2d>> m_gradient;
-    std::vector<UnstructuredField<double>>            m_old;  ///< Newest first, at most two.
+    Region                           m_fluid;
+    Region                           m_solidSettings;  ///< Only the material.
+    std::optional<Region>            m_solid;
+    std::optional<UnstructuredMesh>  m_solidMesh;
+    std::vector<FaceGeometry>        m_solidGeometry;
+    std::vector<std::pair<int, int>> m_shared;  ///< Fluid face and solid face.
+    std::vector<BoundaryType>        m_faceType;
 };
 
 /**

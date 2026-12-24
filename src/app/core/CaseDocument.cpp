@@ -221,6 +221,14 @@ bool CaseDocument::isVisible(const Setting& setting) const
         return hasHeat();
     if (setting.key == "solver.alpha_t")
         return hasHeat();
+    if (setting.key.startsWith("solid."))
+    {
+        const bool transient =
+            value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) == 0;
+        return hasHeat() && hasShape && value("bc.shape.thermal") == "solid"
+               && (transient || (setting.key != "solid.density"
+                                 && setting.key != "solid.specific_heat"));
+    }
     if (setting.section == "Heat" && setting.key.startsWith("bc."))
     {
         const bool shapeWall = setting.objectId == "shape";

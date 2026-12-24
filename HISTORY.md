@@ -1126,3 +1126,24 @@ Rules:
 - Risks/TODOs:
   - Low Rayleigh numbers converge slowly (about 2 000 iterations at Ra = 10^3 on 80 x 80).
   - No conduction inside solids yet.
+
+## 2026-12-24 (Europe/Warsaw) - Conduction in Solids
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `HeatTransfer` holds two regions, the fluid and the solid shape, and solves both
+    temperatures in one matrix. The shared faces take the temperature at which both sides
+    conduct the same heat.
+  - `ShapeMesher::meshes` also meshes the inside of the shape, with matching edges.
+  - With a solid the matrix is preconditioned with an incomplete LU: a metal in air gives
+    coefficients that differ by 10^4. Each temperature solve now reduces its residual by
+    10^2 instead of 10^3, with or without a solid.
+- Validation:
+  - Two slabs in series are exact for conductivity ratios from 0.05 to 500, on quadrilaterals
+    and triangles. A slab with a heat source is second order.
+  - A disc with a heat source matches the mean value property of the harmonic part.
+  - A time-accurate run without heat loss keeps the heat made in the solid.
+  - `HeatedCavity` gives the same Nusselt numbers as before.
+- Risks/TODOs:
+  - Not compared with a published case of flow around a conducting solid.
+  - `cases/heated_block` took 95 s here, against 28 s without heat.

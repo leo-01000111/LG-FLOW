@@ -15,6 +15,9 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.3.0.
   the section plot, and the heat through the walls in the Forces tab.
 - Heated cavity compared with de Vahl Davis (1983) for Ra = 10³ to 10⁶, CTest `HeatedCavity`,
   and an example case, `cases/heated_cavity`.
+- Heat conduction inside the shape, with an optional heat source
+  (`bc.shape.thermal = solid` and `solid.*` keys), in `lgflow` and the app. Example case:
+  `cases/heated_block`.
 
 ## [0.3.0] - 2026-12-24
 

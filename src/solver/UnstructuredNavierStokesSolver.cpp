@@ -103,7 +103,9 @@ void UnstructuredNavierStokesSolver::initialize()
 {
     if (ShapeMesher::hasShape(m_config))
     {
-        initialize(ShapeMesher::mesh(m_config));
+        const bool             solid = HeatTransfer::hasSolid(m_config);
+        const ShapeMesher::Meshes meshes = ShapeMesher::meshes(m_config, solid);
+        initialize(meshes.fluid, solid ? &meshes.solid : nullptr);
         return;
     }
     if (!m_config.has("mesh.file") && m_config.has("mesh.Nx"))
@@ -119,30 +121,11 @@ void UnstructuredNavierStokesSolver::initialize()
     initialize(mesh);
 }
 
-void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh)
+void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh,
+                                                const UnstructuredMesh* solid)
 {
     m_mesh = mesh;
-    m_geometry.assign(at(m_mesh.numFaces()), {});
-    for (int f = 0; f < m_mesh.numFaces(); ++f)
-    {
-        const MeshFace&       face = m_mesh.face(FaceId{f});
-        FaceGeometry&         g    = m_geometry[at(f)];
-        const Eigen::Vector2d xP   = m_mesh.cell(face.owner).centre;
-        const bool            edge = toInt(face.neighbour) < 0;
-
-        g.area = face.normal * face.area;
-        g.d    = (edge ? face.centre : m_mesh.cell(face.neighbour).centre) - xP;
-        require(g.area.dot(g.d) > 0.0, "the mesh has an inverted or badly skewed cell");
-        g.diffusion = g.area.squaredNorm() / g.area.dot(g.d);
-        g.oblique   = g.area - g.diffusion * g.d;
-        if (!edge)
-        {
-            // Foot of the perpendicular from the face centre on the line P-N.
-            g.weight = std::clamp((face.centre - xP).dot(g.d) / g.d.squaredNorm(), 0.0, 1.0);
-            g.skew   = face.centre - (xP + g.weight * g.d);
-        }
-    }
-
+    m_geometry = faceGeometry(m_mesh);
     readBoundaries();
 
     std::vector<bool> velocityKnown(at(m_mesh.numFaces()), false);
@@ -158,7 +141,8 @@ void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh)
     m_velocityGradient.emplace(m_mesh, velocityKnown);
     m_pressureGradient.emplace(m_mesh, pressureKnown);
     if (m_heat)
-        m_heat->initialize(m_mesh, m_geometry, m_faceType, m_timeScheme == TimeScheme::STEADY);
+        m_heat->initialize(m_mesh, m_geometry, m_faceType, m_timeScheme == TimeScheme::STEADY,
+                           solid);
 
     m_pressure.emplace(m_mesh, 0.0);
     m_velocity.emplace(m_mesh, Eigen::Vector2d::Zero());

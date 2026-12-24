@@ -1,6 +1,9 @@
 #pragma once
 
+#include "mesh/UnstructuredMesh.hpp"
+
 #include <Eigen/Dense>
+#include <vector>
 
 /**
  * @brief Fixed geometry of one mesh face, shared by the equations of the unstructured solver.
@@ -18,3 +21,9 @@ struct FaceGeometry
     double          weight{1.0};                       ///< Of the neighbour value.
     Eigen::Vector2d skew{Eigen::Vector2d::Zero()};     ///< Interpolation point → centre.
 };
+
+/**
+ * @brief Geometry of every face of a mesh.
+ * @throws std::invalid_argument if a cell is inverted or badly skewed.
+ */
+[[nodiscard]] std::vector<FaceGeometry> faceGeometry(const UnstructuredMesh& mesh);

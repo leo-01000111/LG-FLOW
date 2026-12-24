@@ -131,7 +131,8 @@ private:
     std::lock_guard<std::mutex> m_lock;
 };
 
-UnstructuredMesh copyMesh(const std::vector<std::pair<int, std::string>>& curvePatches)
+UnstructuredMesh copyMesh(int surface,
+                          const std::vector<std::pair<int, std::string>>& curvePatches)
 {
     UnstructuredMesh                        mesh;
     std::vector<std::size_t>                tags;
@@ -140,11 +141,12 @@ UnstructuredMesh copyMesh(const std::vector<std::pair<int, std::string>>& curveP
 
     std::vector<int>                      types;
     std::vector<std::vector<std::size_t>> elements, nodes;
-    gmsh::model::mesh::getNodes(tags, coordinates, unused);
+    gmsh::model::mesh::getNodes(tags, coordinates, unused, 2, surface, true);
     for (std::size_t k = 0; k < tags.size(); ++k)
-        nodeOf[tags[k]] = mesh.addNode({Eigen::Vector2d(coordinates[3 * k], coordinates[3 * k + 1])});
+        if (!nodeOf.contains(tags[k]))  // corners are listed once per curve
+            nodeOf[tags[k]] = mesh.addNode({Eigen::Vector2d(coordinates[3 * k], coordinates[3 * k + 1])});
 
-    gmsh::model::mesh::getElements(types, elements, nodes, 2);
+    gmsh::model::mesh::getElements(types, elements, nodes, 2, surface);
     for (std::size_t t = 0; t < types.size(); ++t)
     {
         constexpr int TRIANGLE = 2;
@@ -246,6 +248,11 @@ std::vector<Eigen::Vector2d> ShapeMesher::outline(const Config& config)
 
 UnstructuredMesh ShapeMesher::mesh(const Config& config)
 {
+    return meshes(config, false).fluid;
+}
+
+ShapeMesher::Meshes ShapeMesher::meshes(const Config& config, bool withSolid)
+{
     const Points points = outline(config);
 #ifdef LGFLOW_HAS_GMSH
     const double lx         = config.get<double>("mesh.Lx", 1.0);
@@ -307,7 +314,9 @@ UnstructuredMesh ShapeMesher::mesh(const Config& config)
             patches.emplace_back(curve, "shape");
             holeTags.push_back(curve);
         }
-        geo::addPlaneSurface({geo::addCurveLoop(box), geo::addCurveLoop(hole)});
+        const int loop    = geo::addCurveLoop(hole);
+        const int around  = geo::addPlaneSurface({geo::addCurveLoop(box), loop});
+        const int inside  = withSolid ? geo::addPlaneSurface({loop}) : 0;
         geo::synchronize();
 
         // Cell size from the distance to the shape: `fine` on it, `coarse` far away.
@@ -333,8 +342,11 @@ UnstructuredMesh ShapeMesher::mesh(const Config& config)
         gmsh::option::setNumber("Mesh.MeshSizeFromPoints", 0);
         gmsh::option::setNumber("Mesh.Algorithm", 6);  // frontal Delaunay
         gmsh::model::mesh::generate(2);
-        // The centre of the arcs is not part of the mesh.
-        return copyMesh(patches);
+        Meshes result;
+        result.fluid = copyMesh(around, patches);
+        if (withSolid)
+            result.solid = copyMesh(inside, {patches.begin() + 4, patches.end()});  // no box
+        return result;
     }
     catch (const std::invalid_argument&)
     {
@@ -346,6 +358,7 @@ UnstructuredMesh ShapeMesher::mesh(const Config& config)
                                  + e.what());
     }
 #else
+    (void)withSolid;
     throw std::runtime_error("ShapeMesher: this build has no mesh generator; install Gmsh and "
                              "build again to run cases with a shape");
 #endif

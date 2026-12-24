@@ -44,4 +44,18 @@ public:
      *         the program was built without it.
      */
     [[nodiscard]] static UnstructuredMesh mesh(const Config& config);
+
+    /** @brief The domain around the shape, and the inside of the shape. */
+    struct Meshes
+    {
+        UnstructuredMesh fluid;
+        UnstructuredMesh solid;  ///< Empty unless asked for. Its only patch is `shape`.
+    };
+
+    /**
+     * @brief Like mesh(), and also meshes the inside of the shape if @p withSolid.
+     *
+     * The two meshes have the same edges along the shape.
+     */
+    [[nodiscard]] static Meshes meshes(const Config& config, bool withSolid);
 };

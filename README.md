@@ -325,12 +325,20 @@ With `heat.enabled = true` the solver also computes the temperature, and warm fl
 | `solver.alpha_t` | `1` | Temperature under-relaxation, in (0, 1] |
 | `bc.<patch>.temperature` | none | Temperature of a wall or of the fluid at an inlet [K] |
 | `bc.<patch>.heat_flux` | none | Heat through a wall into the fluid [W/m²] |
-| `bc.<patch>.thermal` | from the keys above | `insulated`, `temperature` or `heat_flux` |
+| `bc.<patch>.thermal` | from the keys above | `insulated`, `temperature` or `heat_flux`; for the shape also `solid` |
+| `solid.conductivity` | `1` | Thermal conductivity of the solid [W/(m K)] |
+| `solid.density` | `1` | Density of the solid [kg/m³], for time-accurate runs |
+| `solid.specific_heat` | `1` | Specific heat of the solid [J/(kg K)], for time-accurate runs |
+| `solid.heat_source` | `0` | Heat made inside the solid [W/m³] |
 
 A wall with no thermal key is insulated, and an inlet brings fluid at the reference
 temperature. `lgflow` writes the heat through every wall to `heat.csv` [W per metre of depth].
 The pressure is then relative to the hydrostatic pressure at the reference temperature.
 Viscous heating is neglected.
+
+With `bc.shape.thermal = solid` heat is conducted through the shape. Its inside is meshed as
+well, with the same edges along the wall, and its temperature is solved in one matrix with
+that of the fluid. `lgflow` writes it to `result_solid.vtk`.
 
 Diffusion is corrected for non-orthogonal faces and interpolation for skewed ones; the
 gradients are weighted least squares. The keys of the structured solver that are not listed
@@ -536,8 +544,7 @@ Spalart-Allmaras closure functions. When Qt is found,
 its window with clicks and key presses, without needing a screen.
 
 A Release `ctest` run on 2026-12-24 (Windows, MSVC, default options, with Qt)
-passed all 274 tests, one of them skipped. The four `slow` validation cases took
-269 s and the rest about 30 s. `ctest -LE slow` skips the slow cases, and
+passed all 350 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
 `ctest -LE validation` skips every validation case, which is what the Debug CI jobs
 do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
@@ -646,6 +653,7 @@ unstructured solver or the turbulence cases.
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |
 | `cases/heated_cavity/case_ra1e5.cfg` | unstructured | Air in a box with a warm and a cold side wall, Ra = 1e5. 1.179 W/m on 60 x 60 cells, reference 1.169 W/m |
+| `cases/heated_block/case.cfg` | unstructured | Air cooling an aluminium block that makes 5 W per metre of depth, Re = 100 |
 | `cases/channel_unstruct/case.cfg` | unstructured | Channel on the Gmsh mesh `cases/channel_unstruct/channel.msh`, patches `inlet`, `outlet`, `wall_bottom`, `wall_top` |
 
 `case.cfg` starts from the analytical Poiseuille profile at the inlet. The
@@ -698,6 +706,7 @@ generated from the `mesh.*` keys instead.
 | Desktop app (`lgflow_app`) | Implemented for structured cases, with window tests (`LgflowAppWindow`) |
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
+| Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`; conduction in solids checked against exact solutions only |
 | Spalart-Allmaras model with wall distance | Experimental, off by default. Implemented in the structured solver only. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 

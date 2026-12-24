@@ -34,29 +34,9 @@ ShapeRaster::ShapeRaster(const UnstructuredNavierStokesSolver& solver, double lx
     const double step   = std::sqrt(lx * ly / points);
     m_nx                = std::max(static_cast<int>(std::lround(lx / step)), 8);
     m_ny                = std::max(static_cast<int>(std::lround(ly / step)), 8);
-    m_cell.assign(static_cast<std::size_t>(m_nx) * static_cast<std::size_t>(m_ny), -1);
-
-    const double            dx = lx / m_nx, dy = ly / m_ny;
-    const UnstructuredMesh& mesh = solver.mesh();
-    for (int c = 0; c < mesh.numCells(); ++c)
-    {
-        const MeshCell& cell = mesh.cell(CellId{c});
-        Eigen::Vector2d low  = mesh.node(cell.nodes.front()).position;
-        Eigen::Vector2d high = low;
-        for (NodeId n : cell.nodes)
-        {
-            low  = low.cwiseMin(mesh.node(n).position);
-            high = high.cwiseMax(mesh.node(n).position);
-        }
-        const int i0 = std::max(static_cast<int>(low.x() / dx - 0.5), 0);
-        const int i1 = std::min(static_cast<int>(high.x() / dx + 0.5), m_nx - 1);
-        const int j0 = std::max(static_cast<int>(low.y() / dy - 0.5), 0);
-        const int j1 = std::min(static_cast<int>(high.y() / dy + 0.5), m_ny - 1);
-        for (int i = i0; i <= i1; ++i)
-            for (int j = j0; j <= j1; ++j)
-                if (contains(mesh, cell, {(i + 0.5) * dx, (j + 0.5) * dy}))
-                    m_cell[static_cast<std::size_t>(i * m_ny + j)] = c;
-    }
+    m_cell = locate(solver.mesh());
+    if (solver.heat() && solver.heat()->solidMesh())
+        m_solidCell = locate(*solver.heat()->solidMesh());
 
     // Breadth-first from the fluid into the shape.
     m_nearest.assign(m_cell.size(), -1);
@@ -87,6 +67,32 @@ ShapeRaster::ShapeRaster(const UnstructuredNavierStokesSolver& solver, double lx
     }
 }
 
+std::vector<int> ShapeRaster::locate(const UnstructuredMesh& mesh) const
+{
+    std::vector<int> cells(static_cast<std::size_t>(m_nx) * static_cast<std::size_t>(m_ny), -1);
+    const double dx = m_lx / m_nx, dy = m_ly / m_ny;
+    for (int c = 0; c < mesh.numCells(); ++c)
+    {
+        const MeshCell& cell = mesh.cell(CellId{c});
+        Eigen::Vector2d low  = mesh.node(cell.nodes.front()).position;
+        Eigen::Vector2d high = low;
+        for (NodeId n : cell.nodes)
+        {
+            low  = low.cwiseMin(mesh.node(n).position);
+            high = high.cwiseMax(mesh.node(n).position);
+        }
+        const int i0 = std::max(static_cast<int>(low.x() / dx - 0.5), 0);
+        const int i1 = std::min(static_cast<int>(high.x() / dx + 0.5), m_nx - 1);
+        const int j0 = std::max(static_cast<int>(low.y() / dy - 0.5), 0);
+        const int j1 = std::min(static_cast<int>(high.y() / dy + 0.5), m_ny - 1);
+        for (int i = i0; i <= i1; ++i)
+            for (int j = j0; j <= j1; ++j)
+                if (contains(mesh, cell, {(i + 0.5) * dx, (j + 0.5) * dy}))
+                    cells[static_cast<std::size_t>(i * m_ny + j)] = c;
+    }
+    return cells;
+}
+
 void ShapeRaster::fill(const UnstructuredNavierStokesSolver& solver, FlowSnapshot& snapshot) const
 {
     snapshot.nx = m_nx;
@@ -112,12 +118,20 @@ void ShapeRaster::fill(const UnstructuredNavierStokesSolver& solver, FlowSnapsho
             if (heat)
                 snapshot.t[k] = heat->temperatureAt(CellId{m_cell[k]}, x);
         }
+    for (std::size_t k = 0; k < m_solidCell.size(); ++k)
+        if (m_cell[k] < 0 && m_solidCell[k] >= 0)
+        {
+            const auto i = k / static_cast<std::size_t>(m_ny), j = k % static_cast<std::size_t>(m_ny);
+            snapshot.t[k] = heat->solidTemperatureAt(
+                CellId{m_solidCell[k]}, {(static_cast<double>(i) + 0.5) * m_lx / m_nx,
+                                         (static_cast<double>(j) + 0.5) * m_ly / m_ny});
+        }
     for (std::size_t k = 0; k < m_cell.size(); ++k)
         if (m_cell[k] < 0 && m_nearest[k] >= 0)
         {
             const auto from = static_cast<std::size_t>(m_nearest[k]);
             snapshot.p[k]   = snapshot.p[from];
-            if (heat)
+            if (heat && (m_solidCell.empty() || m_solidCell[k] < 0))
                 snapshot.t[k] = snapshot.t[from];
         }
 }

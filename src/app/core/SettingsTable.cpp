@@ -129,11 +129,17 @@ std::vector<Setting> buildSettings()
     };
     const auto addThermal = [&rows](const QString& object) {
         const QString prefix = "bc." + object + ".";
-        rows.push_back(choice(prefix + "thermal", object, "Heat", "Wall has", "insulated",
-                              {{"insulated", "Insulation"},
-                               {"temperature", "Temperature"},
-                               {"heat_flux", "Heat flux"}},
-                              "Insulation lets no heat through. Otherwise give the temperature of the wall or the heat flux."));
+        std::vector<Choice> kinds{{"insulated", "Insulation"},
+                                  {"temperature", "Temperature"},
+                                  {"heat_flux", "Heat flux"}};
+        if (object == "shape")
+            kinds.push_back({"solid", "Solid inside"});
+        rows.push_back(choice(prefix + "thermal", object, "Heat", "Wall has", "insulated", kinds,
+                              object == "shape"
+                                  ? "Insulation lets no heat through. With a solid inside, heat "
+                                    "is conducted through the shape."
+                                  : "Insulation lets no heat through. Otherwise give the "
+                                    "temperature of the wall or the heat flux."));
         rows.push_back(real(prefix + "temperature", object, "Heat", "Temperature", "K", "293.15",
                             -UNBOUNDED, UNBOUNDED, false,
                             "Temperature of the wall, or of the fluid that comes in."));
@@ -142,6 +148,15 @@ std::vector<Setting> buildSettings()
                             "Heat into the fluid. Negative cools it."));
     };
     addThermal("shape");
+    rows.push_back(positive("solid.conductivity", "shape", "Heat", "Conductivity", "W/(m·K)", "1",
+                            "Thermal conductivity of the solid. Steel has about 50, wood 0.15."));
+    rows.push_back(positive("solid.density", "shape", "Heat", "Density", "kg/m³", "1",
+                            "Density of the solid. It only matters in a time-accurate run."));
+    rows.push_back(positive("solid.specific_heat", "shape", "Heat", "Specific heat", "J/(kg·K)",
+                            "1", "Of the solid. It only matters in a time-accurate run."));
+    rows.push_back(real("solid.heat_source", "shape", "Heat", "Heat source", "W/m³", "0",
+                        -UNBOUNDED, UNBOUNDED, false,
+                        "Heat made inside the solid, for example by a chip."));
 
     const std::vector<Choice> types{{"WALL", "Wall"},
                                     {"INLET", "Inlet"},

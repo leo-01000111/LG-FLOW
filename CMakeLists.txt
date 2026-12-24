@@ -70,6 +70,7 @@ set(FLOWCORE_SOURCES
     src/mesh/ShapeMesher.cpp
     src/io/GmshReader.cpp
     src/solver/LeastSquaresGradient.cpp
+    src/solver/FaceGeometry.cpp
     src/solver/HeatTransfer.cpp
     src/solver/UnstructuredNavierStokesSolver.cpp
     src/io/MeshReader.cpp

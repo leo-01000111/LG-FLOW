@@ -26,10 +26,14 @@ public:
     [[nodiscard]] static std::vector<QLineF> edges(const UnstructuredMesh& mesh);
 
 private:
+    /// Cell of a mesh at each grid point, or -1 outside it.
+    [[nodiscard]] std::vector<int> locate(const UnstructuredMesh& mesh) const;
+
     int              m_nx;
     int              m_ny;
     double           m_lx;
     double           m_ly;
     std::vector<int> m_cell;     ///< Mesh cell of each grid point, or -1 in the shape.
+    std::vector<int> m_solidCell;  ///< Cell of the solid body, or -1; empty without one.
     std::vector<int> m_nearest;  ///< Grid point to take the pressure from.
 };
