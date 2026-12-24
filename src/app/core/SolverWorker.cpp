@@ -66,9 +66,16 @@ void runLoop(SolverWorker& worker, const RunRequest& request, const Solver& solv
         emit worker.snapshotReady(std::move(snapshot));
     };
 
-    send();
+    // Preparing a snapshot takes at most about a fifth of the run.
     QElapsedTimer sinceSnapshot;
-    sinceSnapshot.start();
+    qint64        interval  = SNAPSHOT_INTERVAL_MS;
+    const auto    sendTimed = [&] {
+        sinceSnapshot.start();
+        send();
+        interval = std::max(SNAPSHOT_INTERVAL_MS, 4 * sinceSnapshot.elapsed());
+        sinceSnapshot.start();
+    };
+    sendTimed();
 
     RunOutcome outcome = RunOutcome::STEP_LIMIT;
     while (step < request.maxIterations)
@@ -86,11 +93,8 @@ void runLoop(SolverWorker& worker, const RunRequest& request, const Solver& solv
             outcome = RunOutcome::CONVERGED;
             break;
         }
-        if (sinceSnapshot.elapsed() >= SNAPSHOT_INTERVAL_MS && step < request.maxIterations)
-        {
-            send();
-            sinceSnapshot.restart();
-        }
+        if (sinceSnapshot.elapsed() >= interval && step < request.maxIterations)
+            sendTimed();
     }
     send();
     emit worker.finished(request.run, outcome, step, {});

@@ -1099,7 +1099,7 @@ Rules:
   - `ShapeMesher` cuts a circle, a rectangle or an outline out of the domain and meshes the
     rest with Gmsh, which is optional at build time. `lgflow` and the app run such cases with
     the unstructured solver.
-  - The app shows the result on a uniform grid of up to 360 points (`ShapeRaster`), so the
+  - The app shows the result on a uniform grid of up to 40 000 points (`ShapeRaster`), so the
     flow view, probe, section and streamlines work unchanged.
   - vcpkg builds Gmsh without meshing; `packaging/vcpkg/gmsh` is an overlay port with it.
 - Validation:

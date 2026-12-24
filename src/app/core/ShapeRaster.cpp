@@ -6,7 +6,9 @@
 
 namespace
 {
-constexpr double POINTS_LONG_SIDE = 360.0;  ///< Finer grids look the same but cost time.
+/// Grid points for each mesh cell, so that the small cells at the shape show, and the most.
+constexpr double POINTS_PER_CELL = 8.0;
+constexpr double MAX_POINTS      = 40000.0;
 
 bool contains(const UnstructuredMesh& mesh, const MeshCell& cell, const Eigen::Vector2d& x)
 {
@@ -28,9 +30,10 @@ bool contains(const UnstructuredMesh& mesh, const MeshCell& cell, const Eigen::V
 ShapeRaster::ShapeRaster(const UnstructuredNavierStokesSolver& solver, double lx, double ly)
     : m_lx(lx), m_ly(ly)
 {
-    const double step = std::max(lx, ly) / POINTS_LONG_SIDE;
-    m_nx              = std::max(static_cast<int>(std::lround(lx / step)), 8);
-    m_ny              = std::max(static_cast<int>(std::lround(ly / step)), 8);
+    const double points = std::min(POINTS_PER_CELL * solver.mesh().numCells(), MAX_POINTS);
+    const double step   = std::sqrt(lx * ly / points);
+    m_nx                = std::max(static_cast<int>(std::lround(lx / step)), 8);
+    m_ny                = std::max(static_cast<int>(std::lround(ly / step)), 8);
     m_cell.assign(static_cast<std::size_t>(m_nx) * static_cast<std::size_t>(m_ny), -1);
 
     const double            dx = lx / m_nx, dy = ly / m_ny;
