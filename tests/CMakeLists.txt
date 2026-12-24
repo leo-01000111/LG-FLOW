@@ -16,6 +16,7 @@ add_executable(lgflow_tests
     test_solver_pressure_corrections.cpp
     test_momentum_solver.cpp
     test_case_catalog.cpp
+    test_cavity_centrelines.cpp
     test_self_check.cpp
 )
 

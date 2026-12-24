@@ -8,6 +8,7 @@
 #include "solver/NavierStokesSolver.hpp"
 #include "utils/Config.hpp"
 #include "utils/Logger.hpp"
+#include "validate/CavityCentrelines.hpp"
 
 #include <Eigen/Dense>
 #include <algorithm>
@@ -163,8 +164,7 @@ struct CavityError
     double v{0.0};
 };
 
-/// Runs the cavity to convergence and compares it with the reference table,
-/// taking for each reference point the nearest cell on the centreline, as
+/// Runs the cavity to convergence and compares it with the reference table, as
 /// lgflow_validate_lid does. step() is used because run() writes files.
 CavityError runCavity()
 {
@@ -179,56 +179,16 @@ CavityError runCavity()
     if (!solver.isConverged())
         throw std::runtime_error("cavity did not converge");
 
-    const auto& vel  = solver.velocity();
-    const Mesh& mesh = vel.mesh();
-
-    // Index of the cell, among n, whose centre coordinate is closest to target.
-    const auto nearest = [](int n, double target, const auto& centre) {
-        int best = 0;
-        for (int k = 1; k < n; ++k)
-            if (std::abs(centre(k) - target) < std::abs(centre(best) - target))
-                best = k;
-        return best;
-    };
-    const auto x    = [&](int i) { return mesh.getCellCenter(i, 0).x(); };
-    const auto y    = [&](int j) { return mesh.getCellCenter(0, j).y(); };
-    const int  iMid = nearest(mesh.Nx(), 0.5, x);
-    const int  jMid = nearest(mesh.Ny(), 0.5, y);
-
-    CavityError sum;
-    int         nU = 0;
-    int         nV = 0;
-
     std::istringstream table{std::string(GHIA_RE100_CSV)};
-    std::string        line;
-    while (std::getline(table, line))
-    {
-        std::istringstream row(line);
-        std::string        axis;
-        double             coord = 0.0;
-        double             ref   = 0.0;
-        char               comma{};
-        // Comment and header lines do not parse as a data row.
-        if (!std::getline(row, axis, ',') || !(row >> coord >> comma >> ref))
-            continue;
-
-        if (axis == "u")
-        {
-            const double e = vel(iMid, nearest(mesh.Ny(), coord, y)).x() - ref;
-            sum.u += e * e;
-            ++nU;
-        }
-        else if (axis == "v")
-        {
-            const double e = vel(nearest(mesh.Nx(), coord, x), jMid).y() - ref;
-            sum.v += e * e;
-            ++nV;
-        }
-    }
-    if (nU == 0 || nV == 0)
+    const auto         reference = readCavityReference(table);
+    const auto         lines     = sampleCavityCentrelines(solver.velocity(),
+                                                           cfg.get<double>("bc.top.value"));
+    const auto         u         = centrelineError(lines.u, reference, "u");
+    const auto         v         = centrelineError(lines.v, reference, "v");
+    if (u.n == 0 || v.n == 0)
         throw std::runtime_error("Ghia reference table is empty");
 
-    return {std::sqrt(sum.u / nU), std::sqrt(sum.v / nV)};
+    return {u.l2, v.l2};
 }
 
 /// Restores the previous log level on destruction.
@@ -262,14 +222,14 @@ SelfCheck SelfCheck::standard()
     };
 
     // The cavity bands are about +-10 % around the values measured when they
-    // were set (u 0.0432, v 0.0221). The lower limit is deliberate: an error
+    // were set (u 0.0115, v 0.0094). The lower limit is deliberate: an error
     // that drops without an intended change of scheme is also a changed solver.
     return SelfCheck({
         {"gradient of quadratic field, max error", 0.0, OPERATOR_TOLERANCE, gradientError},
         {"divergence of quadratic field, max error", 0.0, OPERATOR_TOLERANCE, divergenceError},
         {"laplacian of quadratic field, max error", 0.0, OPERATOR_TOLERANCE, laplacianError},
-        {"cavity Re=100 32x32, u L2 vs Ghia", 0.039, 0.048, [cavity] { return cavity().u; }},
-        {"cavity Re=100 32x32, v L2 vs Ghia", 0.020, 0.0245, [cavity] { return cavity().v; }},
+        {"cavity Re=100 32x32, u L2 vs Ghia", 0.0104, 0.0127, [cavity] { return cavity().u; }},
+        {"cavity Re=100 32x32, v L2 vs Ghia", 0.0084, 0.0103, [cavity] { return cavity().v; }},
     });
 }
 

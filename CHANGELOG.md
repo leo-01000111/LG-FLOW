@@ -26,6 +26,10 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.1.0.
 
 - The unstructured solver and the Spalart-Allmaras model are only built with
   `-DLGFLOW_EXPERIMENTAL=ON`. In a default build `solver.turbulence = SA` is an error.
+- The Ghia comparisons interpolate to the reference points; they used to take the
+  nearest cell, which overstated the error (Re = 1000, 64 x 64, van Leer: u L2 0.041
+  before, 0.013 now, same solution). The limits are tightened to match, and
+  `centerline.csv` now includes the wall values.
 - An unknown `solver.turbulence` value is an error; it used to run laminar.
 - The release zip carries only the DLLs that `lgflow_ui` loads.
 

@@ -69,6 +69,7 @@ set(FLOWCORE_SOURCES
     src/io/CaseCatalog.cpp
     src/utils/Logger.cpp
     src/utils/Config.cpp
+    src/validate/CavityCentrelines.cpp
     src/validate/SelfCheck.cpp
 )
 

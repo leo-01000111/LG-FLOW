@@ -317,8 +317,8 @@ Files written to `output/lid_driven_cavity/`:
 | `validation_metrics.csv` | `metric,value` rows: `ref_available`, `final_vel_residual`, `final_cont_residual`, `u_l2`, `u_linf`, `v_l2`, `v_linf`, `iterations` |
 | `iter_*.vtu` | VTK snapshots every `output.vtk_interval` iterations |
 
-Each reference point is matched to the nearest sampled coordinate. The
-executable computes both the L2 error (root mean square) and the L-infinity
+The profiles are interpolated linearly to each reference point, with the wall
+velocities as end points. The executable computes both the L2 error (root mean square) and the L-infinity
 error (maximum absolute) for u and v, prints them, and writes them to
 `validation_metrics.csv`. Only the L2 errors and the continuity residual can be
 checked against thresholds. L-infinity is reported and never compared with a
@@ -334,13 +334,12 @@ limit. If the reference CSV is missing, the four error rows are written as
 | `validation.max_v_l2` | Fails if the v-centreline L2 error is larger. Ignored when the reference CSV is missing. |
 | `validation.max_cont_residual` | Fails if the final relative continuity residual is larger. |
 
-`case_validate.cfg` sets `validation.max_u_l2 = 0.10` and
-`validation.max_v_l2 = 0.06`. Comments in that file and in
-`tests/validation/test_ghia_re100.cpp` record measured errors of 0.043 (u) and
-0.022 (v) for the 32 x 32 upwind setup (face-based boundary conditions;
-the earlier cell-overwrite boundaries gave 0.071 and 0.037).
+The limits in the case files are about 45 % above the measured errors. They
+detect a solver that has become worse and are not taken from Ghia et al.
+`case_validate.cfg` sets `validation.max_u_l2 = 0.017` and
+`validation.max_v_l2 = 0.014`.
 
-Measured on 2026-10-27 (Release, MSVC) with
+Measured on 2026-12-24 (Release, MSVC) with
 `lgflow_validate_lid cases/lid_driven_cavity/case_validate.cfg 2000`:
 
 | Metric | Value |
@@ -348,8 +347,8 @@ Measured on 2026-10-27 (Release, MSVC) with
 | Iterations to convergence | 1376 |
 | Final velocity residual | 9.99e-6 |
 | Final relative continuity residual | 7.15e-6 |
-| u centreline L2 / Linf | 0.0432 / 0.113 |
-| v centreline L2 / Linf | 0.0221 / 0.0389 |
+| u centreline L2 / Linf | 0.0115 / 0.0246 |
+| v centreline L2 / Linf | 0.0094 / 0.0258 |
 
 Exit codes of `lgflow_validate_lid`:
 
@@ -366,7 +365,7 @@ only return 0 or 1 and never fail on accuracy.
 
 `lgflow_validation_tests` (CTest name `GhiaRe100`) runs the same case and has
 three tests: the velocity residual must fall below `1e-4`, and the u and v
-centreline L2 errors must be below 0.10 and 0.06. It is skipped if the case
+centreline L2 errors must be below 0.017 and 0.014. It is skipped if the case
 files are not found.
 
 ### Re = 1000
@@ -374,30 +373,36 @@ files are not found.
 CTest `GhiaRe1000` (labels `slow` and `validation`, about 35 s) runs
 `lgflow_validate_lid cases/lid_driven_cavity/case_validate_re1000.cfg 20000`
 and fails on a non-zero exit code. The config uses a 64 x 64 mesh with upwind
-convection and sets `validation.max_u_l2 = 0.15`, `validation.max_v_l2 = 0.18`
+convection and sets `validation.max_u_l2 = 0.14`, `validation.max_v_l2 = 0.17`
 and `validation.max_cont_residual = 1e-4`.
 
-Measured on 2026-10-27 (Release, MSVC), upwind convection:
+Measured on 2026-12-24 (Release, MSVC), upwind convection:
 
-| Mesh | u L2 / Linf | v L2 / Linf | Iterations | Time |
-|---|---|---|---|---|
-| 32 x 32 | 0.172 / 0.334 | 0.212 / 0.371 | 4402 | 35 s |
-| 64 x 64 | 0.103 / 0.184 | 0.124 / 0.201 | 5111 | 200 s |
-| 128 x 128 | 0.063 / 0.110 | 0.070 / 0.100 | 9616 | 2371 s |
+| Mesh | u L2 / Linf | v L2 / Linf | Iterations |
+|---|---|---|---|
+| 32 x 32 | 0.146 / 0.303 | 0.200 / 0.332 | 4402 |
+| 64 x 64 | 0.094 / 0.190 | 0.118 / 0.178 | 5111 |
+| 128 x 128 | 0.059 / 0.115 | 0.069 / 0.101 | 9616 |
 
-The times are from before the linear-solver change of 2026-11-28 (factorisation
-reuse and conjugate gradient for momentum), which left these results unchanged
-and brought the 64 x 64 run from 189 s to 37 s on the same machine.
-
-The errors are several times larger than at Re = 100 and fall by only about
-1.7 per mesh doubling. The numerical diffusion of first-order upwind
+The errors are about ten times larger than at Re = 100 and fall by only about
+1.6 per mesh doubling. The numerical diffusion of first-order upwind
 convection is large compared with the physical viscosity at Re = 1000. Central
 differencing diverges on the 64 x 64 mesh, because the cell Péclet number
 U·dx/ν = 16 is far above the limit of 2 for a bounded central scheme.
 
-With `solver.convection_scheme = van_leer` the 64 x 64 errors fall to 0.041 (u)
-and 0.031 (v), against 0.103 and 0.124 with upwind. CTest `GhiaRe1000VanLeer`
-checks this case. Upwind remains the default.
+With `solver.convection_scheme = van_leer` the errors are much smaller:
+
+| Mesh | Velocity tolerance | u L2 / Linf | v L2 / Linf | Iterations |
+|---|---|---|---|---|
+| 32 x 32 | 1e-5 | 0.0419 / 0.0847 | 0.0474 / 0.0892 | 5253 |
+| 64 x 64 | 1e-5 | 0.0134 / 0.0250 | 0.0116 / 0.0206 | 5380 |
+| 128 x 128 | 1e-5 | 0.0075 / 0.0151 | 0.0057 / 0.0099 | 10100 |
+| 64 x 64 | 1e-6 | 0.0109 / 0.0200 | 0.0089 / 0.0181 | 7723 |
+| 128 x 128 | 1e-6 | 0.0028 / 0.0054 | 0.0042 / 0.0088 | 14753 |
+
+With the tolerance at 1e-6 (continuity 1e-5), the 128 x 128 centrelines agree
+with Ghia et al. to within 0.5 % of the lid speed (L2). CTest `GhiaRe1000VanLeer`
+checks the 64 x 64 case at 1e-5. Upwind remains the default.
 
 ## Validation: Poiseuille channel flow (grid refinement)
 
@@ -567,7 +572,7 @@ generated from the `mesh.*` keys instead.
 |---|---|
 | Structured mesh, fields, discretisation operators, BCs | Implemented and unit tested |
 | SIMPLE loop with implicit viscous term, Rhie-Chow, CFL clamp, upwind, central and van Leer convection | Implemented and unit tested. Order of accuracy checked with a manufactured solution (`ManufacturedSolution`) |
-| Lid-driven cavity vs Ghia et al. (1982), Re = 100 and Re = 1000 | Implemented, with thresholds on the L2 errors enforced by `lgflow_validate_lid`, `GhiaRe100`, `GhiaRe1000` and `GhiaRe1000VanLeer` |
+| Lid-driven cavity vs Ghia et al. (1982), Re = 100 and Re = 1000 | Compared. Re = 1000 agrees to within 0.5 % of the lid speed (L2) with van Leer on 128 x 128; default upwind is off by 6 to 7 % on that mesh. Regression limits enforced by `GhiaRe100`, `GhiaRe1000` and `GhiaRe1000VanLeer` |
 | INLET, OUTLET, PARABOLIC_INLET with pressure reference cells; `channel_flow` case | Implemented. Developed profile vs analytical Poiseuille, second-order grid convergence enforced by `PoiseuilleChannel` |
 | Desktop app (`lgflow_app`) | Implemented for structured cases, with window tests (`LgflowAppWindow`) |
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |

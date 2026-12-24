@@ -953,3 +953,24 @@ Rules:
 - Risks/TODOs:
   - Not yet used on a high-DPI screen, and the file dialogs are untested.
   - No VTK reader has opened a binary `.vtu` yet.
+
+## 2026-12-24 (Europe/Warsaw) - Interpolate the Ghia Comparison
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `lgflow_validate_lid`, `GhiaRe100` and `lgflow --check` compared each Ghia point with the
+    nearest cell. They now share `src/validate/CavityCentrelines`, which interpolates.
+  - The solver is unchanged. Earlier L2 values in this file use the nearest cell and are
+    not comparable with the ones below.
+  - Limits tightened to about 45 % above the measured errors (self-check bands +-10 %).
+- Files changed:
+  - `src/validate/`, `tests/`, `cases/lid_driven_cavity/case_validate*.cfg`, `README.md`,
+    `CHANGELOG.md`, `CMakeLists.txt`
+- Validation:
+  - Re = 100, 32 x 32 upwind: u/v L2 0.0115/0.0094 (1376 iterations, as before).
+  - Re = 1000 upwind: 0.146/0.200, 0.094/0.118, 0.059/0.069 on 32, 64 and 128 squared.
+  - Re = 1000 van Leer: 0.0419/0.0474, 0.0134/0.0116, 0.0075/0.0057; with tolerance 1e-6
+    0.0109/0.0089 (64) and 0.0028/0.0042 (128).
+  - `lgflow_app` shows the same u value (0.0075) for the 128 x 128 van Leer run.
+- Risks/TODOs:
+  - The default tolerance of 1e-5 stops the Re = 1000 runs before the error has settled.
