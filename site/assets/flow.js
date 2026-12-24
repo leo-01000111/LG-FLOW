@@ -94,6 +94,46 @@ document.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', (
   shown = b.dataset.f; document.querySelectorAll('[data-f]').forEach(o => o.setAttribute('aria-pressed', o === b)); if (F) paint();
 }));
 
+// Rotating title. A click shows the next one and stops the timer; it waits while pointed at.
+const TITLES = [
+  "*water sounds*",
+  "so it's a washing machine",
+  "does the water get tired",
+  "you said you were doing planes",
+  "soup, seen from the side",
+  "the small ones live downstairs",
+  "sorry, wrong chat. nice vortex",
+  "do not put fish in this",
+  "who keeps moving the lid",
+  "tea, after the spoon left",
+  "[lid slides, indefinitely]",
+  "[corner vortex, barely audible]",
+  "(exit fluid, pursued by a lid)",
+  "I was told there'd be an outlet",
+  "[same vortex, slightly later]",
+  "a lid nobody has ever met",
+  "sir, this is a square cavity",
+  "consider a spherical duck",
+  "final_final_\u200bv7_\u200bconverged",
+  "reviewer 2 wants a finer mesh",
+  "Lost particle, last seen turning",
+  "Tomorrow: the same vortex",
+  "Please do not tap the fluid",
+  "Contains no actual water",
+];
+const title = $('#title'), line = title.firstElementChild;
+let deck = [], timer = 0;
+function next() {
+  if (!deck.length) deck = TITLES.filter(t => t !== line.textContent).sort(() => Math.random() - .5);
+  const text = deck.pop();
+  if (calm.matches) { line.textContent = text; return; }
+  title.className = 'out';
+  setTimeout(() => { title.className = 'in'; line.textContent = text; void title.offsetWidth; title.className = ''; }, 290);
+}
+line.textContent = TITLES[Math.random() * TITLES.length | 0];
+title.addEventListener('click', () => { clearInterval(timer); next(); });
+if (!calm.matches) timer = setInterval(() => { if (!document.hidden && !title.matches(':hover,:focus-visible')) next(); }, 6000);
+
 look();
 fetch('assets/cavity.bin').then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(buf => {
   const raw = new Int16Array(buf), part = k => Float32Array.from(raw.subarray(k * N * N, (k + 1) * N * N), v => v / 30000);
