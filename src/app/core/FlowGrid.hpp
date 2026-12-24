@@ -9,6 +9,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -49,8 +50,9 @@ struct FlowSnapshot
     std::vector<double> u;  ///< Cell values, index i * ny + j.
     std::vector<double> v;
     std::vector<double> p;
-    /** @brief (velocity, continuity) residuals of the steps since the previous snapshot. */
-    std::vector<std::array<double, 2>> newResiduals;
+    /** @brief (velocity, continuity, pressure) residuals since the previous snapshot. */
+    std::vector<std::array<double, 3>> newResiduals;
+    std::vector<std::string>           warnings;  ///< Logged by the solver since then.
     double nu{0.0};  ///< Kinematic viscosity of the run.
     /** @brief Prepared on the solver thread so that the window does not have to. */
     std::shared_ptr<const FlowGrid> grid;

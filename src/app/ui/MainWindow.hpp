@@ -2,14 +2,17 @@
 
 #include "core/CaseDocument.hpp"
 #include "core/EditHistory.hpp"
+#include "core/RunRecord.hpp"
 #include "core/SolverWorker.hpp"
 #include "ui/PreferencesDialog.hpp"
 
 #include <QMainWindow>
 #include <QThread>
 
+#include <deque>
 #include <optional>
 
+class BottomPane;
 class CaseTree;
 class CentrePane;
 class CommandPalette;
@@ -18,7 +21,6 @@ class QComboBox;
 class QLabel;
 class QProgressBar;
 class QPushButton;
-class ResidualPlot;
 class SettingsForm;
 
 /** @brief The workbench: case tree, flow view, settings, residuals and status. */
@@ -69,6 +71,15 @@ public:
     void setAppearance(Appearance appearance);
     void setColours(PaletteId palette);
 
+    /** @brief Obeys a line as if typed in the console. */
+    void command(const QString& line);
+
+    /** @brief Shows the fields of a finished run again. */
+    void showRun(int number);
+
+    /** @brief Draws a finished run on the section plot too; 0 removes it. */
+    void compareRun(int number);
+
     /** @brief Preferences dialog set to the current choices, owned by the window. */
     [[nodiscard]] PreferencesDialog* createPreferences();
 
@@ -97,6 +108,8 @@ private:
     void change(const QString& key, const QString& value);
     /** @brief Closes the current undo step. */
     void seal();
+    void recordRun(bool failed);
+    [[nodiscard]] const RunRecord* findRun(int number) const;
     void recorded(const EditStep& step);
     void apply(const QString& key, const QString& value);
     void showSetting(const QString& key);
@@ -136,7 +149,11 @@ private:
     CaseTree*     m_tree{nullptr};
     SettingsForm* m_form{nullptr};
     CentrePane*   m_centre{nullptr};
-    ResidualPlot* m_plot{nullptr};
+    BottomPane*   m_dock{nullptr};
+    std::deque<RunRecord> m_runs;    ///< Finished runs of this session, oldest first.
+    RunRecord     m_pending;         ///< The active run.
+    int           m_runNumber{0};
+    int           m_shownRun{0};
     QLabel*       m_stateLabel{nullptr};
     QLabel*       m_stepLabel{nullptr};
     QLabel*       m_residualLabel{nullptr};

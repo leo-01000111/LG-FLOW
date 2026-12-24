@@ -6,6 +6,11 @@ set(CMAKE_AUTOMOC ON)
 add_library(lgflow_app_core STATIC
     core/CaseDocument.cpp
     core/CaseDocument.hpp
+    core/ConsoleCommand.cpp
+    core/ConsoleCommand.hpp
+    core/LogTap.cpp
+    core/LogTap.hpp
+    core/RunRecord.hpp
     core/EditHistory.cpp
     core/EditHistory.hpp
     core/FlowGrid.cpp
@@ -33,13 +38,18 @@ target_link_libraries(lgflow_app_core PUBLIC flowcore_lib Qt6::Core Qt6::Gui)
 
 # The window, apart from main(), so that the tests can drive it.
 add_library(lgflow_app_ui STATIC
+    ui/BottomPane.cpp
+    ui/BottomPane.hpp
     ui/CaseTree.cpp
     ui/CaseTree.hpp
     ui/CentrePane.cpp
     ui/CentrePane.hpp
     ui/CommandPalette.cpp
     ui/CommandPalette.hpp
+    ui/ConsoleView.cpp
+    ui/ConsoleView.hpp
     ui/MainWindowCommands.cpp
+    ui/MainWindowRun.cpp
     ui/SectionPlot.cpp
     ui/SectionPlot.hpp
     ui/Widgets.cpp

@@ -82,3 +82,11 @@ struct Reference
 /** @brief Root-mean-square difference from the reference at its points. */
 [[nodiscard]] double rmsDifference(const FlowGrid& grid, const SectionSpec& spec,
                                    const Reference& reference);
+
+/**
+ * @brief Difference of a whole run from reference data, for the list of runs.
+ *
+ * The cavity gives u and v on the centrelines, a channel u at three quarters of
+ * its length. Empty when no reference applies.
+ */
+[[nodiscard]] QString referenceSummary(const FlowGrid& grid, const ReferenceCase& facts);

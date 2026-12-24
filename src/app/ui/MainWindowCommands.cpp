@@ -1,4 +1,5 @@
 // Changes of settings with undo, and the search box.
+#include "ui/BottomPane.hpp"
 #include "ui/CaseTree.hpp"
 #include "ui/CentrePane.hpp"
 #include "ui/CommandPalette.hpp"
@@ -23,7 +24,13 @@ void MainWindow::seal()
         recorded(*closed);
 }
 
-void MainWindow::recorded(const EditStep&) {}
+void MainWindow::recorded(const EditStep& step)
+{
+    m_dock->echo(step.key + " = " + step.after);
+    if (const Setting* setting = SettingsTable::find(step.key))
+        if (const QString problem = m_document.problem(*setting); !problem.isEmpty())
+            m_dock->warn(m_document.label(*setting) + ": " + problem);
+}
 
 void MainWindow::setSetting(const QString& key, const QString& value)
 {
@@ -111,6 +118,13 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     command("Dark appearance", [this] { setAppearance(Appearance::DARK); }, "theme");
     command("Follow the system appearance",
             [this] { setAppearance(Appearance::SYSTEM); }, "theme");
+    const auto tab = [this](int index) {
+        return [this, index] { m_dock->setCurrentIndex(index); };
+    };
+    command("Show the residual plot", tab(BottomPane::RESIDUAL), "tab convergence");
+    command("Show the console", tab(BottomPane::CONSOLE), "tab log");
+    command("Show the runs", tab(BottomPane::RUNS), "tab compare history");
+    command("Show the problems", tab(BottomPane::PROBLEMS), "tab errors");
     command("Open preferences", [this] { choosePreferences(); }, "settings appearance");
 
     for (int k = 0; k < m_cases->count(); ++k)

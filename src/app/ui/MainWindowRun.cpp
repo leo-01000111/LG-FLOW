@@ -1,0 +1,231 @@
+// Runs of the solver, what they leave behind and the lines of the console.
+#include "core/ConsoleCommand.hpp"
+#include "ui/BottomPane.hpp"
+#include "ui/CentrePane.hpp"
+#include "ui/MainWindow.hpp"
+#include "ui/ResidualPlot.hpp"
+
+#include <QComboBox>
+
+#include <algorithm>
+
+namespace
+{
+constexpr std::size_t KEPT_RUNS = 30;  ///< Each holds its fields.
+}
+
+bool MainWindow::isRunning() const { return m_cancel != nullptr; }
+
+void MainWindow::limitSteps(int steps) { m_stepLimit = steps; }
+
+void MainWindow::startRun()
+{
+    if (isRunning() || m_document.path().isEmpty())
+        return;
+    seal();
+    if (!m_document.blockingProblems().empty())
+    {
+        m_dock->setCurrentIndex(BottomPane::PROBLEMS);
+        return;
+    }
+
+    m_cancel = std::make_shared<std::atomic_bool>(false);
+    RunRequest request;
+    request.run           = ++m_run;
+    request.config        = m_document.toConfig();
+    request.maxIterations = m_stepLimit > 0 ? std::min(m_stepLimit, m_document.maxIterations())
+                                            : m_document.maxIterations();
+    request.timeStep      = m_document.timeStep();
+    request.nx            = m_document.value("mesh.Nx").toInt();
+    request.ny            = m_document.value("mesh.Ny").toInt();
+    request.lx            = m_document.value("mesh.Lx").toDouble();
+    request.ly            = m_document.value("mesh.Ly").toDouble();
+    request.boundaries    = m_document.boundaries();
+    request.cancel        = m_cancel;
+
+    m_pending          = {};
+    m_pending.caseName = m_cases->currentText();
+    for (const Setting& s : SettingsTable::settings())
+        if (!s.view && m_document.isEdited(s.key))
+            m_pending.changes << s.key + " = " + m_document.value(s.key);
+    m_pending.mesh = QString("%1 × %2").arg(request.nx).arg(request.ny);
+    const QString scheme = m_document.value("solver.convection_scheme");
+    for (const Choice& c : SettingsTable::find("solver.convection_scheme")->choices)
+        if (c.value.compare(scheme, Qt::CaseInsensitive) == 0)
+            m_pending.scheme = c.label;
+    m_pending.runText = m_document.toText();
+
+    m_runText = m_pending.runText;
+    m_snapshot.reset();
+    m_step  = 0;
+    m_state = "Solving";
+    m_centre->hideError();
+    m_dock->residuals()->clear();
+    m_centre->setSnapshot(nullptr);
+    m_centre->setGeometryPreview(request.lx, request.ly, request.nx, request.ny);
+    m_dock->say("Run started, Re " + m_document.value("=re"));
+    updateStatus();
+
+    SolverWorker* worker = m_worker;
+    QMetaObject::invokeMethod(worker, [worker, request] { worker->run(request); },
+                              Qt::QueuedConnection);
+}
+
+void MainWindow::stopRun()
+{
+    if (m_cancel)
+        m_cancel->store(true);
+}
+
+void MainWindow::onSnapshot(SnapshotPtr snapshot)
+{
+    if (snapshot->run != m_run)
+        return;
+    m_snapshot = std::move(snapshot);
+    m_step     = m_snapshot->step;
+    m_pending.residuals.insert(m_pending.residuals.end(), m_snapshot->newResiduals.begin(),
+                               m_snapshot->newResiduals.end());
+    for (const std::string& warning : m_snapshot->warnings)
+        m_dock->warn(QString::fromStdString(warning));
+    m_dock->residuals()->append(m_snapshot->newResiduals);
+    m_centre->setSnapshot(m_snapshot);
+    updateStatus();
+}
+
+void MainWindow::onFinished(int run, RunOutcome outcome, int step, const QString& message)
+{
+    if (run != m_run)
+        return;
+    m_cancel.reset();
+    m_step = step;
+    switch (outcome)
+    {
+    case RunOutcome::CONVERGED:
+        m_state = "Converged";
+        break;
+    case RunOutcome::STEP_LIMIT:
+        m_state = "Stopped at the step limit";
+        break;
+    case RunOutcome::STOPPED:
+        m_state = "Stopped";
+        break;
+    case RunOutcome::FAILED:
+        m_state = "Run failed";
+        showError(message);
+        break;
+    }
+    recordRun(outcome == RunOutcome::FAILED);
+    updateStatus();
+    emit runEnded();
+}
+
+void MainWindow::recordRun(bool failed)
+{
+    RunRecord record = std::move(m_pending);
+    m_pending        = {};
+    record.number    = ++m_runNumber;
+    record.steps     = m_step;
+    record.state     = m_state;
+    record.snapshot  = m_snapshot;
+    if (m_snapshot)
+    {
+        record.residual = m_snapshot->velocityResidual;
+        if (!failed && m_snapshot->grid && m_snapshot->step > 0)
+            record.error = referenceSummary(
+                *m_snapshot->grid, {m_snapshot->boundaries, m_snapshot->lx, m_snapshot->ly,
+                                    m_snapshot->ny, m_snapshot->nu});
+    }
+    m_shownRun = record.number;
+    m_dock->say(QString("Run %1: %2 after %3 steps, residual %4%5")
+                    .arg(record.number)
+                    .arg(record.state.toLower())
+                    .arg(record.steps)
+                    .arg(record.residual, 0, 'e', 1)
+                    .arg(record.error.isEmpty() ? QString() : ", reference RMS " + record.error));
+    m_runs.push_back(std::move(record));
+    if (m_runs.size() > KEPT_RUNS)
+        m_runs.pop_front();
+    m_dock->setRuns(m_runs);
+}
+
+const RunRecord* MainWindow::findRun(int number) const
+{
+    for (const RunRecord& run : m_runs)
+        if (run.number == number)
+            return &run;
+    return nullptr;
+}
+
+void MainWindow::showRun(int number)
+{
+    const RunRecord* record = findRun(number);
+    if (!record || isRunning())
+        return;
+    m_shownRun = number;
+    m_snapshot = record->snapshot;
+    m_step     = record->steps;
+    // A run of other settings says so instead of asking to run again.
+    const bool current = record->runText == m_document.toText();
+    m_runText = current ? record->runText : std::string();
+    m_state   = current ? record->state : QString("Showing run %1").arg(number);
+    m_dock->residuals()->clear();
+    m_dock->residuals()->append(record->residuals);
+    m_centre->setSnapshot(m_snapshot);
+    updateStatus();
+}
+
+void MainWindow::compareRun(int number)
+{
+    const RunRecord* record = findRun(number);
+    m_centre->setCompare(record ? record->snapshot : nullptr,
+                         record ? QString("Run %1").arg(number) : QString());
+}
+
+void MainWindow::command(const QString& line)
+{
+    using Kind = ConsoleRequest::Kind;
+    seal();
+    const ConsoleRequest request = parseConsoleLine(line);
+    switch (request.kind)
+    {
+    case Kind::SET:
+        // The echo of the change is the record of the line.
+        if (m_document.value(request.key) == request.value)
+            m_dock->echo(request.key + " = " + request.value);
+        setSetting(request.key, request.value);
+        if (const Setting* setting = SettingsTable::find(request.key))
+            selectObject(setting->objectId);
+        break;
+    case Kind::SHOW:
+        m_dock->echo(line);
+        m_dock->say(request.key + " = " + m_document.value(request.key));
+        break;
+    case Kind::RUN:
+        m_dock->echo("run");
+        if (!m_document.blockingProblems().empty())
+            m_dock->warn("Fix the problems first. They are listed under Problems.");
+        else
+            startRun();
+        break;
+    case Kind::STOP:
+        m_dock->echo("stop");
+        stopRun();
+        break;
+    case Kind::UNDO:
+        m_dock->echo("undo");
+        undo();
+        break;
+    case Kind::REDO:
+        m_dock->echo("redo");
+        redo();
+        break;
+    case Kind::HELP:
+        m_dock->echo("help");
+        m_dock->say(consoleHelp());
+        break;
+    case Kind::ERROR:
+        m_dock->echo(line);
+        m_dock->warn(request.message);
+        break;
+    }
+}

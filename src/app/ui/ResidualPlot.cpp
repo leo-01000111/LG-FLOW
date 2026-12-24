@@ -20,7 +20,7 @@ void ResidualPlot::clear()
     update();
 }
 
-void ResidualPlot::append(const std::vector<std::array<double, 2>>& residuals)
+void ResidualPlot::append(const std::vector<std::array<double, 3>>& residuals)
 {
     m_history.insert(m_history.end(), residuals.begin(), residuals.end());
     if (!m_history.empty())
@@ -42,7 +42,7 @@ void ResidualPlot::paintEvent(QPaintEvent*)
     QPainter painter(this);
     painter.fillRect(rect(), theme.field);
 
-    const QRectF area(54, 24, std::max(1, width() - 70), std::max(1, height() - 50));
+    const QRectF area(54, 22, std::max(1, width() - 70), std::max(1, height() - 50));
 
     // Decades that hold the data and the targets.
     double lo = 1e-6;
@@ -53,7 +53,7 @@ void ResidualPlot::paintEvent(QPaintEvent*)
     // The velocity residual of the first step is relative to a fluid at rest and
     // means nothing, so it is neither scaled to nor drawn.
     for (std::size_t i = 1; i < m_history.size(); ++i)
-        for (const double v : m_history[i])
+        for (const double v : {m_history[i][0], m_history[i][1]})
             if (v > 0.0 && std::isfinite(v))
             {
                 lo = std::min(lo, v);

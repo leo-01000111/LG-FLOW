@@ -1,0 +1,27 @@
+#pragma once
+
+#include "core/SolverWorker.hpp"
+
+#include <QString>
+#include <QStringList>
+
+#include <array>
+#include <string>
+#include <vector>
+
+/** @brief A finished run of this session. */
+struct RunRecord
+{
+    int         number{0};
+    QString     caseName;
+    QStringList changes;    ///< "key = value" for every setting that differs from the file.
+    QString     mesh;       ///< "64 × 64".
+    QString     scheme;
+    int         steps{0};
+    double      residual{0.0};
+    QString     error;      ///< Difference from reference data, empty when none applies.
+    QString     state;      ///< "Converged", "Stopped" and so on.
+    SnapshotPtr snapshot;   ///< Last fields; null when the run failed at once.
+    std::string runText;    ///< Case text it was computed from.
+    std::vector<std::array<double, 3>> residuals;  ///< Every step.
+};

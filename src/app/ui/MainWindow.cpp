@@ -1,6 +1,7 @@
 #include "ui/MainWindow.hpp"
 
 #include "io/CaseCatalog.hpp"
+#include "ui/BottomPane.hpp"
 #include "ui/CaseTree.hpp"
 #include "ui/CentrePane.hpp"
 #include "ui/CommandPalette.hpp"
@@ -219,21 +220,17 @@ QWidget* MainWindow::buildCentre()
     connect(m_centre, &CentrePane::sectionMoved, this, &MainWindow::moveSection);
     connect(m_centre, &CentrePane::sectionReleased, this, &MainWindow::seal);
 
-    QVBoxLayout* dockLayout = nullptr;
-    QWidget* dock = column("view", &dockLayout);
-    QHBoxLayout* head = nullptr;
-    QWidget* headBar = strip("bar", 32, &head);
-    head->addWidget(label("Residual", "title"));
-    head->addStretch(1);
-    dockLayout->addWidget(headBar);
-    m_plot = makeOwned<ResidualPlot>();
-    dockLayout->addWidget(m_plot, 1);
+    m_dock = makeOwned<BottomPane>();
+    connect(m_dock, &BottomPane::commandEntered, this, &MainWindow::command);
+    connect(m_dock, &BottomPane::runChosen, this, &MainWindow::showRun);
+    connect(m_dock, &BottomPane::compareChosen, this, &MainWindow::compareRun);
+    connect(m_dock, &BottomPane::problemChosen, this, &MainWindow::showSetting);
 
     auto* split = makeOwned<QSplitter>(Qt::Vertical);
     split->setHandleWidth(1);
     split->setChildrenCollapsible(false);
     split->addWidget(m_centre);
-    split->addWidget(dock);
+    split->addWidget(m_dock);
     split->setStretchFactor(0, 1);
     split->setSizes({560, 210});
     split->setMinimumWidth(560);
@@ -354,6 +351,11 @@ bool MainWindow::openCase(const QString& path)
         CaseDocument loaded;
         loaded.load(clean);
         stopRun();
+        if (m_cancel)
+        {
+            m_state = "Stopped";
+            recordRun(false);
+        }
         m_cancel.reset();  // later signals of that run are ignored
         ++m_run;
         m_document = std::move(loaded);
@@ -370,7 +372,10 @@ bool MainWindow::openCase(const QString& path)
     m_step  = 0;
     m_state = "Ready";
     m_runText.clear();
-    m_plot->clear();
+    m_shownRun = 0;
+    m_dock->residuals()->clear();
+    m_dock->say("Case " + QFileInfo(clean).fileName() + " opened from "
+                + QDir::toNativeSeparators(QFileInfo(clean).absolutePath()));
     m_centre->setSnapshot(nullptr);
     if (m_cases->findData(clean) < 0)
         m_cases->addItem(QFileInfo(clean).fileName(), clean);
@@ -391,10 +396,11 @@ void MainWindow::documentChanged()
                                  m_document.value("mesh.Ly").toDouble(),
                                  m_document.value("mesh.Nx").toInt(),
                                  m_document.value("mesh.Ny").toInt());
-    m_plot->setTolerances(m_document.value("solver.tolerance").toDouble(),
+    m_dock->residuals()->setTolerances(m_document.value("solver.tolerance").toDouble(),
                           m_document.value("solver.tolerance_continuity").toDouble());
     updateSelection();
     updateStatus();
+    m_dock->setProblems(m_document);
     m_undoButton->setEnabled(m_history.canUndo());
     m_redoButton->setEnabled(m_history.canRedo());
 }
@@ -471,91 +477,10 @@ void MainWindow::updateStatus()
     m_progress->setValue(static_cast<int>(progress * 1000));
 }
 
-bool MainWindow::isRunning() const { return m_cancel != nullptr; }
-
-void MainWindow::limitSteps(int steps) { m_stepLimit = steps; }
-
-void MainWindow::startRun()
-{
-    if (isRunning() || m_document.path().isEmpty() || !m_document.blockingProblems().empty())
-        return;
-
-    seal();
-    m_cancel = std::make_shared<std::atomic_bool>(false);
-    RunRequest request;
-    request.run           = ++m_run;
-    request.config        = m_document.toConfig();
-    request.maxIterations = m_stepLimit > 0 ? std::min(m_stepLimit, m_document.maxIterations())
-                                            : m_document.maxIterations();
-    request.timeStep      = m_document.timeStep();
-    request.nx            = m_document.value("mesh.Nx").toInt();
-    request.ny            = m_document.value("mesh.Ny").toInt();
-    request.lx            = m_document.value("mesh.Lx").toDouble();
-    request.ly            = m_document.value("mesh.Ly").toDouble();
-    request.boundaries    = m_document.boundaries();
-    request.cancel        = m_cancel;
-
-    m_runText = m_document.toText();
-    m_snapshot.reset();
-    m_step  = 0;
-    m_state = "Solving";
-    m_centre->hideError();
-    m_plot->clear();
-    m_centre->setSnapshot(nullptr);
-    m_centre->setGeometryPreview(request.lx, request.ly, request.nx, request.ny);
-    updateStatus();
-
-    SolverWorker* worker = m_worker;
-    QMetaObject::invokeMethod(worker, [worker, request] { worker->run(request); },
-                              Qt::QueuedConnection);
-}
-
-void MainWindow::stopRun()
-{
-    if (m_cancel)
-        m_cancel->store(true);
-}
-
-void MainWindow::onSnapshot(SnapshotPtr snapshot)
-{
-    if (snapshot->run != m_run)
-        return;
-    m_snapshot = std::move(snapshot);
-    m_step     = m_snapshot->step;
-    m_plot->append(m_snapshot->newResiduals);
-    m_centre->setSnapshot(m_snapshot);
-    updateStatus();
-}
-
-void MainWindow::onFinished(int run, RunOutcome outcome, int step, const QString& message)
-{
-    if (run != m_run)
-        return;
-    m_cancel.reset();
-    m_step = step;
-    switch (outcome)
-    {
-    case RunOutcome::CONVERGED:
-        m_state = "Converged";
-        break;
-    case RunOutcome::STEP_LIMIT:
-        m_state = "Stopped at the step limit";
-        break;
-    case RunOutcome::STOPPED:
-        m_state = "Stopped";
-        break;
-    case RunOutcome::FAILED:
-        m_state = "Run failed";
-        showError(message);
-        break;
-    }
-    updateStatus();
-    emit runEnded();
-}
-
 void MainWindow::showError(const QString& message)
 {
     m_centre->showError(message);
+    m_dock->warn(message);
 }
 
 void MainWindow::selectObject(const QString& objectId) { m_tree->select(objectId); }
@@ -671,5 +596,6 @@ void MainWindow::applyTheme()
     Style::apply(makeTheme(m_palette, dark));
     setWindowIcon(Style::logoIcon());
     m_centre->refresh();
+    m_dock->refresh();
     update();
 }

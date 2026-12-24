@@ -100,6 +100,29 @@ QWidget#palettePanel { background: @panel; border: 1px solid @ink2; border-radiu
 QLineEdit#paletteInput { border: 0; border-bottom: 2px solid @dye; border-radius: 0;
                          background: @field; font-size: 18px; min-height: 46px; padding: 0 15px; }
 QListWidget#paletteList { background: @panel; border: 0; outline: 0; }
+QTabWidget#dock::pane { border: 0; }
+QTabWidget#dock QTabBar { background: @chrome; }
+QTabWidget#dock > QWidget { background: @field; }
+QTabWidget#dock QTabBar::tab { background: @chrome; color: @ink2; border: 0;
+    border-right: 1px solid @soft; border-bottom: 3px solid transparent; padding: 5px 13px 3px; }
+QTabWidget#dock QTabBar::tab:selected { background: @panel; color: @ink; font-weight: 700;
+    border-bottom: 3px solid @ink; }
+QTabWidget#dock QTabBar::tab:focus { border-bottom: 3px solid @dye; }
+QPlainTextEdit#console { background: @field; border: 2px solid @field; font-family: "@mono";
+    font-size: 13px; padding: 2px 8px; }
+QPlainTextEdit#console:focus { border-color: @dye; }
+QTreeWidget#runs, QListWidget#problems { background: @field; border: 2px solid @field;
+    outline: 0; }
+QTreeWidget#runs:focus, QListWidget#problems:focus { border-color: @dye; }
+QTreeWidget#runs::item, QListWidget#problems::item { min-height: 25px; padding: 0 8px;
+    border-bottom: 1px solid @soft; }
+QTreeWidget#runs::item:selected, QListWidget#problems::item:selected { background: @dyeWash;
+    color: @ink; }
+QTreeWidget#runs::indicator { width: 10px; height: 10px; border: 1px solid @ink2;
+    border-radius: 2px; }
+QTreeWidget#runs::indicator:checked { background: @ink; border-color: @ink; }
+QHeaderView::section { background: @field; color: @ink2; border: 0;
+    border-bottom: 1px solid @soft; padding: 3px 8px; }
 QPushButton#find { background: @field; color: @ink2; text-align: left; }
 QPushButton#find:focus { border: 2px solid @dye; }
 
@@ -155,6 +178,7 @@ void Style::apply(const Theme& theme)
         {"@bad", theme.bad}};
     for (const auto& [token, colour] : tokens)
         sheet.replace(QLatin1String(token), colour.name());
+    sheet.replace("@mono", monoFamily);
     qApp->setStyleSheet(sheet);
 }
 

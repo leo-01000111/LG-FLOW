@@ -7,6 +7,8 @@
 #include <sstream>
 #include <string>
 
+#include <QStringList>
+
 namespace
 {
 constexpr double SQUARE_TOLERANCE   = 1e-9;   ///< Relative difference of lx and ly.
@@ -148,4 +150,28 @@ double rmsDifference(const FlowGrid& grid, const SectionSpec& spec, const Refere
         sum += difference * difference;
     }
     return std::sqrt(sum / static_cast<double>(reference.points.size()));
+}
+
+QString referenceSummary(const FlowGrid& grid, const ReferenceCase& facts)
+{
+    QStringList parts;
+    SectionSpec spec;
+    for (const SectionAxis axis : {SectionAxis::VERTICAL, SectionAxis::HORIZONTAL})
+    {
+        spec.axis     = axis;
+        spec.position = 0.5 * (axis == SectionAxis::VERTICAL ? facts.lx : facts.ly);
+        const auto reference = referenceFor(facts, spec);
+        if (reference && reference->markers)
+            parts << QString("%1 %2")
+                         .arg(axis == SectionAxis::VERTICAL ? "u" : "v")
+                         .arg(rmsDifference(grid, spec, *reference), 0, 'f', 4);
+    }
+    if (!parts.isEmpty())
+        return parts.join(", ");
+    spec.axis     = SectionAxis::VERTICAL;
+    spec.position = 0.75 * facts.lx;
+    const auto reference = referenceFor(facts, spec);
+    if (!reference)
+        return {};
+    return QString("u %1").arg(rmsDifference(grid, spec, *reference), 0, 'f', 4);
 }

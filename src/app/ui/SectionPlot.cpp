@@ -232,7 +232,7 @@ void SectionPlot::paintEvent(QPaintEvent*)
     if (sameDomain)
     {
         const double w = painter.fontMetrics().horizontalAdvance(m_compareName);
-        const QPointF at(area.right() - w - 30, area.top() + 8);
+        const QPointF at(area.right() - w - 30, area.bottom() - 12);
         QPen pen(theme.ink2, 1.8);
         pen.setDashPattern({5, 3});
         painter.setPen(pen);

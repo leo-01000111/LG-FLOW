@@ -10,6 +10,7 @@
  *              [--colours cool|warm] [--size WxH] [--preferences]
  *              [--field speed|u|v|pressure] [--keys] [--press name]...
  *              [--search text]
+ *              [--tab name] [--command line]... [--compare run]
  *
  * Objects: domain, mesh, fluid, top, left, right, bottom, schemes, relaxation,
  * timestep, stopping, export.
@@ -25,6 +26,8 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QPushButton>
+#include <QTabWidget>
+#include <QTreeWidget>
 
 #include <cstdio>
 #include <string_view>
@@ -76,6 +79,25 @@ int screenshot(const QCommandLineParser& options)
             loop.exec();
     }
     QCoreApplication::processEvents();
+
+    for (const QString& line : options.values("command"))
+    {
+        window.command(line);
+        if (window.isRunning())
+        {
+            QEventLoop loop;
+            QObject::connect(&window, &MainWindow::runEnded, &loop, &QEventLoop::quit);
+            loop.exec();
+        }
+    }
+    if (auto* dock = window.findChild<QTabWidget*>("dock"); dock && options.isSet("tab"))
+        for (int k = 0; k < dock->count(); ++k)
+            if (dock->tabText(k).startsWith(options.value("tab"), Qt::CaseInsensitive))
+                dock->setCurrentIndex(k);
+    if (auto* runs = window.findChild<QTreeWidget*>("runs"); runs && options.isSet("compare"))
+        for (int k = 0; k < runs->topLevelItemCount(); ++k)
+            if (runs->topLevelItem(k)->text(0) == options.value("compare"))
+                runs->topLevelItem(k)->setCheckState(0, Qt::Checked);
 
     // Press the named view buttons, as a user would.
     QStringList press = options.values("press");
@@ -141,6 +163,9 @@ int main(int argc, char* argv[])
     options.addOption({"field", "With --screenshot: speed, u, v or pressure.", "name"});
     options.addOption({"press", "With --screenshot: press a view toggle or field button.", "name"});
     options.addOption({"keys", "With --screenshot: show the case-file keys."});
+    options.addOption({"tab", "With --screenshot: residual, console, runs or problems.", "name"});
+    options.addOption({"command", "With --screenshot: type a console line after the run.", "line"});
+    options.addOption({"compare", "With --screenshot: overlay a run.", "number"});
     options.addOption({"search", "With --screenshot: show the search box.", "text"});
     options.addOption({"preferences", "With --screenshot: show the preferences dialog."});
     options.process(app);

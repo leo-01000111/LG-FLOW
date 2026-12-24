@@ -1,4 +1,7 @@
 // Drives the app window with clicks and key presses (offscreen platform).
+#include "core/ConsoleCommand.hpp"
+#include "ui/BottomPane.hpp"
+#include "ui/CaseTree.hpp"
 #include "ui/FlowView.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/SectionPlot.hpp"
@@ -8,6 +11,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QElapsedTimer>
+#include <QListWidget>
 #include <QMouseEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -132,7 +136,7 @@ TEST(AppWindow, Tree_DownKey_ChangesTheForm)
 {
     const auto window = openWindow();
     window->selectObject("top");
-    auto* tree = window->findChild<QTreeWidget*>();
+    auto* tree = window->findChild<CaseTree*>();
     ASSERT_NE(tree, nullptr);
     tree->setFocus();
     QTest::keyClick(tree, Qt::Key_Down);
@@ -151,7 +155,7 @@ TEST(AppWindow, TabKey_Repeated_ReachesEveryPane)
         reached.insert(focus);
         QTest::keyClick(focus, Qt::Key_Tab);
     }
-    EXPECT_TRUE(reached.contains(window->findChild<QTreeWidget*>()));
+    EXPECT_TRUE(reached.contains(window->findChild<CaseTree*>()));
     EXPECT_TRUE(reached.contains(buttonNamed(*window, "Run")));
     EXPECT_TRUE(reached.contains(buttonNamed(*window, "Show keys")));
     EXPECT_TRUE(reached.contains(window->findChild<QCheckBox*>()));
@@ -335,6 +339,93 @@ TEST(AppWindow, Undo_AfterDrag_PutsTheLineBack)
     EXPECT_EQ(plot->title(), "Section at x = 0.2 m");
     window->undo();
     EXPECT_EQ(plot->title(), "Section at x = 0.5 m");
+}
+
+namespace
+{
+void typeLine(QWidget& window, const QString& line)
+{
+    auto* input = window.findChild<QLineEdit*>("command");
+    input->setFocus();
+    QTest::keyClicks(input, line);
+    QTest::keyClick(input, Qt::Key_Return);
+}
+}  // namespace
+
+TEST(AppWindow, Console_KeyValue_SetsAndEchoes)
+{
+    const auto window = openWindow();
+    auto* dock = window->findChild<BottomPane*>();
+    dock->setCurrentIndex(BottomPane::CONSOLE);
+
+    typeLine(*window, "solver.nu = 0.002");
+    window->selectObject("fluid");
+    EXPECT_EQ(window->findChild<QLineEdit*>("solver.nu")->text(), "0.002");
+    EXPECT_TRUE(dock->consoleText().contains("solver.nu = 0.002"));
+
+    typeLine(*window, "solver.convection_scheme = Van Leer");
+    typeLine(*window, "solver.nothing = 1");
+    typeLine(*window, "solver.convection_scheme = quick");
+    typeLine(*window, "solver.alpha_u = 2");
+    EXPECT_TRUE(dock->consoleText().contains("solver.convection_scheme = van_leer"));
+    EXPECT_TRUE(dock->consoleText().contains("No setting called solver.nothing."));
+    EXPECT_TRUE(dock->consoleText().contains("Choose one of: upwind, van_leer, central."));
+    EXPECT_TRUE(dock->consoleText().contains("Must be at most 1."));
+
+    auto* input = window->findChild<QLineEdit*>("command");
+    QTest::keyClick(input, Qt::Key_Up);
+    EXPECT_EQ(input->text(), "solver.alpha_u = 2");
+    QTest::keyClick(input, Qt::Key_Up);
+    EXPECT_EQ(input->text(), "solver.convection_scheme = quick");
+    QTest::keyClick(input, Qt::Key_Down);
+    QTest::keyClick(input, Qt::Key_Down);
+    EXPECT_EQ(input->text(), "");
+
+    typeLine(*window, "undo");
+    EXPECT_EQ(window->findChild<QLineEdit*>("solver.alpha_u")->text(), "0.7");
+    EXPECT_TRUE(buttonNamed(*window, "Run")->isEnabled());
+}
+
+TEST(AppWindow, Problems_Clicked_FocusesTheField)
+{
+    const auto window = openWindow();
+    window->setSetting("solver.alpha_p", "0");
+    auto* dock = window->findChild<BottomPane*>();
+    EXPECT_EQ(dock->tabText(BottomPane::PROBLEMS), "Problems (1)");
+    window->startRun();
+    EXPECT_FALSE(window->isRunning());
+    EXPECT_EQ(dock->currentIndex(), static_cast<int>(BottomPane::PROBLEMS));
+
+    auto* list = window->findChild<QListWidget*>("problems");
+    ASSERT_EQ(list->count(), 1);
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, {},
+                      list->visualItemRect(list->item(0)).center());
+    EXPECT_EQ(QApplication::focusWidget(), window->findChild<QLineEdit*>("solver.alpha_p"));
+}
+
+TEST(AppWindow, Runs_Selected_ShowsItsFieldsAgain)
+{
+    const auto window = openWindow();
+    window->setSetting("mesh.Nx", "8");
+    window->setSetting("mesh.Ny", "8");
+    runSteps(*window, 5);
+    window->setSetting("solver.nu", "0.02");
+    runSteps(*window, 9);
+
+    auto* dock = window->findChild<BottomPane*>();
+    dock->setCurrentIndex(BottomPane::RUNS);
+    auto* runs = window->findChild<QTreeWidget*>("runs");
+    ASSERT_EQ(runs->topLevelItemCount(), 2);
+    EXPECT_TRUE(runs->topLevelItem(1)->text(7).contains("solver.nu = 0.02"));
+    QTest::mouseClick(runs->viewport(), Qt::LeftButton, {},
+                      {10, runs->visualItemRect(runs->topLevelItem(0)).center().y()});
+    EXPECT_TRUE(showsText(*window, "Step 5"));
+    EXPECT_TRUE(showsText(*window, "Showing run 1"));
+    QTest::keyClick(runs, Qt::Key_Down);
+    EXPECT_TRUE(showsText(*window, "Step 9"));
+
+    QTest::keyClick(runs, Qt::Key_Space);  // overlay the current run
+    EXPECT_EQ(runs->topLevelItem(1)->checkState(0), Qt::Checked);
 }
 
 // The times a view update takes on a fine mesh. Printed, with a generous bound.

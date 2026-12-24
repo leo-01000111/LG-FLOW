@@ -1,5 +1,7 @@
 #include "core/SolverWorker.hpp"
 
+#include "core/LogTap.hpp"
+
 #include "solver/NavierStokesSolver.hpp"
 
 #include <QElapsedTimer>
@@ -29,11 +31,13 @@ SolverWorker::SolverWorker(QObject* parent) : QObject(parent)
 {
     qRegisterMetaType<SnapshotPtr>("SnapshotPtr");
     qRegisterMetaType<RunOutcome>("RunOutcome");
+    LogTap::install();  // on the creating thread, before this one starts
 }
 
 void SolverWorker::run(const RunRequest& request)
 {
     int step = 0;
+    LogTap log;
     try
     {
         NavierStokesSolver solver(request.config);
@@ -41,7 +45,7 @@ void SolverWorker::run(const RunRequest& request)
 
         StreamFunction stream;
         const double nu = request.config.get<double>("solver.nu", 0.01);
-        std::vector<std::array<double, 2>> residuals;
+        std::vector<std::array<double, 3>> residuals;
         const auto send = [&] {
             auto snapshot = std::make_shared<FlowSnapshot>();
             snapshot->run                = request.run;
@@ -65,6 +69,7 @@ void SolverWorker::run(const RunRequest& request)
             }
             snapshot->newResiduals = std::move(residuals);
             residuals.clear();
+            snapshot->warnings = log.take();
             snapshot->nu   = nu;
             snapshot->grid = std::make_shared<const FlowGrid>(*snapshot);
             if (step > 0)
@@ -87,7 +92,8 @@ void SolverWorker::run(const RunRequest& request)
             }
             solver.step(request.timeStep);
             ++step;
-            residuals.push_back({solver.velocityResidual(), solver.continuityResidual()});
+            residuals.push_back({solver.velocityResidual(), solver.continuityResidual(),
+                                 solver.pressureResidual()});
             if (solver.isConverged())
             {
                 outcome = RunOutcome::CONVERGED;
