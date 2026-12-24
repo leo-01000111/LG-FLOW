@@ -7,10 +7,11 @@ velocity and pressure are both stored at cell centres, and Rhie-Chow face
 interpolation is used in the pressure equation to avoid pressure-velocity
 decoupling.
 
-The structured-grid solver is the main code path and has unit tests and a
-lid-driven cavity validation against Ghia et al. (1982) at Re = 100. The
-unstructured-mesh solver and the Spalart-Allmaras turbulence model are
-committed as work in progress (see [Project status](#project-status)).
+The structured-grid solver is the main code path. It has unit tests, a
+manufactured-solution order test, and validation against Ghia et al. (1982) and
+plane Poiseuille flow. The unstructured-mesh solver and the Spalart-Allmaras
+turbulence model are not validated and are only built with
+`-DLGFLOW_EXPERIMENTAL=ON` (see [Project status](#project-status)).
 
 ## Dependencies
 
@@ -20,13 +21,16 @@ committed as work in progress (see [Project status](#project-status)).
 | C++ compiler | GCC 11 / Clang 14 / MSVC 19.29 or newer | C++20 support |
 | [Eigen3](https://eigen.tuxfamily.org) | no minimum set in `find_package` | Linear algebra: sparse LU, conjugate gradient |
 | [GoogleTest](https://github.com/google/googletest) | no minimum set in `find_package` | Unit tests (required by the build) |
-| [SFML](https://www.sfml-dev.org) | 3.x | GUI (`lgflow_ui`), optional |
+| [Qt](https://www.qt.io) | 6.5 or newer, Widgets only | Desktop app (`lgflow_app`), optional |
+| [SFML](https://www.sfml-dev.org) | 3.x | Older GUI (`lgflow_ui`), optional |
 
 The compiler versions in the table are the ones the project was developed
 against; CMake itself only requires C++20 support.
 
-If SFML 3 is not found at configure time, the `lgflow_ui` target is skipped and
-everything else still builds.
+If Qt 6 or SFML 3 is not found at configure time, its app is skipped and
+everything else still builds. When Qt is outside the default search path, add
+its folder to the configure command, for example
+`-DCMAKE_PREFIX_PATH=C:/Qt/6.8.3/msvc2022_64`.
 
 ### Installing dependencies (Ubuntu/Debian)
 ```bash
@@ -95,21 +99,29 @@ ctest --test-dir build --output-on-failure -C Debug
 | `flowcore_lib` | `src/core`, `src/solver`, `src/io`, `src/mesh`, `src/utils` | Static library shared by every executable below |
 | `lgflow` | `src/main.cpp` | Structured-grid solver driven by a config file |
 | `lgflow_validate_lid` | `src/validate/lid_driven_cavity_validate.cpp` | Lid-driven cavity run with comparison to Ghia et al. (1982) |
-| `lgflow_unstruct` | `src/validate/unstructured_channel_validate.cpp` | Unstructured-mesh channel run (work in progress) |
-| `lgflow_flat_plate` | `src/validate/flat_plate_sa_validate.cpp` | Flat plate run with the Spalart-Allmaras model (work in progress) |
+| `lgflow_unstruct` | `src/validate/unstructured_channel_validate.cpp` | Unstructured-mesh channel run, only with `LGFLOW_EXPERIMENTAL` |
+| `lgflow_flat_plate` | `src/validate/flat_plate_sa_validate.cpp` | Flat plate run with the Spalart-Allmaras model, only with `LGFLOW_EXPERIMENTAL` |
+| `lgflow_app` | `src/app` | Qt 6 desktop app, built only if Qt 6 is found |
 | `lgflow_ui` | `src/ui/main_ui.cpp` | SFML 3 GUI, built only if SFML 3 is found |
 | `lgflow_tests` | `tests/*.cpp` | GoogleTest unit tests |
 | `lgflow_validation_tests` | `tests/validation/test_ghia_re100.cpp` | Ghia Re = 100 regression test, registered in CTest as `GhiaRe100` |
 | `lgflow_poiseuille_validation` | `tests/validation/test_poiseuille_channel.cpp` | Poiseuille channel grid-refinement study, registered in CTest as `PoiseuilleChannel` (slow) |
 
 All commands that read `cases/...` should be run from the repository root. CTest
-sets the working directory for `GhiaRe100` and `PoiseuilleChannel` itself.
+sets the working directory for the validation tests itself.
 
 ## Running the solver
 
 ```bash
 lgflow <config-file>
+lgflow --check
+lgflow --help
 ```
+
+`lgflow --check` is a self-test of about a second that needs no files: three
+operators on fields they must reproduce exactly, and a 32 x 32 cavity whose error
+against Ghia et al. must stay in a known band. The exit code is the number of
+failed checks.
 
 `lgflow` loads the config, runs up to `solver.max_iter` SIMPLE iterations
 (1000 if the key is absent) and stops early when the convergence criterion below
@@ -125,8 +137,10 @@ Files written to `output.dir` (default `output`):
 | `iter_<N>.vtu` | VTK snapshot every `output.vtk_interval` iterations |
 | `result.vtu` | Final fields, written by `lgflow` after the run |
 
-The `.vtu` files are ASCII XML (UnstructuredGrid), one vertex per cell centre,
-with cell data `pressure` and `velocity`. They open in ParaView.
+The `.vtu` files are XML (UnstructuredGrid), one vertex per cell centre, with cell
+data `pressure` and `velocity`, for use in ParaView. `output.vtk_format = binary`
+stores the values as base64 in full precision. At 128 x 128 this gives 1.4 MB
+instead of 2.1 MB.
 
 ### Convergence criterion
 
@@ -156,7 +170,9 @@ Both values are written to `history.csv` and the log.
   preconditioner, relative tolerance 1e-12, warm-started from the previous
   iterate), with sparse LU as a fallback if CG does not converge. It is
   rebuilt only when `dt_eff`, `nu` or `alpha_u` change.
-- Convection: `upwind` (first-order donor cell) or `central` (face average).
+- Convection, evaluated explicitly: `upwind` (first-order donor cell), `central`
+  (face average) or `van_leer` (second-order TVD scheme with the van Leer (1974)
+  limiter, bounded where `central` is not).
 - Pressure correction: Poisson equation for `p'` with Rhie-Chow face
   velocities in the divergence, solved with sparse LU. The matrix depends only
   on the mesh and the boundaries, so it is factorised once per run.
@@ -175,7 +191,8 @@ Both values are written to `history.csv` and the log.
 ## Configuration reference
 
 Config files are plain text, one `key = value` per line. Lines starting with `#`
-are comments. Keys not listed below are ignored.
+are comments, and a comment may follow a number. A number that cannot be read as
+a whole is an error, so `solver.max_iter = 1e5` is refused (write `100000`). Keys not listed below are ignored.
 
 ### Mesh and solver (structured grid, `lgflow`)
 
@@ -191,11 +208,11 @@ are comments. Keys not listed below are ignored.
 | `solver.nu` | `0.01` | Kinematic viscosity (must be >= 0) |
 | `solver.alpha_u` | `0.7` | Velocity under-relaxation, in (0, 1] |
 | `solver.alpha_p` | `0.3` | Pressure under-relaxation, in (0, 1] |
-| `solver.convection_scheme` | `upwind` | `upwind` or `central` (case-insensitive) |
+| `solver.convection_scheme` | `upwind` | `upwind`, `central` or `van_leer` (case-insensitive) |
 | `solver.max_cfl_conv` | `0.5` | Convective CFL limit used to clamp dt (must be > 0) |
 | `solver.max_cfl_diff` | `0.5` | Diffusive CFL limit used to clamp dt (must be > 0) |
 | `solver.pressure_corrections_per_step` | `1` | Pressure Poisson solves per SIMPLE step (must be >= 1) |
-| `solver.turbulence` | `LAMINAR` | `SA` (or `SPALART-ALLMARAS`) enables the Spalart-Allmaras model; any other value runs laminar |
+| `solver.turbulence` | `LAMINAR` | `LAMINAR`, or `SA` (`SPALART-ALLMARAS`) for the Spalart-Allmaras model, which needs `LGFLOW_EXPERIMENTAL`; anything else is an error |
 | `solver.sa.alpha_nu` | `0.7` | Under-relaxation for the SA variable, in (0, 1]; read only when SA is on |
 | `solver.sa.nu_tilde_freestream` | `3 * solver.nu` | Initial and freestream value of the SA variable; read only when SA is on |
 
@@ -205,6 +222,7 @@ are comments. Keys not listed below are ignored.
 |---|---|---|
 | `output.dir` | `output` | Directory for `history.csv` and `.vtu` files |
 | `output.vtk_interval` | `100` | Write `iter_<N>.vtu` every N iterations (must be > 0) |
+| `output.vtk_format` | `ascii` | `ascii` or `binary` (case-insensitive) |
 
 ### Boundary conditions
 
@@ -237,7 +255,7 @@ conflicts. The Spalart-Allmaras model still treats the cells next to `WALL`
 faces as its wall cells (wall distance to their centres, `nu_tilde = 0` there);
 this compatibility path is documented in `BoundaryCondition.hpp`.
 
-### Unstructured solver (`lgflow_unstruct`)
+### Unstructured solver (`lgflow_unstruct`, `LGFLOW_EXPERIMENTAL` only)
 
 | Key | Default | Description |
 |---|---|---|
@@ -375,9 +393,11 @@ The errors are several times larger than at Re = 100 and fall by only about
 1.7 per mesh doubling. The numerical diffusion of first-order upwind
 convection is large compared with the physical viscosity at Re = 1000. Central
 differencing diverges on the 64 x 64 mesh, because the cell Péclet number
-U·dx/ν = 16 is far above the limit of 2 for a bounded central scheme. Closer
-agreement needs a bounded higher-order convection scheme, which is not
-implemented.
+U·dx/ν = 16 is far above the limit of 2 for a bounded central scheme.
+
+With `solver.convection_scheme = van_leer` the 64 x 64 errors fall to 0.041 (u)
+and 0.031 (v), against 0.103 and 0.124 with upwind. CTest `GhiaRe1000VanLeer`
+checks this case. Upwind remains the default.
 
 ## Validation: Poiseuille channel flow (grid refinement)
 
@@ -387,12 +407,12 @@ inflow U = 1 m/s between two no-slip walls at Re_H = U·H/ν = 100. It checks th
 the flow develops into the analytical plane Poiseuille profile
 u(y) = 6·U·(y/H)·(1 − y/H) (White 2006, §6-2).
 
-The domain length is 3 times the parallel-plate entrance length of Chen (1973),
-rounded up to whole coarse cells (Lx = 14 H). The test runs the case on meshes
+The domain length is 4.5 times the parallel-plate entrance length of Chen (1973),
+rounded up to whole coarse cells (Lx = 20.5 H). The test runs the case on meshes
 with Ny = 8, 16, 32, … cells across the channel and the same cell aspect ratio
 dx/dy = 4 on every level. It checks the following on each level:
 
-- the solver converges (velocity residual < 1e-8, relative continuity < 1e-6);
+- the solver converges (velocity residual < 1e-10, relative continuity < 1e-6);
 - the flow rate Q = Σ u·dy, summed from cell-centre velocities, equals U·H
   within `validation.max_q_error` at mid-channel, the profile station and the
   last cell column;
@@ -418,50 +438,58 @@ larger budget also needs `ctest --timeout <s>`.
 ctest --test-dir build -C Release -R PoiseuilleChannel --output-on-failure
 ```
 
-Measured on 2026-10-27 (Release, MSVC, default budget). Q error columns are
+Measured on 2026-12-24 (Release, MSVC, default budget). Q error columns are
 |Q − U·H| / (U·H):
 
 | Ny | Nx | Time [s] | Relative RMSE | Q error at 1 H | Q error, developed stations (max) |
 |---|---|---|---|---|---|
-| 8 | 28 | 0.5 | 1.02e-2 | 6.4e-3 | 2.1e-6 |
-| 16 | 56 | 4.4 | 2.65e-3 | 5.1e-4 | 2.2e-7 |
-| 32 | 112 | 38 | 6.79e-4 | 1.2e-5 | 2.6e-8 |
-| 64 | 224 | 460 | 1.80e-4 | 1.2e-6 | 3.1e-9 |
+| 8 | 41 | 0.2 | 1.01e-2 | 6.4e-3 | 3.1e-7 |
+| 16 | 82 | 2.0 | 2.63e-3 | 5.1e-4 | 2.5e-8 |
+| 32 | 164 | 16 | 6.65e-4 | 1.2e-5 | 2.6e-9 |
+| 64 | 328 | 152 | 1.67e-4 | 1.2e-6 | 2.9e-10 |
 
-The observed order is 1.94, 1.96 and 1.92 for the successive pairs. It is
-second order, as expected from the central-differenced diffusion term, which
-dominates in fully developed flow, where convection vanishes. The four levels
-took about 8.5 minutes in total then, and take about 2 minutes since the
-linear-solver change of 2026-11-28.
+The observed order of the finest pair is 1.995. It is second order, as expected
+from the central-differenced diffusion term, which dominates in fully developed
+flow, where convection vanishes. The four levels take about 3 minutes in total. A
+fifth level (Ny = 128, about 30 minutes) gives a relative RMSE of 4.2e-5 and again
+an order of 1.995.
 
-A fifth level (Ny = 128, 2026-11-28) gives a relative RMSE of 5.8e-5 and an
-observed order of only 1.62 for the finest pair. The errors fit C·h² plus a
-grid-independent floor of about 1.6e-5, and a 100 times tighter stopping
-tolerance barely moves it, so it is not iteration error. The likeliest cause is
-that the flow is not quite fully developed at the sample station. That is why
-the study stops at four levels; `ROADMAP.md` tracks the check. To skip the test
-in a quick run, use `ctest -LE slow`.
+This was checked at Re_H = 100 only. To skip the test in a quick run, use
+`ctest -LE slow`.
 
 ## Test suite
 
 `lgflow_tests` covers the mesh, field algebra, discretisation operators,
 boundary conditions, config parsing, logger, momentum and pressure solvers,
-solver parameter checks and run loop, convection schemes, VTK writer,
-unstructured mesh and field containers, wall distance and the Spalart-Allmaras
-closure functions.
+solver parameter checks and run loop, convection schemes and VTK writer. With
+`LGFLOW_EXPERIMENTAL` it also covers the unstructured mesh and field containers,
+wall distance and the Spalart-Allmaras closure functions. When Qt is found,
+`lgflow_app_tests` covers the logic of the desktop app and `LgflowAppWindow` drives
+its window with clicks and key presses, without needing a screen.
 
-A Release `ctest` run on 2026-10-27, excluding the slow `PoiseuilleChannel`
-(`ctest -C Release -E PoiseuilleChannel`), passed 250 of 250 tests in 198 s,
-171 s of it `GhiaRe1000`. One test,
-`SpallartAllmaras.NavierStokesSolver_Integration_OneStep`, is skipped.
-`ctest -LE slow` skips both slow validation cases. `GhiaRe100` is labelled
-`validation` but not `slow`; `ctest -LE validation` skips all three, which is
-what the Debug CI jobs do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
+A Release `ctest` run on 2026-12-24 (Windows, MSVC, default options, with Qt)
+passed all 262 tests, one of them skipped. The four `slow` validation cases took
+269 s and the rest 18 s. `ctest -LE slow` skips the slow cases, and
+`ctest -LE validation` skips every validation case, which is what the Debug CI jobs
+do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
 There are no tests that run the unstructured solver or the Gmsh reader on a full
 case.
 
-## GUI (`lgflow_ui`)
+## Desktop app (`lgflow_app`)
+
+`lgflow_app` is the new Qt 6 app and is still being built up. It opens the
+structured cases under `cases/` or any other `.cfg` file, shows every setting in a
+tree with its config key, and runs the solver on a worker thread with a live flow
+view and residual plot. Invalid settings are explained next to the field and have
+to be fixed before a run. Edited cases can be saved as new `.cfg` files.
+Preferences has a light and a dark appearance and two colour sets, Cool and Warm.
+
+It does not write result files yet; use `lgflow` for `.vtu` and `history.csv`.
+F5 starts a run and Shift+F5 stops it. The fonts are Atkinson Hyperlegible Next and
+Mono, under the SIL Open Font License (`src/app/fonts/`).
+
+## Older GUI (`lgflow_ui`)
 
 `lgflow_ui` is an SFML 3 front end for the structured solver. It is built only if
 `find_package(SFML 3 ...)` succeeds. The solver runs on a worker thread and the
@@ -481,8 +509,8 @@ unstructured solver or the turbulence cases.
 | `cases/lid_driven_cavity/case.cfg` | structured | 64 x 64 cavity, Re = 100, `max_iter = 5000`, `tolerance = 1e-6` |
 | `cases/lid_driven_cavity/case_validate.cfg` | structured | 32 x 32 cavity with validation thresholds |
 | `cases/channel_flow/case.cfg` | structured | 64 x 16 plane channel, Re = 100 (based on mean velocity and height), `PARABOLIC_INLET` on the left, `OUTLET` on the right |
-| `cases/flat_plate/case.cfg` | structured, `solver.turbulence = SA` | 64 x 32 cells over 1.0 by 0.2, `INLET` left, `OUTLET` right, `WALL` bottom, `SYMMETRY` top |
-| `cases/channel_unstruct/case.cfg` | unstructured | Channel on the Gmsh mesh `cases/channel_unstruct/channel.msh`, patches `inlet`, `outlet`, `wall_bottom`, `wall_top` |
+| `cases/flat_plate/case.cfg` | experimental, `solver.turbulence = SA` | 64 x 32 cells over 1.0 by 0.2, `INLET` left, `OUTLET` right, `WALL` bottom, `SYMMETRY` top |
+| `cases/channel_unstruct/case.cfg` | experimental, unstructured | Channel on the Gmsh mesh `cases/channel_unstruct/channel.msh`, patches `inlet`, `outlet`, `wall_bottom`, `wall_top` |
 
 `case.cfg` starts from the analytical Poiseuille profile at the inlet. The
 automated comparison uses `case_validate.cfg` instead, which has a uniform inlet
@@ -511,7 +539,8 @@ LG-FLOW/
 │   │                          #   SpallartAllmaras, WallDistance
 │   ├── io/                    # MeshReader (stub), GmshReader, VTKWriter
 │   ├── utils/                 # Logger, Config
-│   ├── validate/              # sources of lgflow_validate_lid, lgflow_unstruct, lgflow_flat_plate
+│   ├── validate/              # SelfCheck (lgflow --check) and the validation executables
+│   ├── app/                   # Qt 6 desktop app: core/ (logic), ui/ (widgets), fonts/
 │   └── ui/                    # SFML 3 GUI (main_ui.cpp and header-only widgets)
 └── tests/
     ├── CMakeLists.txt
@@ -527,12 +556,13 @@ generated from the `mesh.*` keys instead.
 | Area | Status |
 |---|---|
 | Structured mesh, fields, discretisation operators, BCs | Implemented and unit tested |
-| SIMPLE loop with implicit viscous term, Rhie-Chow, CFL clamp, upwind and central convection | Implemented and unit tested |
-| Lid-driven cavity vs Ghia et al. (1982), Re = 100 and Re = 1000 | Implemented, with thresholds on the L2 errors enforced by `lgflow_validate_lid`, `GhiaRe100` and `GhiaRe1000` (Re = 1000 accuracy limited by upwind convection) |
+| SIMPLE loop with implicit viscous term, Rhie-Chow, CFL clamp, upwind, central and van Leer convection | Implemented and unit tested. Order of accuracy checked with a manufactured solution (`ManufacturedSolution`) |
+| Lid-driven cavity vs Ghia et al. (1982), Re = 100 and Re = 1000 | Implemented, with thresholds on the L2 errors enforced by `lgflow_validate_lid`, `GhiaRe100`, `GhiaRe1000` and `GhiaRe1000VanLeer` |
 | INLET, OUTLET, PARABOLIC_INLET with pressure reference cells; `channel_flow` case | Implemented. Developed profile vs analytical Poiseuille, second-order grid convergence enforced by `PoiseuilleChannel` |
-| GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
-| Unstructured-mesh solver and Gmsh reader | Work in progress. Mesh and field containers have unit tests. The solver has no tests and no validation case. |
-| Spalart-Allmaras model with wall distance | Work in progress. Implemented in the structured solver only. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
+| Desktop app (`lgflow_app`) | First stage: open, edit, run and view structured cases |
+| Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
+| Unstructured-mesh solver and Gmsh reader | Experimental, off by default. Mesh and field containers have unit tests. The solver has no tests and no validation case. |
+| Spalart-Allmaras model with wall distance | Experimental, off by default. Implemented in the structured solver only. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 
 <!-- TODO: author to add measured results for channel_unstruct and flat_plate once they have been run and checked against a reference. -->

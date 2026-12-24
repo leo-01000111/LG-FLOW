@@ -890,3 +890,41 @@ Rules:
 - Risks/TODOs:
   - The Poiseuille error floor (ROADMAP.md, section 3): most likely the flow is not fully
     developed at the sample station.
+
+## 2026-12-24 (Europe/Warsaw) - Roadmap 0.2: Verification, van Leer Convection, Experimental Option, Qt App Stage 1
+- Author: Claude Code
+- Status: committed on `feature/roadmap-0.2`
+- Summary:
+  - Verification: optional momentum source and a manufactured-solution order test (Roache
+    2002). Velocity and pressure converge at second order with central convection and
+    first order with upwind; van Leer gives about 1.85.
+  - Poiseuille error floor: the flow was not fully developed at the sample station. With
+    `entrance_length_factor` 4.5 and a velocity tolerance of 1e-10 the finest pair gives
+    an order of 1.995. No threshold and no solver code changed.
+  - Convection: van Leer TVD scheme (van Leer 1974, Sweby 1984), explicit like the others,
+    so the momentum matrix stays symmetric. Upwind stays the default. Leon approved the
+    new physics on 2026-12-23.
+  - `lgflow --check`, `output.vtk_format = binary`, and a release zip with only the DLLs
+    that are loaded. The operator checks use quadratic fields, because linear ones did not
+    notice a wrong face weighting.
+  - `LGFLOW_EXPERIMENTAL` (default OFF) fences Milestones 5 and 6. Linux GCC CI builds
+    with it ON.
+  - Config: numbers have to be read as a whole (`1e5` as an int gave 1), and an unknown
+    `solver.turbulence` is an error.
+  - `lgflow_app`, stage 1: Qt 6 Widgets, one settings table behind the tree, the form and
+    the validation, solver on a QThread, immutable snapshots to the UI at most 20 times a
+    second. Streamlines are contours of a least-squares stream function. `--screenshot`
+    renders the window to a PNG for checking the look.
+- Files changed:
+  - `src/solver`, `src/io`, `src/utils/Config.hpp`, `src/validate/SelfCheck.*`, `src/app/`,
+    `cmake/RuntimeDlls.cmake`, `CMakeLists.txt`, `tests/`, `.github/workflows/`
+- Validation:
+  - Release, MSVC, default options: 262 tests, 0 failures, 1 skipped (the four slow cases
+    269 s, the rest 18 s).
+  - Re = 1000 on 64 x 64: u/v L2 0.041/0.031 with van Leer, 0.103/0.124 with upwind.
+  - The files of a 500-iteration cavity run are byte-identical before and after the
+    `LGFLOW_EXPERIMENTAL` change.
+- Risks/TODOs:
+  - Not yet run on GCC, Clang or in the release workflow. `lgflow_app` is not in CI or the zip.
+  - No VTK reader has opened a binary `.vtu` yet.
+  - The app writes no result files yet (stage 2).

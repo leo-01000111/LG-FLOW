@@ -11,13 +11,31 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.1.0.
 - GUI case browser: `lgflow_ui` lists every structured `*.cfg` under `cases/`
   (unstructured `mesh.file` configs and ones without `mesh.Nx`/`mesh.Ny` are
   skipped), titled by the new optional `case.title` key, in a scrollable list.
+- Desktop app `lgflow_app` (Qt 6, optional), first stage: open, edit, run and view
+  structured cases, with light and dark appearance and two colour sets.
+- `van_leer` convection scheme, a bounded second-order TVD scheme.
+- `lgflow --check` self-test and `lgflow --help`.
+- `output.vtk_format = binary` for smaller, full-precision `.vtu` files.
+- Manufactured-solution order test (CTest `ManufacturedSolution`) and an optional
+  momentum source in the solver.
 - Release workflow: each `v*` tag gets a GitHub release with a Windows x64 zip
   of the executables, their DLLs and `cases/`.
+
+### Changed
+
+- The unstructured solver and the Spalart-Allmaras model are only built with
+  `-DLGFLOW_EXPERIMENTAL=ON`. In a default build `solver.turbulence = SA` is an error.
+- An unknown `solver.turbulence` value is an error; it used to run laminar.
+- The release zip carries only the DLLs that `lgflow_ui` loads.
 
 ### Fixed
 
 - `Config::get<std::string>` returned only the first word of a value with
   spaces; it now returns the whole value.
+- Numbers followed by other text are refused. `solver.max_iter = 1e5` used to be
+  read as 1.
+- `PoiseuilleChannel` sampled the profile before the flow was fully developed,
+  which hid second-order convergence on fine meshes.
 
 ## [0.1.0] - 2026-11-28
 
