@@ -13,7 +13,7 @@ The structured-grid solver is the main code path. It has unit tests, a
 manufactured-solution order test, and validation against Ghia et al. (1982) and
 plane Poiseuille flow. A second solver runs on unstructured meshes of triangles and
 quadrilaterals and is checked against the DFG cylinder benchmark. The Spalart-Allmaras
-turbulence model is not validated and is only built with `-DLGFLOW_EXPERIMENTAL=ON` (see [Project status](#project-status)).
+turbulence model of the structured solver is not validated and is only built with `-DLGFLOW_EXPERIMENTAL=ON` (see [Project status](#project-status)).
 
 ## Dependencies
 
@@ -310,6 +310,16 @@ The patches are `left`, `right`, `bottom`, `top` and `shape`, which is a wall un
 `bc.shape.type` says otherwise. `cases/cylinder` has two examples. The desktop app runs
 these cases too; it draws the result on a uniform grid, and Export results writes that grid.
 
+With `solver.turbulence = SA` a steady run uses the Spalart-Allmaras model. The first cells at
+the walls have to be thin, with y+ of about 1 or less, so for now it needs a mesh file with
+such layers. It does not work together with heat yet.
+
+| Key | Default | Description |
+|---|---|---|
+| `solver.turbulence` | `laminar` | `laminar` or `SA` |
+| `turbulence.inlet_ratio` | `3` | Spalart-Allmaras variable at inlets, relative to `solver.nu` |
+| `turbulence.alpha` | `0.7` | Under-relaxation of the model, in (0, 1] |
+
 With `heat.enabled = true` the solver also computes the temperature, and warm fluid rises
 (Boussinesq approximation). Without a mesh file or a shape it uses the rectangle of
 `mesh.Nx` x `mesh.Ny` cells.
@@ -544,7 +554,7 @@ Spalart-Allmaras closure functions. When Qt is found,
 its window with clicks and key presses, without needing a screen.
 
 A Release `ctest` run on 2026-12-24 (Windows, MSVC, default options, with Qt)
-passed all 350 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
+passed all 357 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
 `ctest -LE validation` skips every validation case, which is what the Debug CI jobs
 do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
@@ -598,6 +608,20 @@ not at hand.
 | 0.2 | 4.721 | 4.647 | 4.623 | 4.626 |
 | 1 | 4.597 | 4.527 | 4.503 | 4.506 |
 | 5 | 4.408 | 4.341 | 4.319 | 4.322 |
+
+### Flat plate, turbulent
+
+Boundary layer with the Spalart-Allmaras model at 5 million per unit length, compared with
+the skin friction coefficient at x = 0.97 of the
+[NASA Turbulence Modeling Resource](https://tmbwg.github.io/turbmodels/flatplate_sa.html).
+CTest `FlatPlate`, slow. NASA's codes ran at Mach 0.2; LG-Flow is incompressible.
+
+| | Cells | y+ | Skin friction |
+|---|---|---|---|
+| LG-Flow | 2 688 | 0.37 | 0.002728 |
+| LG-Flow | 10 752 | 0.19 | 0.002728 |
+| CFL3D, finest grid | | | 0.002706 |
+| FUN3D, finest grid | | | 0.002705 |
 
 ## Desktop app (`lgflow_app`)
 
@@ -719,7 +743,8 @@ generated from the `mesh.*` keys instead.
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
-| Spalart-Allmaras model with wall distance | Experimental, off by default. Implemented in the structured solver only. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
+| Spalart-Allmaras in the unstructured solver | Implemented for steady flow without heat, in `lgflow` with a mesh file. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`) |
+| Spalart-Allmaras in the structured solver | Experimental, off by default. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 
 <!-- TODO: author to add measured results for flat_plate once it has been run and checked against a reference. -->

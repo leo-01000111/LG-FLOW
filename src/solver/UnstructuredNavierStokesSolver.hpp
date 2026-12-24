@@ -4,6 +4,7 @@
 #include "io/VTKWriter.hpp"
 #include "mesh/UnstructuredField.hpp"
 #include "mesh/UnstructuredMesh.hpp"
+#include "solver/EddyViscosity.hpp"
 #include "solver/FaceGeometry.hpp"
 #include "solver/HeatTransfer.hpp"
 #include "solver/LeastSquaresGradient.hpp"
@@ -124,6 +125,8 @@ public:
     [[nodiscard]] double pressureAt(CellId cell, const Eigen::Vector2d& point) const;
     /** @brief The temperature equation; null without `heat.enabled`. */
     [[nodiscard]] const HeatTransfer* heat() const;
+    /** @brief The turbulence model; null in laminar flow. */
+    [[nodiscard]] const EddyViscosity* turbulence() const;
     /** @brief The mesh in use. */
     [[nodiscard]] const UnstructuredMesh& mesh() const;
     /** @brief Volume flux of every face, from owner to neighbour or outwards [m²/s]. */
@@ -151,6 +154,8 @@ private:
     /// Flux of the interpolated velocity, corrected for skewness with the current gradient.
     [[nodiscard]] double interpolatedFlux(const UnstructuredField<Eigen::Vector2d>& velocity,
                                           int face) const;
+    /// Molecular plus eddy viscosity at a face [m²/s].
+    [[nodiscard]] double viscosity(int face) const;
     [[nodiscard]] Eigen::Vector2d viscousFlux(int face) const;
 
     Config      m_config;
@@ -184,6 +189,7 @@ private:
     std::optional<LeastSquaresGradient> m_velocityGradient;
     std::optional<LeastSquaresGradient> m_pressureGradient;
     std::optional<HeatTransfer>         m_heat;
+    std::optional<EddyViscosity>        m_turbulence;
 
     std::optional<UnstructuredField<double>>          m_pressure;
     std::optional<UnstructuredField<Eigen::Vector2d>> m_velocity;

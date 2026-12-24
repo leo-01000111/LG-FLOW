@@ -3,6 +3,7 @@
 #include "io/GmshReader.hpp"
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
+#include "solver/Turbulence.hpp"
 #include "utils/Logger.hpp"
 
 #include <Eigen/IterativeLinearSolvers>
@@ -91,6 +92,13 @@ UnstructuredNavierStokesSolver::UnstructuredNavierStokesSolver(const Config& con
     m_timeScheme = time == "BDF2" ? TimeScheme::BDF2 : TimeScheme::STEADY;
     if (HeatTransfer::isEnabled(config))
         m_heat.emplace(config, m_convection == Convection::LINEAR_UPWIND);
+    if (requestsSpalartAllmaras(config))
+    {
+        require(m_timeScheme == TimeScheme::STEADY,
+                "solver.turbulence = SA only works in a steady run");
+        require(!m_heat, "solver.turbulence = SA does not work with heat yet");
+        m_turbulence.emplace(config, m_convection == Convection::LINEAR_UPWIND);
+    }
 }
 
 bool UnstructuredNavierStokesSolver::isNeeded(const Config& config)
@@ -143,6 +151,8 @@ void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh,
     if (m_heat)
         m_heat->initialize(m_mesh, m_geometry, m_faceType, m_timeScheme == TimeScheme::STEADY,
                            solid);
+    if (m_turbulence)
+        m_turbulence->initialize(m_mesh, m_geometry, m_faceType);
 
     m_pressure.emplace(m_mesh, 0.0);
     m_velocity.emplace(m_mesh, Eigen::Vector2d::Zero());
@@ -305,6 +315,11 @@ std::vector<double> UnstructuredNavierStokesSolver::facePressures() const
     return result;
 }
 
+double UnstructuredNavierStokesSolver::viscosity(int face) const
+{
+    return m_nu + (m_turbulence ? m_turbulence->atFace(face) : 0.0);
+}
+
 /// ν ∇u·S through a face: the part along d from the cell values, the rest from gradients.
 Eigen::Vector2d UnstructuredNavierStokesSolver::viscousFlux(int face) const
 {
@@ -315,14 +330,18 @@ Eigen::Vector2d UnstructuredNavierStokesSolver::viscousFlux(int face) const
     {
         const Eigen::Matrix2d gradient =
             (1.0 - g.weight) * (*m_gradU)[f.owner] + g.weight * (*m_gradU)[f.neighbour];
-        return m_nu * (g.diffusion * (u[f.neighbour] - u[f.owner]) + gradient * g.oblique);
+        Eigen::Vector2d result =
+            viscosity(face) * (g.diffusion * (u[f.neighbour] - u[f.owner]) + gradient * g.oblique);
+        if (m_turbulence)  // ν_t (∇u)ᵀ·S does not cancel, because ν_t varies
+            result += m_turbulence->atFace(face) * gradient.transpose() * g.area;
+        return result;
     }
     if (m_faceType[at(face)] == BoundaryType::OUTLET)
         return Eigen::Vector2d::Zero();
     const Eigen::Vector2d direct = g.diffusion * (m_faceVelocity[at(face)] - u[f.owner]);
     if (m_faceType[at(face)] == BoundaryType::SYMMETRY)
-        return m_nu * direct;  // normal component only: no shear stress
-    return m_nu * (direct + (*m_gradU)[f.owner] * g.oblique);
+        return viscosity(face) * direct;  // normal component only: no shear stress
+    return viscosity(face) * (direct + (*m_gradU)[f.owner] * g.oblique);
 }
 
 void UnstructuredNavierStokesSolver::solveMomentum()
@@ -357,7 +376,7 @@ void UnstructuredNavierStokesSolver::solveMomentum()
         const Eigen::Vector2d common = viscousFlux(f) - pressures[at(f)] / m_rho * g.area;
         residual[at(P)] += common - flux * (carried - u[face.owner]);
 
-        const double diffusion = m_nu * g.diffusion;
+        const double diffusion = viscosity(f) * g.diffusion;
         if (interior)
         {
             const int Q = toInt(face.neighbour);
@@ -406,20 +425,23 @@ void UnstructuredNavierStokesSolver::solveMomentum()
     matrix.setFromTriplets(entries.begin(), entries.end());
 
     // Solved for the change of u, so that a loose tolerance still converges fully.
-    Eigen::BiCGSTAB<Eigen::SparseMatrix<double, Eigen::RowMajor>> solver;
-    solver.setTolerance(MOMENTUM_REDUCTION);
-    solver.setMaxIterations(MOMENTUM_MAX_STEPS);
-    solver.compute(matrix);
     // Eigen 5 compares the residual norm with the tolerance itself, not relative to the
     // right-hand side as documented, so every system is scaled to a unit right-hand side.
-    const auto solveScaled = [&](const Eigen::VectorXd& rhs) -> Eigen::VectorXd {
-        const double scale = rhs.norm();
-        if (scale < TINY)
-            return Eigen::VectorXd::Zero(N);
-        return scale * solver.solve(rhs / scale);
+    Eigen::VectorXd dx = Eigen::VectorXd::Zero(N), dy = Eigen::VectorXd::Zero(N);
+    const auto      solveWith = [&](auto&& solver) {
+        solver.setTolerance(MOMENTUM_REDUCTION);
+        solver.setMaxIterations(MOMENTUM_MAX_STEPS);
+        solver.compute(matrix);
+        if (const double scale = rhsX.norm(); scale >= TINY)
+            dx = scale * solver.solve(rhsX / scale);
+        if (const double scale = rhsY.norm(); scale >= TINY)
+            dy = scale * solver.solve(rhsY / scale);
     };
-    const Eigen::VectorXd dx = solveScaled(rhsX);
-    const Eigen::VectorXd dy = solveScaled(rhsY);
+    using Matrix = Eigen::SparseMatrix<double, Eigen::RowMajor>;
+    if (m_turbulence)  // thin cells at the walls need more than a diagonal preconditioner
+        solveWith(Eigen::BiCGSTAB<Matrix, Eigen::IncompleteLUT<double>>());
+    else
+        solveWith(Eigen::BiCGSTAB<Matrix>());
     if (!dx.allFinite() || !dy.allFinite())
         throw std::runtime_error(
             "UnstructuredNavierStokesSolver: non-finite velocity in the momentum equation");
@@ -556,6 +578,8 @@ void UnstructuredNavierStokesSolver::iterate()
     if (m_heat)  // last, because it needs fluxes that conserve mass
         m_heat->solve(m_flux, m_timeScheme == TimeScheme::BDF2 ? std::optional(m_dt)
                                                                : std::nullopt);
+    if (m_turbulence)
+        m_turbulence->solve(m_flux, m_velocityGradient->compute(*m_velocity, m_faceVelocity));
     ++m_iteration;
 
     const UnstructuredField<Eigen::Vector2d> change = *m_velocity + before * (-1.0);
@@ -652,7 +676,8 @@ double UnstructuredNavierStokesSolver::continuityResidual() const { return m_con
 bool UnstructuredNavierStokesSolver::isConverged() const
 {
     return m_velResidual < m_tolerance && m_contResidual < m_toleranceContinuity
-           && temperatureResidual() < m_tolerance;
+           && temperatureResidual() < m_tolerance
+           && (!m_turbulence || m_turbulence->residual() < m_tolerance);
 }
 
 double UnstructuredNavierStokesSolver::temperatureResidual() const
@@ -664,6 +689,12 @@ const HeatTransfer* UnstructuredNavierStokesSolver::heat() const
 {
     checkInitialized("heat");
     return m_heat ? &*m_heat : nullptr;
+}
+
+const EddyViscosity* UnstructuredNavierStokesSolver::turbulence() const
+{
+    checkInitialized("turbulence");
+    return m_turbulence ? &*m_turbulence : nullptr;
 }
 
 bool UnstructuredNavierStokesSolver::isTransient() const

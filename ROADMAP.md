@@ -181,6 +181,17 @@ are not planned.
       conducting block of House, Beckermann and Smith (1990): within 0.5 % on 80 x 80 cells
       (`HeatedCavityBlock`).
 
+### Stage 3 in detail
+
+- [x] **Spalart-Allmaras, flat plate:** done 2026-12-24 in the unstructured solver. Skin
+      friction 0.8 % above the NASA reference (`FlatPlate`).
+- [ ] **Thin cells along walls** in the meshes LG-Flow makes itself, so that turbulent cases
+      need no mesh file. **M**
+- [ ] **Turbulence in the app**, with the eddy viscosity in the results. **S**
+- [ ] **NASA bump and NACA 0012.** **M**
+- [ ] **k-omega SST**, on the same cases. **M**
+- [ ] **Remove the experimental model** of the structured solver. **S**
+
 ### To decide
 
 - **3D view** (stage 4). VTK (BSD licence [8]) or own OpenGL code.
