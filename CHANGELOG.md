@@ -14,13 +14,16 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.1.0.
 - Desktop app `lgflow_app` (Qt 6.8, optional): edit, run and view structured cases,
   with a draggable section compared with Ghia et al. or Poiseuille, search, console,
   undo, run comparison, export, light and dark appearance and two colour sets.
+  On Windows the toolbar is the title bar. Panes can be hidden, case files dropped on
+  the window, and the layout and last case return at the next start.
+- Windows installer (`LG-Flow-<version>-setup.exe`), attached to releases beside the zip.
 - `van_leer` convection scheme, a bounded second-order TVD scheme.
 - `lgflow --check` self-test and `lgflow --help`.
 - `output.vtk_format = binary` for smaller, full-precision `.vtu` files.
 - Manufactured-solution order test (CTest `ManufacturedSolution`) and an optional
   momentum source in the solver.
-- Release workflow: each `v*` tag gets a GitHub release with a Windows x64 zip
-  of the executables, their DLLs and `cases/`.
+- Release workflow: each `v*` tag gets a GitHub release with the installer and a
+  Windows x64 zip of the executables, their DLLs and `cases/`.
 
 ### Changed
 

@@ -92,6 +92,32 @@ jobs:
         run: cmake --build build --config Release
       - name: Test
         run: ctest --test-dir build -C Release -LE slow --output-on-failure
+      # Runs started by hand also leave an installer to try the branch with.
+      - name: Package
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup could not be installed" }
+          }
+          ./packaging/windows/package.ps1
+          $setup = (Get-ChildItem build/package/*-setup.exe).FullName
+          $target = "$env:RUNNER_TEMP\LG Flow"
+          Start-Process $setup -Wait -ArgumentList '/VERYSILENT', '/CURRENTUSER', "/DIR=`"$target`""
+          # Without Qt on the PATH, so a missing DLL or plugin shows.
+          $env:PATH = ($env:PATH -split ';' | Where-Object { $_ -notmatch '\\Qt\\' }) -join ';'
+          Remove-Item Env:QT_PLUGIN_PATH -ErrorAction SilentlyContinue
+          $app = Start-Process "$target\lgflow_app.exe" -PassThru -Wait -ArgumentList `
+            '--screenshot', "$env:RUNNER_TEMP\app.png", '--run', '20'
+          if ($app.ExitCode -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\app.png")) {
+            throw "the installed app does not run"
+          }
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: windows-installer
+          path: build/package/*-setup.exe
 
   validation:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

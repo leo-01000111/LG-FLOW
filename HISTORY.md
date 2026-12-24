@@ -974,3 +974,26 @@ Rules:
   - `lgflow_app` shows the same u value (0.0075) for the 128 x 128 van Leer run.
 - Risks/TODOs:
   - The default tolerance of 1e-5 stops the Re = 1000 runs before the error has settled.
+
+## 2026-12-24 (Europe/Warsaw) - Integrated Title Bar and Windows Installer
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - On Windows the toolbar is the title bar (`src/app/ui/WindowFrame`). The window keeps the
+    system styles and only gives the title bar area to the client, so that snapping, shadow,
+    edge resizing and the system menu stay. Qt only imitates maximising a frameless window,
+    so maximising goes through the system.
+  - Panes can be hidden; layout, window position and last case are kept; case files can be
+    dropped on the window; the status line shows the run time; new application icon.
+  - `packaging/windows/package.ps1` builds the installer (Inno Setup 6) and the zip, also in
+    the release workflow and in CI runs started by hand.
+  - An installed copy uses the cases beside it and saves to `Documents\LG-Flow`.
+- Files changed:
+  - `src/app/`, `packaging/windows/`, `tests/test_app_window.cpp`, `.github/workflows/`
+- Validation:
+  - Quick tests in Release (MSVC): 0 failures.
+  - Window frame at 125 % and 150 % scaling: hit zones, maximise, restore, minimise and
+    restart from both states, checked through window messages.
+  - Installer: silent install, run without Qt on the PATH, install over itself, uninstall.
+- Risks/TODOs:
+  - The installer is not signed. An automatically hidden taskbar was not tested.

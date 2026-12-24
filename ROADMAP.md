@@ -52,7 +52,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 
 Done 2026-11-28: GPL licence, CI (green on GCC, Clang and MSVC on its first run),
 this roadmap, the changelog, tag `v0.1.0`, and the release workflow
-(`.github/workflows/release.yml`) that attaches a Windows x64 zip to each tag's release.
+(`.github/workflows/release.yml`) that attaches a Windows installer and zip to each tag's release.
 
 - [ ] The README's two `TODO` notes: the SFML 3 install route (vcpkg port, Linux and
       macOS packages) and measured results for `channel_unstruct` and `flat_plate` (the
@@ -110,10 +110,13 @@ leaves the option once it is validated.
 ## 6. Desktop app
 
 Done 2026-12-24: `lgflow_app` with the features of the approved prototype
-(`design/lgflow-ui/`, outside this repository), in CI and in the release zip.
+(`design/lgflow-ui/`, outside this repository), in CI and in the release zip. An
+integrated title bar and a Windows installer (`packaging/windows/`) followed the same day.
 
 - [ ] **Use it on a real screen for a while** (high-DPI, the Open, Save and Export
       dialogs) and collect what is awkward. **S**
+- [ ] **Sign the installer**, so that Windows does not warn about it. Needs a certificate,
+      which costs money (*ask first*). **S**
 - [ ] **Drag report:** the force on a wall, from the pressure and shear on its faces. The
       prototype shows it, the solver does not compute it yet (*new physics: ask first*). **M**
 - [ ] **Remove `lgflow_ui` and SFML** once Leon is happy with the app. **S**

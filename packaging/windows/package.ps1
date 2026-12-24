@@ -1,0 +1,93 @@
+<#
+.SYNOPSIS
+Packs a Release build into an installer and a zip.
+
+.DESCRIPTION
+Writes LG-Flow-<version>-setup.exe (the desktop app and the command-line
+programs) and lgflow-<version>-windows-x64.zip (the same plus the older
+lgflow_ui, when it was built). Needs windeployqt and Inno Setup 6.
+
+.EXAMPLE
+powershell -ExecutionPolicy Bypass -File packaging\windows\package.ps1
+#>
+param(
+    [string]$Version,
+    [string]$BuildDir = 'build',
+    [string]$OutDir = 'build/package',
+    [switch]$RequireUi
+)
+$ErrorActionPreference = 'Stop'
+Set-Location (Join-Path $PSScriptRoot '..\..')
+
+$cmake = [regex]::Match((Get-Content CMakeLists.txt -Raw), 'project\(LG-Flow VERSION ([\d.]+)')
+$number = $cmake.Groups[1].Value
+if (-not $Version) {
+    # Not a release: the commit tells which build it is.
+    $Version = "$number-" + (git rev-parse --short HEAD)
+}
+
+function Find-Tool($name, $places) {
+    $command = Get-Command $name -ErrorAction SilentlyContinue
+    if ($command) { return $command.Source }
+    foreach ($place in $places) { if ($place -and (Test-Path $place)) { return $place } }
+    throw "$name was not found"
+}
+
+$qt = Select-String "$BuildDir/CMakeCache.txt" -Pattern '^Qt6_DIR:[^=]*=(.*)/lib/cmake/Qt6$' |
+    ForEach-Object { $_.Matches[0].Groups[1].Value }
+$windeployqt = Find-Tool 'windeployqt' @("$qt/bin/windeployqt.exe")
+$iscc = Find-Tool 'iscc' @(
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe",
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe")
+
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+$OutDir = (Resolve-Path $OutDir).Path
+$name = "lgflow-$Version-windows-x64"
+$stage = Join-Path $OutDir $name
+if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+New-Item -ItemType Directory $stage | Out-Null
+
+foreach ($exe in 'lgflow', 'lgflow_app', 'lgflow_validate_lid') {
+    $source = "$BuildDir/Release/$exe.exe"
+    if (-not (Test-Path $source)) { throw "missing $source (is Qt found?)" }
+    Copy-Item $source $stage
+}
+# Qt's DLLs and the plugins, which are loaded by name and live in subfolders.
+& $windeployqt --no-translations --no-compiler-runtime --no-system-d3d-compiler `
+    --no-opengl-sw --verbose 0 "$stage/lgflow_app.exe" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed' }
+
+# App-local MSVC runtime, so no Visual C++ Redistributable install is needed.
+$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
+$crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory |
+    Sort-Object FullName | Select-Object -Last 1
+if (-not $crt) { throw 'MSVC runtime redist folder not found' }
+Copy-Item "$($crt.FullName)\*.dll" $stage
+
+Copy-Item -Recurse cases $stage
+# These two need a build with LGFLOW_EXPERIMENTAL.
+Remove-Item -Recurse "$stage/cases/flat_plate", "$stage/cases/channel_unstruct"
+Copy-Item LICENSE, README.md, CHANGELOG.md, THIRD-PARTY.md $stage
+New-Item -ItemType Directory "$stage/licenses" | Out-Null
+Copy-Item src/app/fonts/OFL-*.txt "$stage/licenses"
+
+& $iscc /Qp "/DAppVersion=$Version" "/DAppNumber=$number" "/DStage=$stage" "/O$OutDir" `
+    packaging/windows/lgflow.iss
+if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
+
+# The older SFML window is only in the zip, with the DLLs the build put beside it.
+if (Test-Path "$BuildDir/Release/lgflow_ui.exe") {
+    Copy-Item "$BuildDir/Release/lgflow_ui.exe" $stage
+    Get-ChildItem "$BuildDir/Release" -Filter *.dll |
+        Where-Object { $_.Name -notlike 'gtest*' -and $_.Name -notlike 'gmock*' -and
+                       -not (Test-Path (Join-Path $stage $_.Name)) } |
+        Copy-Item -Destination $stage
+} elseif ($RequireUi) {
+    throw 'lgflow_ui.exe was not built (is SFML found?)'
+}
+$zip = "$stage.zip"
+if (Test-Path $zip) { Remove-Item $zip }
+Compress-Archive -Path $stage -DestinationPath $zip
+Get-ChildItem $OutDir -File | Where-Object { $_.Name -like "*$Version*" } |
+    ForEach-Object { '{0}  {1:n1} MB' -f $_.FullName, ($_.Length / 1MB) }

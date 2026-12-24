@@ -1,7 +1,7 @@
 # Third-party software
 
-LG-Flow is licensed under GPL-3.0-or-later (see `LICENSE`). The Windows zip also
-contains or links the following.
+LG-Flow is licensed under GPL-3.0-or-later (see `LICENSE`). The Windows installer
+and zip also contain or links the following.
 
 | Software | Used by | Licence | Source |
 |---|---|---|---|

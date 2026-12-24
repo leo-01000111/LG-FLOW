@@ -500,9 +500,27 @@ residual plot.
 - **Export results** writes `result.vtu` and `history.csv` to a chosen folder. Nothing is
   written during a run, so use `lgflow` for snapshots.
 
-F5 starts a run and Shift+F5 stops it. Preferences has a light and a dark appearance and
+F5 starts a run and Shift+F5 stops it. Ctrl+B, Ctrl+J and Ctrl+Alt+B hide the tree, the
+lower pane and the settings. A `.cfg` file can be dropped on the window. On Windows the
+toolbar doubles as the title bar; elsewhere the window manager draws its own. Preferences has a light and a dark appearance and
 two colour sets, Cool and Warm. The fonts are Atkinson Hyperlegible Next and Mono, under
 the SIL Open Font License (`src/app/fonts/`).
+
+### Installing on Windows
+
+`LG-Flow-<version>-setup.exe` installs the app, the command-line programs and the example
+cases, with a Start menu entry and an uninstaller. It needs no administrator rights unless
+it is installed for all users. Cases saved from the installed app go to `Documents\LG-Flow`
+by default, since an update replaces the example cases. The installer is not signed, so
+Windows may show a SmartScreen warning.
+
+To build it from a Release build with Qt, with [Inno Setup 6](https://jrsoftware.org/isinfo.php):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File packaging\windows\package.ps1
+```
+
+The installer and a zip are written to `build\package`.
 
 ## Older GUI (`lgflow_ui`)
 

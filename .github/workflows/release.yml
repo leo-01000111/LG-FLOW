@@ -1,6 +1,6 @@
 name: Release
 
-# Builds the Windows x64 zip for a version tag and attaches it to the tag's
+# Builds the Windows installer and zip for a version tag and attaches them to the tag's
 # GitHub release, creating the release from the CHANGELOG section if needed.
 # Run it by hand (workflow_dispatch) to build an existing tag again.
 on:
@@ -17,7 +17,7 @@ permissions:
 
 jobs:
   windows-zip:
-    name: windows x64 zip
+    name: windows installer and zip
     runs-on: windows-latest
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
@@ -60,53 +60,25 @@ jobs:
       - name: Test
         run: ctest --test-dir build -C Release -LE slow --output-on-failure
 
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "Inno Setup could not be installed" }
+          }
       - name: Package
         shell: pwsh
         run: |
           $version = $env:TAG.TrimStart('v')
-          $name = "lgflow-$version-windows-x64"
-          $out = Join-Path $env:GITHUB_WORKSPACE $name
-          New-Item -ItemType Directory -Force $out | Out-Null
-
-          $exes = 'lgflow', 'lgflow_app', 'lgflow_ui', 'lgflow_validate_lid'
-          foreach ($exe in $exes) {
-            $src = "build/Release/$exe.exe"
-            if (-not (Test-Path $src)) { throw "missing $src (are Qt and SFML found?)" }
-            Copy-Item $src $out
-          }
-          # Runtime DLLs copied next to the executables by the build (SFML and
-          # its freetype chain); the test-only GoogleTest DLLs stay out.
-          Get-ChildItem build/Release -Filter *.dll |
-            Where-Object { $_.Name -notlike 'gtest*' -and $_.Name -notlike 'gmock*' } |
-            Copy-Item -Destination $out
-
-          # Qt's plugins, which are loaded by name and live in subfolders.
-          windeployqt --no-translations --no-compiler-runtime --no-system-d3d-compiler `
-            --no-opengl-sw "$out/lgflow_app.exe"
-          if ($LASTEXITCODE -ne 0) { throw "windeployqt failed" }
-
-          # App-local MSVC runtime, so no Visual C++ Redistributable install is needed.
-          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-          $crt = Get-ChildItem "$vs\VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT" -Directory |
-            Sort-Object FullName | Select-Object -Last 1
-          if (-not $crt) { throw "MSVC runtime redist folder not found" }
-          Copy-Item "$($crt.FullName)\*.dll" $out
-
-          Copy-Item -Recurse cases $out
-          # These two need a build with LGFLOW_EXPERIMENTAL.
-          Remove-Item -Recurse "$out/cases/flat_plate", "$out/cases/channel_unstruct"
-          Copy-Item LICENSE, README.md, CHANGELOG.md, THIRD-PARTY.md $out
-          New-Item -ItemType Directory -Force "$out/licenses" | Out-Null
-          Copy-Item src/app/fonts/OFL-*.txt "$out/licenses"
-
-          Compress-Archive -Path $out -DestinationPath "$name.zip"
-          "ZIP=$name.zip" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-          Get-ChildItem $out | Format-Table Name, Length
+          ./packaging/windows/package.ps1 -Version $version -RequireUi
+          "ZIP=build/package/lgflow-$version-windows-x64.zip" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "SETUP=build/package/LG-Flow-$version-setup.exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Smoke-test the packaged CLI
         shell: pwsh
         run: |
-          $dir = "lgflow-$($env:TAG.TrimStart('v'))-windows-x64"
+          $dir = "build/package/lgflow-$($env:TAG.TrimStart('v'))-windows-x64"
           # lgflow_ui needs a window, so check its DLLs are all there instead.
           cmake "-DEXE=$PWD/$dir/lgflow_ui.exe" -P cmake/RuntimeDlls.cmake
           if ($LASTEXITCODE -ne 0) { throw "lgflow_ui.exe has missing DLLs in the package" }
@@ -133,8 +105,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ZIP }}
-          path: ${{ env.ZIP }}
+          name: windows-x64
+          path: |
+            ${{ env.ZIP }}
+            ${{ env.SETUP }}
 
       - name: Release notes from CHANGELOG.md
         shell: pwsh
@@ -152,7 +126,7 @@ jobs:
         run: |
           gh release view $env:TAG *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:TAG $env:ZIP --clobber
+            gh release upload $env:TAG $env:ZIP $env:SETUP --clobber
           } else {
-            gh release create $env:TAG $env:ZIP --verify-tag --title "LG-Flow $($env:TAG.TrimStart('v'))" --notes-file notes.md
+            gh release create $env:TAG $env:ZIP $env:SETUP --verify-tag --title "LG-Flow $($env:TAG.TrimStart('v'))" --notes-file notes.md
           }
