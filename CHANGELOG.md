@@ -2,9 +2,11 @@
 
 All notable changes to LG-Flow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version has a
-single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.1.0.
+single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.2.0.
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-24
 
 ### Added
 
@@ -34,7 +36,7 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.1.0.
   before, 0.013 now, same solution). The limits are tightened to match, and
   `centerline.csv` now includes the wall values.
 - An unknown `solver.turbulence` value is an error; it used to run laminar.
-- The release zip carries only the DLLs that `lgflow_ui` loads.
+- The release zip carries only the DLLs that its programs load.
 
 ### Fixed
 

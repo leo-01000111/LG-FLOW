@@ -30,8 +30,8 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 | 4. Accuracy | 0 | |
 | 5. Experimental code (Milestones 5 and 6) | 5 | not extended without being asked |
 | 6. Desktop app | 3 | use it on a real screen |
-| 7. Site | 2 | put `lgflow.leongorecki.eu` online |
-| 8. Towards an open workbench | 7 stages | agree on it, then stage 1 |
+| 7. Site | 1 | documentation pages |
+| 8. Towards an open workbench | 7 stages | stage 1, forces on walls |
 
 ---
 
@@ -126,12 +126,10 @@ integrated title bar and a Windows installer (`packaging/windows/`) followed the
 
 The front page is in `site/`, published by `.github/workflows/pages.yml`.
 
-- [ ] **Go live:** the DNS record, the Pages setting, and the redirect from the old project
-      page. The download button needs release 0.2.0, the first one with the app. **S**
 - [ ] **Documentation pages:** install, first case, the config reference, and a validation
       page with the Ghia and Poiseuille plots and the manufactured-solution result. **M**
 
-## 8. Towards an open workbench (*proposed 2026-12-24, not agreed yet*)
+## 8. Towards an open workbench (*Decided 2026-12-24*)
 
 The long-term aim is an open-source counterpart to Ansys. Ansys is a family of separate
 products: Fluent and CFX for flow, Mechanical and LS-DYNA for structures, Maxwell and HFSS
@@ -148,7 +146,8 @@ LG-Flow aims at.
 - A stage is done when its benchmark runs in CTest with a fixed limit, and the feature can
   be used from the app. Code without a benchmark stays behind `LGFLOW_EXPERIMENTAL`.
 - Flow and heat are solved by LG-Flow's own code. Geometry kernels and mesh generators are
-  not rewritten: existing ones are used.
+  not rewritten: existing ones are used. Meshes come from Gmsh (GPL version 2 or later [7]),
+  approved as a dependency with this plan.
 - Each stage ends in a release.
 
 | Stage | Adds | Done when | Size |
@@ -175,12 +174,10 @@ are not planned.
 - [ ] **Time-accurate mode:** second order in time, checked with a decaying Taylor-Green
       vortex, then the cylinder at Re = 100. **M**
 - [ ] **Shapes in the app:** place a circle, a rectangle or an imported outline in the domain
-      and mesh it. Needs a mesh generator, see below. **L**
+      and mesh it. **L**
 
 ### To decide
 
-- **Mesh generator** (stage 1). Proposed: Gmsh, GPL version 2 or later [7], compatible with
-  this project's licence. It also covers 3D and STEP files in stage 5.
 - **3D view** (stage 4). VTK (BSD licence [8]) or own OpenGL code.
 - **Structures** (stage 6). Own finite elements, or CalculiX run in the background.
 
