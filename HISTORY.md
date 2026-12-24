@@ -1147,3 +1147,17 @@ Rules:
 - Risks/TODOs:
   - Not compared with a published case of flow around a conducting solid.
   - `cases/heated_block` took 95 s here, against 28 s without heat.
+
+## 2026-12-24 (Europe/Warsaw) - Cavity with a Conducting Block
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `HeatedCavityBlock` compares flow and conduction in a solid together with House, Beckermann
+    and Smith (1990) at Ra = 10^5.
+  - The release workflow keeps its vcpkg cache after a failed run, and shares it between tags
+    when started from main.
+- Validation:
+  - Nusselt numbers 4.647, 4.527 and 4.341 on 80 x 80 cells for conductivity ratios 0.2, 1 and
+    5; reference 4.626, 4.506 and 4.322.
+- Risks/TODOs:
+  - The reference values come from a quotation of the paper's Table 3, not the paper itself.

@@ -139,4 +139,6 @@ add_test(NAME CylinderRe100 COMMAND lgflow_unstructured_validation --gtest_filte
 add_test(NAME UnstructuredChannel
     COMMAND lgflow_unstructured_validation --gtest_filter=UnstructuredChannel.*)
 add_test(NAME HeatedCavity COMMAND lgflow_unstructured_validation --gtest_filter=HeatedCavity.*)
-set_tests_properties(CylinderRe20 CylinderRe100 HeatedCavity UnstructuredChannel PROPERTIES TIMEOUT 1200 LABELS "slow;validation")
+add_test(NAME HeatedCavityBlock
+    COMMAND lgflow_unstructured_validation --gtest_filter=HeatedCavityBlock.*)
+set_tests_properties(CylinderRe20 CylinderRe100 HeatedCavity HeatedCavityBlock UnstructuredChannel PROPERTIES TIMEOUT 1200 LABELS "slow;validation")

@@ -177,9 +177,9 @@ are not planned.
       (`HeatedCavity`).
 - [x] **Conduction in solids:** done 2026-12-24, in the solver and the app. Exact for two slabs
       in series; checked for a disc with a heat source.
-- [ ] **Benchmark for flow and a conducting solid together:** a published case, such as the
-      cavity with a conducting block of House, Beckermann and Smith (1990). Its values still
-      have to be found. **S**
+- [x] **Benchmark for flow and a conducting solid together:** done 2026-12-24. Cavity with a
+      conducting block of House, Beckermann and Smith (1990): within 0.5 % on 80 x 80 cells
+      (`HeatedCavityBlock`).
 
 ### To decide
 

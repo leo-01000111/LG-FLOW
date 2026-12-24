@@ -587,6 +587,18 @@ Nusselt numbers of de Vahl Davis (1983), Int. J. Numer. Methods Fluids 3(3), 249
 | 10⁵ | 4.611 | 4.544 | 4.522 | 4.519 |
 | 10⁶ | 9.406 | 8.975 | 8.831 | 8.800 |
 
+With a conducting square block of half the side in the middle, at Ra = 10⁵ (CTest
+`HeatedCavityBlock`). The reference is Table 3 of House, Beckermann and Smith (1990),
+Numer. Heat Transfer A 18, 213-225, as quoted in
+[another project](https://github.com/tangency-labs/fieldcraft/pull/609); the paper itself was
+not at hand.
+
+| Block / fluid conductivity | 40 x 40 | 80 x 80 | Extrapolated | Reference |
+|---|---|---|---|---|
+| 0.2 | 4.721 | 4.647 | 4.623 | 4.626 |
+| 1 | 4.597 | 4.527 | 4.503 | 4.506 |
+| 5 | 4.408 | 4.341 | 4.319 | 4.322 |
+
 ## Desktop app (`lgflow_app`)
 
 `lgflow_app` is the Qt 6 app. It opens the structured cases under `cases/` or any
@@ -706,7 +718,7 @@ generated from the `mesh.*` keys instead.
 | Desktop app (`lgflow_app`) | Implemented for structured cases, with window tests (`LgflowAppWindow`) |
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
-| Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`; conduction in solids checked against exact solutions only |
+| Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
 | Spalart-Allmaras model with wall distance | Experimental, off by default. Implemented in the structured solver only. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 

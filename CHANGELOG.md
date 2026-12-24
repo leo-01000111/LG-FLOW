@@ -6,6 +6,11 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.4.0.
 
 ## [Unreleased]
 
+### Added
+
+- Heated cavity with a conducting block compared with House, Beckermann and Smith (1990),
+  CTest `HeatedCavityBlock`.
+
 ## [0.4.0] - 2026-12-24
 
 ### Added
