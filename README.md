@@ -1,5 +1,7 @@
 # LG-Flow: 2D incompressible Navier-Stokes CFD solver
 
+Website: <https://lgflow.leongorecki.eu>
+
 LG-Flow is a research and teaching code for 2D incompressible viscous flow. It
 uses the finite volume method with SIMPLE (Semi-Implicit Method for
 Pressure-Linked Equations) pressure-velocity coupling on a collocated grid:

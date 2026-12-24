@@ -1,0 +1,80 @@
+/* Colours are the app's own: design/lgflow-ui/palettes.js and src/app/ui/Style.cpp. */
+@font-face{font-family:"AH Next";src:url(fonts/AtkinsonHyperlegibleNext-Regular.ttf);font-weight:400;font-display:swap}
+@font-face{font-family:"AH Next";src:url(fonts/AtkinsonHyperlegibleNext-Bold.ttf);font-weight:700;font-display:swap}
+@font-face{font-family:"AH Mono";src:url(fonts/AtkinsonHyperlegibleMono-Regular.ttf);font-display:swap}
+:root{color-scheme:light dark;
+--ground:light-dark(#b9bebd,#121617);--chrome:light-dark(#d3d7d5,#23292b);--panel:light-dark(#e8eae8,#2b3234);--field:light-dark(#fcfcfb,#191e20);
+--line:light-dark(#a7aeac,#465053);--ink:light-dark(#171c1f,#e9edec);--ink2:light-dark(#4b5458,#a9b3b4);--dye:light-dark(#b8125f,#ff6aa8);--wash:light-dark(#f3d3e1,#54263b);--ondye:light-dark(#fff,#2a0714)}
+:root[data-pal=warm]{--ground:light-dark(#c2c2c2,#000);--chrome:light-dark(#e3e3e3,#1b1b1b);--panel:light-dark(#f4f4f4,#242424);--field:light-dark(#fff,#101010);
+--line:light-dark(#b0b0b0,#4a4a4a);--ink:light-dark(#141414,#f0f0f0);--ink2:light-dark(#525252,#b0b0b0);--dye:light-dark(#1746cf,#8dabff);--wash:light-dark(#d5dffb,#23356e);--ondye:light-dark(#fff,#07153f)}
+:root[data-mode=light]{color-scheme:light}:root[data-mode=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:64px;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--panel);color:var(--ink);font:400 18px/1.55 "AH Next",system-ui,sans-serif}
+a{color:inherit;text-underline-offset:.18em;text-decoration-thickness:1px}a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--dye);outline-offset:2px}
+h1,h2,h3,p,dl,dd,figure,fieldset{margin:0;padding:0;border:0}
+h1,h2{line-height:1.05;letter-spacing:-.02em;text-wrap:balance}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.skip{position:absolute;left:-999px}.skip:focus{left:8px;top:8px;z-index:9;background:var(--field);padding:8px 12px}
+/* The bar is the app's title bar. */
+.bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:28px;height:52px;padding:0 20px;background:var(--chrome);border-bottom:1px solid var(--line);font-size:16px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;text-decoration:none}.brand svg{width:26px}.mid{fill:var(--dye)}
+.bar nav{display:flex;gap:22px}.bar nav a{text-decoration:none}.bar nav a:hover{text-decoration:underline}
+.look{margin-left:auto;display:flex;gap:8px}
+.btn,.seg button,.seg label span{font:inherit;color:inherit;cursor:pointer}
+.btn{display:inline-block;background:var(--field);border:1px solid var(--line);border-radius:2px;padding:4px 14px;text-decoration:none}
+.btn:hover{border-color:var(--ink)}
+.btn.solid{background:var(--ink);border-color:var(--ink);color:var(--field)}
+.seg{display:inline-flex}.seg label{position:relative}.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.seg button,.seg label span{display:block;background:var(--field);border:1px solid var(--line);border-radius:0;padding:4px 12px}
+.seg>*+*{margin-left:-1px}
+.seg input:checked+span,.seg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--field)}
+.seg input:focus-visible+span{outline:3px solid var(--dye);outline-offset:2px}
+/* Hero: the flow and its profile share one height, so heights line up across them. */
+.hero{display:grid;grid-template-columns:minmax(300px,1fr) minmax(0,900px);background:var(--field);border-bottom:1px solid var(--line)}
+.pitch{padding:72px 40px 40px 48px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;justify-content:center;gap:24px}
+.pitch h1{font-size:clamp(40px,4.3vw,68px)}.pitch p{max-width:34em}
+.acts{display:flex;flex-wrap:wrap;gap:10px}.acts .btn{padding:9px 18px}
+.rig{display:grid;grid-template-columns:minmax(0,1.42fr) minmax(0,1fr);gap:0 32px;padding:24px 40px 22px 32px;align-items:start}
+.cap{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px;margin-bottom:34px;font-size:16px;white-space:nowrap}
+.cap .seg{font-size:15px}.cap .seg button{padding:2px 10px}
+.view{position:relative;aspect-ratio:1;border:1px solid var(--ink);border-top:6px solid var(--dye)}
+.view canvas{position:absolute;inset:0;width:100%;height:100%}
+.lid{position:absolute;left:50%;bottom:calc(100% + 6px);transform:translateX(-50%);background:var(--dye);color:var(--ondye);font-weight:700;font-size:14px;line-height:1;padding:5px 9px;white-space:nowrap}
+.cut{position:absolute;top:0;bottom:0;left:50%;width:0;border-left:2px dashed #fff;pointer-events:none}
+#x{appearance:none;display:block;width:calc(100% + 24px);margin:0 -12px;height:32px;background:none;cursor:ew-resize}
+#x::-webkit-slider-thumb{appearance:none;width:24px;height:24px;border:0;background:var(--dye);clip-path:polygon(50% 0,100% 80%,0 80%)}
+#x::-moz-range-thumb{width:24px;height:24px;border:0;border-radius:0;background:var(--dye);clip-path:polygon(50% 0,100% 80%,0 80%)}
+#x:focus-visible{outline-offset:-2px}
+.view{touch-action:pan-y;cursor:ew-resize}
+#plot{display:block;width:100%;overflow:visible}
+#plot text{font:14px "AH Mono",monospace;fill:var(--ink2)}
+.axis{text-align:center;font-size:15px;color:var(--ink2);margin-top:26px}
+figcaption{grid-column:1/-1;font-size:16px;color:var(--ink2);margin-top:14px}#note{color:var(--ink);font-weight:700}
+section:not(.hero){padding:88px 48px;border-bottom:1px solid var(--line)}
+section:not(.hero)>*{max-width:1240px;margin-inline:auto}
+.head{display:grid;grid-template-columns:1fr 1.6fr;gap:16px 48px;align-items:start;margin-bottom:44px!important}
+h2{font-size:clamp(32px,3.4vw,48px)}.head p{font-size:20px;max-width:36em}
+#app{background:var(--ground)}
+.shot{display:block}.shot img{display:block;width:100%;height:auto;border:1px solid var(--line)}
+.facts{display:grid;grid-template-columns:repeat(4,1fr);gap:28px 36px;margin-top:32px!important}
+dt,h3{font-weight:700;font-size:20px;line-height:1.3}dd,.stages p{font-size:17px}
+#accuracy{background:var(--field)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:620px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:11px 16px;border-bottom:1px solid var(--line)}th:first-child{text-align:left;padding-left:12px}tbody th{font-weight:400}
+td{white-space:nowrap}
+.best{background:var(--wash)}.best td,.best th{font-weight:700}
+.text{margin-top:32px!important}.text p{max-width:42em}.text p+p{margin-top:14px}
+.stages{list-style:none;padding:0;counter-reset:s;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:36px}
+.stages li{counter-increment:s;padding-left:38px;position:relative}
+.stages li::before{content:counter(s);position:absolute;left:0;top:0;font-weight:700;font-size:20px;line-height:1.3;color:var(--dye)}
+footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px 40px;padding:28px 48px;background:var(--chrome);font-size:16px}footer a+a{margin-left:18px}
+@media (max-width:1280px){.hero{grid-template-columns:1fr}.pitch{padding:56px 32px 40px;border-right:0;border-bottom:1px solid var(--line)}.rig{padding:24px 32px}.facts{grid-template-columns:1fr 1fr}}
+@media (max-width:700px){
+body{font-size:17px}.bar{flex-wrap:wrap;height:auto;padding:8px 16px;gap:4px 16px;position:static}.bar nav{order:3;width:100%;gap:20px}.bar nav a{padding:6px 0}
+.pitch{padding:40px 16px 32px}.rig{grid-template-columns:1fr;padding:20px 16px}.cap{flex-wrap:wrap}.cap .seg button{padding:6px 12px}.prof{margin-top:20px}.prof .cap{margin-bottom:12px}
+section:not(.hero){padding:56px 16px}.head{grid-template-columns:1fr;margin-bottom:28px!important}.head p{font-size:18px}.facts{grid-template-columns:1fr}
+.shot{overflow-x:auto}.shot img{width:900px;max-width:none}table{min-width:0;font-size:15px}th,td{padding:9px 5px}th:first-child{padding-left:6px}footer{padding:24px 16px}footer a+a{margin-left:0}footer a{margin-right:16px;display:inline-block;padding:4px 0}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}

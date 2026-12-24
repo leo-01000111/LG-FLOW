@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en" data-pal="cool">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LG-Flow: an open-source flow simulator</title>
+<meta name="description" content="LG-Flow solves two-dimensional laminar flow in a desktop app you can read, change and check. Free and open source, for Windows and from source on Linux.">
+<link rel="canonical" href="https://lgflow.leongorecki.eu/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="LG-Flow: an open-source flow simulator">
+<meta property="og:description" content="Two-dimensional laminar flow in a desktop app, checked against published results.">
+<meta property="og:url" content="https://lgflow.leongorecki.eu/">
+<meta property="og:image" content="https://lgflow.leongorecki.eu/assets/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script>
+(function(){var r=document.documentElement;try{var p=localStorage.pal,m=localStorage.mode;if(p)r.dataset.pal=p;if(m)r.dataset.mode=m}catch(e){}})();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/" aria-label="LG-Flow home">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 2h5v1.75H2zM2 4.5h9v1.75H2zM2 9.5h9v1.75H2zM2 12h5v1.75H2z"/><path class="mid" d="M2 7h12v1.75H2z"/></svg>
+    LG-Flow</a>
+  <nav aria-label="Main">
+    <a href="#app">App</a>
+    <a href="#accuracy">Accuracy</a>
+    <a href="#roadmap">Roadmap</a>
+    <a href="https://github.com/leo-01000111/LG-FLOW">GitHub</a>
+  </nav>
+  <div class="look">
+    <fieldset class="seg"><legend class="sr">Colours</legend>
+      <label><input type="radio" name="pal" value="cool" checked><span>Cool</span></label>
+      <label><input type="radio" name="pal" value="warm"><span>Warm</span></label>
+    </fieldset>
+    <button class="btn" id="mode" type="button">Dark</button>
+  </div>
+</header>
+
+<main id="main">
+<section class="hero">
+  <div class="pitch">
+    <h1>Solve a flow. Then check it.</h1>
+    <p>LG-Flow is a free, open-source flow simulator. It solves two-dimensional laminar flow in a desktop app, and draws published results over yours, so you can see how far to trust them.</p>
+    <p class="acts"><a class="btn solid" href="https://github.com/leo-01000111/LG-FLOW/releases/latest">Download for Windows</a>
+    <a class="btn" href="https://github.com/leo-01000111/LG-FLOW#build-instructions">Build from source</a></p>
+  </div>
+  <figure class="rig">
+    <div class="flow">
+      <p class="cap"><b id="fname">Speed, m/s</b>
+        <span class="seg" role="group" aria-label="Quantity shown">
+          <button type="button" data-f="speed" aria-pressed="true">Speed</button><button type="button" data-f="u" aria-pressed="false">u</button><button type="button" data-f="v" aria-pressed="false">v</button><button type="button" data-f="p" aria-pressed="false">Pressure</button>
+        </span></p>
+      <div class="view">
+        <canvas id="field" role="img" aria-label="Flow in a square box whose lid slides to the right, forming one large vortex and two small ones in the lower corners"></canvas>
+        <canvas id="tracers" aria-hidden="true"></canvas>
+        <div class="lid">Lid, 1 m/s</div>
+        <div class="cut" id="cut"></div>
+      </div>
+      <input id="x" type="range" min="0" max="1" step="0.005" value="0.5" aria-label="Section position across the box, in metres">
+    </div>
+    <div class="prof">
+      <p class="cap"><b id="where">Section at x = 0.50 m</b></p>
+      <svg id="plot" viewBox="0 0 300 400" preserveAspectRatio="none" role="img" aria-label="Horizontal velocity along the section line"></svg>
+      <p class="axis"><span>Horizontal velocity, m/s</span></p>
+    </div>
+    <figcaption><span id="note">&nbsp;</span> Solved with LG-Flow on 128 × 128 cells at Re = 1000. Drag the line across the box.</figcaption>
+  </figure>
+</section>
+
+<section id="app">
+  <div class="head">
+    <h2>The app</h2>
+    <p>Every setting of a case sits in one tree. The flow, a section through it and the residuals update while the solver runs.</p>
+  </div>
+  <picture class="shot">
+    <img id="shot" src="assets/app-cool-light.webp" width="1440" height="900" loading="lazy" alt="The LG-Flow window: case tree on the left, flow and section plot in the middle, residuals below, settings on the right">
+  </picture>
+  <dl class="facts">
+    <div><dt>Set up</dt><dd>Mesh, fluid, walls, inlets and outlets. A wrong value is explained next to its field before you can run.</dd></div>
+    <div><dt>Look inside</dt><dd>Speed, velocity, pressure and vorticity, with streamlines, vectors and a section line you can drag.</dd></div>
+    <div><dt>Compare</dt><dd>Lay an earlier run or the published points over the current one.</dd></div>
+    <div><dt>Keep</dt><dd>Cases are plain text files. Results export to ParaView and CSV, and the same cases run from the command line.</dd></div>
+  </dl>
+</section>
+
+<section id="accuracy">
+  <div class="head">
+    <h2>How accurate it is</h2>
+    <p>The box above is a standard test. Ghia, Ghia and Shin published the velocities along its centrelines in 1982. This is the error of LG-Flow against their points at Re = 1000, as a share of the lid speed.</p>
+  </div>
+  <div class="scroll"><table>
+    <thead><tr><th scope="col">Cells</th><th scope="col">Upwind, u</th><th scope="col">Upwind, v</th><th scope="col">van Leer, u</th><th scope="col">van Leer, v</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">32 × 32</th><td>14.6 %</td><td>20.0 %</td><td>4.2 %</td><td>4.7 %</td></tr>
+      <tr><th scope="row">64 × 64</th><td>9.4 %</td><td>11.8 %</td><td>1.3 %</td><td>1.2 %</td></tr>
+      <tr><th scope="row">128 × 128</th><td>5.9 %</td><td>6.9 %</td><td>0.75 %</td><td>0.57 %</td></tr>
+      <tr class="best"><th scope="row">128 × 128, solved further</th><td></td><td></td><td>0.28 %</td><td>0.42 %</td></tr>
+    </tbody>
+  </table></div>
+  <div class="text">
+    <p>Upwind is the cautious scheme: it settles reliably, but smears the flow. Use van Leer when the numbers matter.</p>
+    <p>Channel flow is compared with the exact Poiseuille profile, where the error falls with the square of the cell size. These checks run automatically on every change to the code, and the <a href="https://github.com/leo-01000111/LG-FLOW#validation-lid-driven-cavity-at-re--100-and-re--1000">full method and limits</a> are in the repository.</p>
+  </div>
+</section>
+
+<section id="roadmap">
+  <div class="head">
+    <h2>What it can't do yet</h2>
+    <p>Today LG-Flow handles steady, laminar, incompressible flow in rectangular domains. The aim is an open workbench for engineering simulation. Each stage ends when a published benchmark is met.</p>
+  </div>
+  <ol class="stages">
+    <li><h3>Flow around things</h3><p>Drag and lift on a cylinder, and the vortices it sheds, on meshes that fit the shape.</p></li>
+    <li><h3>Heat</h3><p>Temperature carried by the flow and conducted through solids.</p></li>
+    <li><h3>Turbulence</h3><p>The flat plate and aerofoil cases NASA publishes for checking turbulence models.</p></li>
+    <li><h3>Three dimensions</h3><p>The same checks in 3D, with a solver fast enough to make it practical.</p></li>
+    <li><h3>Real geometry</h3><p>Open a CAD file, mesh it with layers along the walls, and run.</p></li>
+    <li><h3>Structures</h3><p>Stress and vibration, checked against the NAFEMS benchmarks.</p></li>
+    <li><h3>Everything together</h3><p>Flow, heat and structures acting on each other in one project.</p></li>
+  </ol>
+  <p class="text"><a href="https://github.com/leo-01000111/LG-FLOW/blob/main/ROADMAP.md">Read the full roadmap</a></p>
+</section>
+</main>
+
+<footer>
+  <p>LG-Flow is free software under the GPL, version 3 or later. Made by <a href="https://www.leongorecki.eu/">Leon Górecki</a>.</p>
+  <p><a href="https://github.com/leo-01000111/LG-FLOW">Source code</a> <a href="https://github.com/leo-01000111/LG-FLOW/issues">Report a problem</a> <a href="https://github.com/leo-01000111/LG-FLOW/blob/main/CHANGELOG.md">Changes</a></p>
+</footer>
+<script src="assets/flow.js" defer></script>
+</body>
+</html>
