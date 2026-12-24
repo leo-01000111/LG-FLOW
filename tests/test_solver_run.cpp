@@ -20,7 +20,7 @@ Config makeSmallConfig(const std::string& tmpDir)
 {
     namespace fs = std::filesystem;
     const fs::path cfgPath =
-        fs::temp_directory_path() / "lgflow_test_solver_run.cfg";
+        tmpDir + ".cfg";  // one per test, so that tests can run in parallel
 
     {
         std::ofstream ofs(cfgPath);
