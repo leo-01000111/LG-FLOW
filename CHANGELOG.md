@@ -10,6 +10,10 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.2.0.
 
 - Forces on walls, split into pressure and friction: `forces.csv` and the log of `lgflow`,
   a Forces tab in the app, and `NavierStokesSolver::wallForces()`.
+- `lgflow` runs cases on Gmsh meshes (`mesh.file`). The unstructured solver is new: second
+  order in space on triangles and quadrilaterals, steady or time-accurate
+  (`solver.time_scheme = bdf2`), with wall forces. Drag of the DFG cylinder at Re = 20 is
+  within 0.02 % of the reference.
 
 ### Changed
 
@@ -18,6 +22,10 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.2.0.
   errors fall by about a third, and `central` now converges on 64 x 64. At Re = 100 on
   32 x 32 the u error rises from 0.0115 to 0.0134 and the v error falls from 0.0094 to
   0.0085.
+
+### Removed
+
+- `lgflow_unstruct`, replaced by `lgflow`.
 
 ## [0.2.0] - 2026-12-24
 

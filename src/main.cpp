@@ -1,5 +1,6 @@
 #include "io/VTKWriter.hpp"
 #include "solver/NavierStokesSolver.hpp"
+#include "solver/UnstructuredNavierStokesSolver.hpp"
 #include "utils/Config.hpp"
 #include "utils/Logger.hpp"
 #include "validate/SelfCheck.hpp"
@@ -10,6 +11,34 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+namespace
+{
+/** @brief Logs the wall forces and writes forces.csv. */
+void reportForces(const std::string& outDir, const std::vector<WallForce>& forces)
+{
+    Logger& log = Logger::get();
+    for (const WallForce& f : forces)
+        log.info(std::format("Force on the {} wall [N/m]: x {:.6g}, y {:.6g} "
+                             "(friction x {:.6g}, y {:.6g})",
+                             f.wall, f.total().x(), f.total().y(), f.viscous.x(), f.viscous.y()));
+    writeWallForces(outDir + "/forces.csv", forces);
+    log.info("Wall forces written to " + outDir + "/forces.csv");
+}
+
+/** @brief Runs a case whose mesh comes from the Gmsh file `mesh.file`. */
+void runUnstructured(const Config& config)
+{
+    UnstructuredNavierStokesSolver solver(config);
+    solver.initialize();
+    solver.run(config.get<int>("solver.max_iter", 1000));
+
+    const std::string outDir = config.get<std::string>("output.dir", "output");
+    VTKWriter().write(outDir + "/result.vtk", solver.mesh(), solver.pressure(), solver.velocity());
+    Logger::get().info("VTK output written to " + outDir + "/result.vtk");
+    reportForces(outDir, solver.wallForces());
+}
+}  // namespace
 
 /**
  * @brief Entry point for the LG-Flow solver.
@@ -61,6 +90,12 @@ int main(int argc, char* argv[])
         config.load(configPath);
         log.info("Config loaded from: " + configPath);
 
+        if (config.has("mesh.file"))
+        {
+            runUnstructured(config);
+            return 0;
+        }
+
         // Construct and initialise solver
         NavierStokesSolver solver(config);
         solver.initialize();
@@ -93,14 +128,7 @@ int main(int argc, char* argv[])
 
         log.info("VTK output written to " + outDir + "/result.vtu");
 
-        const std::vector<WallForce> forces = solver.wallForces();
-        for (const WallForce& f : forces)
-            log.info(std::format("Force on the {} wall [N/m]: x {:.6g}, y {:.6g} "
-                                 "(friction x {:.6g}, y {:.6g})",
-                                 f.wall, f.total().x(), f.total().y(), f.viscous.x(),
-                                 f.viscous.y()));
-        writeWallForces(outDir + "/forces.csv", forces);
-        log.info("Wall forces written to " + outDir + "/forces.csv");
+        reportForces(outDir, solver.wallForces());
     }
     catch (const std::exception& e)
     {

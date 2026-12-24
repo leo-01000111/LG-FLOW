@@ -1056,3 +1056,24 @@ Rules:
 - Risks/TODOs:
   - The table on the website shows release 0.2.0; update it with the next release.
   - The unstructured solver and the Spalart-Allmaras transport equation are unchanged.
+
+## 2026-12-24 (Europe/Warsaw) - Unstructured Solver Rewrite
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - New core for `UnstructuredNavierStokesSolver`: conditions on faces, least-squares
+    gradients, over-relaxed non-orthogonal correction, skewness correction, linear-upwind
+    convection, BDF2 in time, wall forces. No longer behind `LGFLOW_EXPERIMENTAL`.
+  - Relaxation and time terms of the face flux come from old fluxes, so the solution does
+    not depend on `alpha_u` or, when steady, on a time step (Majumdar 1988, Choi 1999).
+  - `lgflow` runs `mesh.file` cases; `lgflow_unstruct`, `UnstructuredDiscretization` and
+    `UnstructuredBoundaryCondition` are removed. `solver.nonorth_correctors` is no longer read:
+    the correction is repeated in every iteration.
+- Validation:
+  - Poiseuille order 1.98 (quads), 2.01 (distorted quads), 1.96 (triangles).
+  - Cylinder at Re = 20 on 2 400 and 9 600 cells: c_D 5.5835 and 5.5805 (reference 5.5795),
+    c_L 0.0083 and 0.0099 (0.0106), pressure difference 0.11768 and 0.11761 (0.11752).
+- Risks/TODOs:
+  - `BiCGSTAB` of Eigen 5 treats its tolerance as absolute; the solver scales each system to
+    a unit right-hand side. `ConjugateGradient`, used by the structured solver, is not affected.
+  - Iterations grow with the mesh (259 and 751 above).

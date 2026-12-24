@@ -1,156 +1,187 @@
 #pragma once
 
+#include "core/BoundaryCondition.hpp"
 #include "io/VTKWriter.hpp"
-#include "mesh/UnstructuredBoundaryCondition.hpp"
 #include "mesh/UnstructuredField.hpp"
 #include "mesh/UnstructuredMesh.hpp"
-#include "solver/UnstructuredDiscretization.hpp"
+#include "solver/LeastSquaresGradient.hpp"
+#include "solver/WallForces.hpp"
 #include "utils/Config.hpp"
 
 #include <Eigen/Dense>
+#include <Eigen/SparseCholesky>
+#include <Eigen/SparseCore>
 #include <optional>
 #include <string>
+#include <vector>
 
 /**
- * @brief SIMPLE solver for 2D incompressible Navier-Stokes on unstructured meshes.
+ * @brief SIMPLE solver for 2D incompressible laminar flow on unstructured meshes.
  *
- * Implements the SIMPLE (Semi-Implicit Method for Pressure-Linked Equations)
- * algorithm adapted for unstructured FVM meshes. Mesh is loaded from a Gmsh
- * .msh v2 file specified in the config.
+ * Collocated finite volumes on triangles and quadrilaterals. One iteration:
+ *   1. momentum predictor: implicit upwind convection and diffusion, with the rest of the
+ *      second-order scheme on the right-hand side (deferred correction);
+ *   2. pressure correction from the Rhie-Chow face fluxes;
+ *   3. correction of fluxes, velocity and pressure.
  *
- * SIMPLE loop order (must not be reordered without explanation):
- *   1. Momentum predictor (implicit viscous, explicit convection + pressure gradient)
- *   2. Pressure correction (Poisson equation solved with Eigen::SparseLU)
- *   3. Velocity correction (u -= (dt/ρ) ∇p')
- *   4. Apply boundary conditions
+ * The face fluxes are stored, and conserve mass to round-off after step 3. The converged
+ * solution does not depend on the relaxation factors or, in a steady run, on any time step.
  *
- * Config keys:
- *   mesh.file          — path to Gmsh .msh file
- *   solver.dt          — time step [s] (default 0.01)
- *   solver.rho         — density [kg/m³] (default 1.0)
- *   solver.nu          — kinematic viscosity [m²/s] (default 0.01)
- *   solver.tolerance   — convergence tolerance (default 1e-6)
- *   solver.alpha_u     — velocity under-relaxation (default 0.7)
- *   solver.alpha_p     — pressure under-relaxation (default 0.3)
- *   output.vtk_interval — VTK output every N iters (default 100)
- *   output.dir         — output directory (default "output")
- *   bc.<patch>.type    — BC type (INLET, OUTLET, WALL, SYMMETRY)
- *   bc.<patch>.value_x — x-component of prescribed value
- *   bc.<patch>.value_y — y-component of prescribed value
+ * - Diffusion: over-relaxed non-orthogonal correction (Jasak 1996, PhD thesis, sec. 3.3.1.3).
+ * - Convection: `upwind`, or `linear_upwind` with least-squares gradients (second order).
+ * - Pressure on faces: linear interpolation corrected for skewness; extrapolated to walls.
+ * - Time: steady, or second-order backward differences (BDF2, first step implicit Euler).
+ * - Boundaries: conditions act on the faces; cells are never overwritten.
  *
- * Reference: Patankar (1980); Ferziger, Perić & Street (2020) Ch. 7.
+ * Config keys: `mesh.file` (Gmsh 2.x ASCII), `solver.{rho,nu,alpha_u,alpha_p}`,
+ * `solver.convection_scheme` (`linear_upwind` by default), `solver.tolerance`,
+ * `solver.tolerance_continuity`, `solver.time_scheme` (`steady` or `bdf2`), `solver.dt` and
+ * `solver.max_inner` (bdf2 only), `output.dir`, `output.vtk_interval`, and for every patch
+ * of the mesh `bc.<patch>.type` with `.value_x` (or `.value`) and `.value_y`.
+ *
+ * References: Patankar (1980); Rhie & Chow (1983); Ferziger, Perić & Street (2020) Ch. 7-9.
  */
 class UnstructuredNavierStokesSolver
 {
 public:
     /**
-     * @brief Constructs the solver and reads configuration.
-     * @param config Parsed configuration object.
+     * @brief Reads the settings; the patches are read in initialize().
      * @throws std::invalid_argument on invalid parameter values.
      */
     explicit UnstructuredNavierStokesSolver(const Config& config);
 
-    /**
-     * @brief Loads mesh from Gmsh .msh file and allocates fields.
-     *
-     * Must be called before step(), run(), pressure(), or velocity().
-     */
+    /** @brief Loads the mesh from `mesh.file`, then does the same as initialize(mesh). */
     void initialize();
 
     /**
-     * @brief Performs one SIMPLE iteration.
-     * @param dt Time step [s].
-     * @throws std::logic_error if called before initialize().
+     * @brief Starts from rest on a mesh built elsewhere.
+     * @param mesh Mesh with connectivity; copied.
+     * @throws std::invalid_argument if a patch of the mesh has no boundary condition, or a
+     *         boundary face has no patch.
      */
-    void step(double dt);
+    void initialize(const UnstructuredMesh& mesh);
+
+    /** @brief Sets the velocity, for example as the initial state of a transient run. */
+    void setVelocity(const UnstructuredField<Eigen::Vector2d>& velocity);
+
+    /** @brief One SIMPLE iteration; within a time step when the scheme is bdf2. */
+    void iterate();
 
     /**
-     * @brief Runs the solver until convergence or maxIter is reached.
-     * @param maxIter Maximum number of SIMPLE iterations.
-     * @throws std::logic_error if called before initialize().
+     * @brief One time step: iterates until converged or `solver.max_inner` is reached.
+     * @return Iterations used.
+     * @throws std::logic_error in a steady run.
+     */
+    int advance();
+
+    /**
+     * @brief Steady: iterates to convergence. bdf2: takes time steps.
+     *
+     * Writes history.csv and .vtk snapshots to `output.dir`; a bdf2 run also writes the wall
+     * forces of every time step to forces_history.csv.
+     * @param maxIter Largest number of iterations, or number of time steps.
      */
     void run(int maxIter);
 
-    /** @brief Returns the current velocity residual. */
+    /** @brief Relative velocity change of the last iteration. */
     [[nodiscard]] double velocityResidual() const;
-
-    /** @brief Returns the current continuity (divergence) residual. */
+    /** @brief Mass imbalance of the predicted fluxes over its largest early value. */
     [[nodiscard]] double continuityResidual() const;
+    /** @brief Both residuals are below their tolerances. */
+    [[nodiscard]] bool isConverged() const;
+    /** @brief Physical time reached by a bdf2 run [s]. */
+    [[nodiscard]] double time() const;
 
-    /**
-     * @brief Read-only access to the pressure field.
-     * @throws std::logic_error if called before initialize().
-     */
+    /** @brief Pressure [Pa], 0 at outlets. */
     [[nodiscard]] const UnstructuredField<double>& pressure() const;
-
-    /**
-     * @brief Read-only access to the velocity field.
-     * @throws std::logic_error if called before initialize().
-     */
+    /** @brief Velocity [m/s]. */
     [[nodiscard]] const UnstructuredField<Eigen::Vector2d>& velocity() const;
+    /** @brief The mesh in use. */
+    [[nodiscard]] const UnstructuredMesh& mesh() const;
+    /** @brief Volume flux of every face, from owner to neighbour or outwards [m²/s]. */
+    [[nodiscard]] const std::vector<double>& faceFluxes() const;
+
+    /** @brief Pressure at a boundary face [Pa], extrapolated on walls. */
+    [[nodiscard]] double boundaryPressure(FaceId face) const;
+
+    /** @brief Force of the fluid on every WALL patch, per metre of depth [N/m]. */
+    [[nodiscard]] std::vector<WallForce> wallForces() const;
 
 private:
-    // Config parameters
+    enum class Convection { UPWIND, LINEAR_UPWIND };
+    enum class TimeScheme { STEADY, BDF2 };
+
+    /// Fixed geometry of one face; d runs from the owner to the neighbour or face centre.
+    struct FaceGeometry
+    {
+        Eigen::Vector2d area{Eigen::Vector2d::Zero()};   ///< S = n A.
+        Eigen::Vector2d d{Eigen::Vector2d::Zero()};
+        double          diffusion{0.0};                  ///< |S|²/(S·d).
+        Eigen::Vector2d oblique{Eigen::Vector2d::Zero()};///< S − diffusion d.
+        double          weight{1.0};                     ///< Of the neighbour value.
+        Eigen::Vector2d skew{Eigen::Vector2d::Zero()};   ///< Interpolation point → centre.
+    };
+
+    void checkInitialized(const char* caller) const;
+    void readBoundaries();
+    void updateBoundaryValues();
+    void solveMomentum();
+    void correctPressure();
+    void storeOldState();
+    [[nodiscard]] std::vector<double> facePressures() const;
+    [[nodiscard]] Eigen::Vector2d interpolate(const UnstructuredField<Eigen::Vector2d>& field,
+                                              int face) const;
+    /// Flux of the interpolated velocity, corrected for skewness with the current gradient.
+    [[nodiscard]] double interpolatedFlux(const UnstructuredField<Eigen::Vector2d>& velocity,
+                                          int face) const;
+    [[nodiscard]] Eigen::Vector2d viscousFlux(int face) const;
+
+    Config      m_config;
     std::string m_meshFile;
-    double      m_dt{0.01};
     double      m_rho{1.0};
     double      m_nu{0.01};
-    double      m_tolerance{1e-6};
     double      m_alphaU{0.7};
     double      m_alphaP{0.3};
-    int         m_nonorthCorrectors{2};
+    double      m_tolerance{1e-6};
+    double      m_toleranceContinuity{1e-4};
+    double      m_dt{0.01};
+    int         m_maxInner{50};
     int         m_vtkInterval{100};
     std::string m_outputDir{"output"};
+    Convection  m_convection{Convection::LINEAR_UPWIND};
+    TimeScheme  m_timeScheme{TimeScheme::STEADY};
 
-    // Runtime state
     bool   m_initialized{false};
+    int    m_iteration{0};     ///< Since initialize() or the start of the time step.
+    int    m_timeStep{0};      ///< Completed time steps.
     double m_velResidual{1.0};
     double m_contResidual{1.0};
+    double m_contReference{0.0};
 
-    UnstructuredMesh                              m_mesh;
-    std::optional<UnstructuredField<double>>              m_pressure;
-    std::optional<UnstructuredField<Eigen::Vector2d>>     m_velocity;
-    UnstructuredBoundaryCondition                 m_bc;
-    VTKWriter                                     m_vtkWriter;
+    UnstructuredMesh                    m_mesh;
+    std::vector<FaceGeometry>           m_geometry;
+    std::vector<BoundaryType>           m_faceType;       ///< Read for boundary faces only.
+    std::vector<Eigen::Vector2d>        m_faceVelocity;   ///< At boundary faces.
+    std::vector<double>                 m_facePressure;   ///< At outlets (0).
+    std::vector<double>                 m_flux;
+    std::optional<LeastSquaresGradient> m_velocityGradient;
+    std::optional<LeastSquaresGradient> m_pressureGradient;
 
-    /** @brief Guards all methods that require prior initialization. */
-    void checkInitialized(const char* caller) const;
+    std::optional<UnstructuredField<double>>          m_pressure;
+    std::optional<UnstructuredField<Eigen::Vector2d>> m_velocity;
+    std::optional<UnstructuredField<Eigen::Vector2d>> m_gradP;
+    std::optional<UnstructuredField<Eigen::Matrix2d>> m_gradU;
+    std::vector<double>                               m_response;  ///< V/a_P per cell [s].
 
-    /**
-     * @brief Momentum predictor: builds and solves a sparse viscous system.
-     *
-     * For each component φ ∈ {ux, uy}:
-     *   (V/dt + ν Σ a_f) φ*_P - ν Σ a_f φ*_nb = b_P
-     * where b_P includes inertia, explicit upwind convection, and pressure gradient.
-     * Under-relaxation is embedded: a_P_mod = a_P/α_u, b_mod += (1-α_u)/α_u * a_P * φ^k.
-     * Solved with Eigen::SparseLU (same matrix, two RHS vectors for ux/uy).
-     *
-     * Reference: Ferziger, Perić & Street (2020) eq. 7.17.
-     *
-     * @param uStar  Output predicted velocity (written in place).
-     * @param uOld   Previous iteration velocity.
-     * @param press  Current pressure field.
-     * @param dt     Time step [s].
-     */
-    void solveMomentum(UnstructuredField<Eigen::Vector2d>&       uStar,
-                       const UnstructuredField<Eigen::Vector2d>& uOld,
-                       const UnstructuredField<double>&          press,
-                       double                                    dt);
+    /// Velocity of the last two time steps, newest first, and by how much the face fluxes
+    /// differed from the interpolated velocity.
+    std::vector<UnstructuredField<Eigen::Vector2d>> m_oldVelocity;
+    std::vector<std::vector<double>>                m_oldFluxExcess;
 
-    /**
-     * @brief Pressure correction: assembles Poisson system from div_RC(uStar).
-     *
-     * p' correction pinned to zero at OUTLET cells (or cell 0 if none).
-     * After solve: p += alphaP * p'; u -= (dt/rho) * grad(p').
-     * Solved with Eigen::SparseLU.
-     *
-     * Reference: Patankar (1980) eqs. 6.28–6.31.
-     *
-     * @param uStar  Predicted velocity (modified in place: velocity correction).
-     * @param press  Pressure field (modified in place: pressure correction).
-     * @param dt     Time step [s].
-     */
-    void solvePressure(UnstructuredField<Eigen::Vector2d>& uStar,
-                       UnstructuredField<double>&          press,
-                       double                             dt);
+    bool      m_hasOutlet{false};
+    VTKWriter m_vtkWriter;
+
+    /// The pattern of the pressure matrix never changes, so it is analysed once.
+    Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> m_pressureSolver;
+    bool                                               m_patternKnown{false};
 };

@@ -6,7 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(LGFLOW_WERROR "Treat compiler warnings as errors (GCC/Clang; MSVC always uses /WX)" OFF)
-option(LGFLOW_EXPERIMENTAL "Build the unvalidated unstructured-mesh and Spalart-Allmaras code" OFF)
+option(LGFLOW_EXPERIMENTAL "Build the unvalidated Spalart-Allmaras code" OFF)
 
 # ── Compiler warnings and flags (per compiler ID) ────────────────────────────
 #
@@ -65,6 +65,10 @@ set(FLOWCORE_SOURCES
     src/solver/PressureSolver.cpp
     src/solver/Discretization.cpp
     src/solver/WallForces.cpp
+    src/mesh/UnstructuredMesh.cpp
+    src/io/GmshReader.cpp
+    src/solver/LeastSquaresGradient.cpp
+    src/solver/UnstructuredNavierStokesSolver.cpp
     src/io/MeshReader.cpp
     src/io/VTKWriter.cpp
     src/io/CaseCatalog.cpp
@@ -74,14 +78,9 @@ set(FLOWCORE_SOURCES
     src/validate/SelfCheck.cpp
 )
 
-# Unstructured mesh and SA turbulence model: not yet validated, off by default.
+# SA turbulence model: not yet validated, off by default.
 if(LGFLOW_EXPERIMENTAL)
     list(APPEND FLOWCORE_SOURCES
-        src/mesh/UnstructuredMesh.cpp
-        src/mesh/UnstructuredBoundaryCondition.cpp
-        src/io/GmshReader.cpp
-        src/solver/UnstructuredDiscretization.cpp
-        src/solver/UnstructuredNavierStokesSolver.cpp
         src/solver/WallDistance.cpp
         src/solver/SpallartAllmaras.cpp
     )
@@ -123,11 +122,8 @@ add_executable(lgflow_validate_lid
     src/validate/lid_driven_cavity_validate.cpp)
 target_link_libraries(lgflow_validate_lid PRIVATE flowcore_lib)
 
-# ── Experimental validation executables (unstructured mesh, SA flat plate) ───
+# ── Experimental validation executables (SA flat plate) ───
 if(LGFLOW_EXPERIMENTAL)
-    add_executable(lgflow_unstruct src/validate/unstructured_channel_validate.cpp)
-    target_link_libraries(lgflow_unstruct PRIVATE flowcore_lib)
-
     add_executable(lgflow_flat_plate src/validate/flat_plate_sa_validate.cpp)
     target_link_libraries(lgflow_flat_plate PRIVATE flowcore_lib)
 endif()

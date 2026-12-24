@@ -16,6 +16,9 @@ add_executable(lgflow_tests
     test_solver_pressure_corrections.cpp
     test_momentum_solver.cpp
     test_wall_forces.cpp
+    test_unstructured_mesh.cpp
+    test_unstructured_field.cpp
+    test_unstructured_solver.cpp
     test_case_catalog.cpp
     test_cavity_centrelines.cpp
     test_self_check.cpp
@@ -23,8 +26,6 @@ add_executable(lgflow_tests
 
 if(LGFLOW_EXPERIMENTAL)
     target_sources(lgflow_tests PRIVATE
-        test_unstructured_mesh.cpp
-        test_unstructured_field.cpp
         test_wall_distance.cpp
         test_spalart_allmaras.cpp
     )

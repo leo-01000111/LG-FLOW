@@ -3,8 +3,7 @@
 #include "io/GmshReader.hpp"
 #include "utils/Logger.hpp"
 
-#include <Eigen/Sparse>
-#include <Eigen/SparseLU>
+#include <Eigen/IterativeLinearSolvers>
 
 #include <algorithm>
 #include <cctype>
@@ -12,577 +11,671 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <stdexcept>
-#include <string>
-#include <vector>
-
-// ── Local helpers ─────────────────────────────────────────────────────────────
+#include <utility>
 
 namespace
 {
+/// The continuity residual is relative to its largest value in these iterations.
+constexpr int CONTINUITY_REFERENCE_ITERATIONS = 5;
+/// Each momentum solve reduces its residual by this factor; the outer loop does the rest.
+constexpr double MOMENTUM_REDUCTION = 1e-3;
+constexpr int    MOMENTUM_MAX_STEPS = 200;
+/// Keeps divisions by a norm finite for a flow at rest.
+constexpr double TINY = 1e-300;
 
-void toUpperInPlace(std::string& s)
+std::string toUpper(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(),
                    [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return s;
 }
 
-BoundaryType parseBCType(const std::string& s)
+BoundaryType parseBCType(const std::string& text)
 {
-    std::string upper = s;
-    toUpperInPlace(upper);
-
-    if (upper == "INLET")           return BoundaryType::INLET;
-    if (upper == "PARABOLIC_INLET") return BoundaryType::PARABOLIC_INLET;
-    if (upper == "OUTLET")          return BoundaryType::OUTLET;
-    if (upper == "WALL")            return BoundaryType::WALL;
-    if (upper == "SYMMETRY")        return BoundaryType::SYMMETRY;
-
-    throw std::invalid_argument(
-        "UnstructuredNavierStokesSolver: unknown BC type '" + s + "'");
+    const std::string s = toUpper(text);
+    if (s == "INLET")           return BoundaryType::INLET;
+    if (s == "PARABOLIC_INLET") return BoundaryType::PARABOLIC_INLET;
+    if (s == "OUTLET")          return BoundaryType::OUTLET;
+    if (s == "WALL")            return BoundaryType::WALL;
+    if (s == "SYMMETRY")        return BoundaryType::SYMMETRY;
+    throw std::invalid_argument("UnstructuredNavierStokesSolver: unknown BC type '" + text + "'");
 }
 
-} // namespace
+void require(bool ok, const char* message)
+{
+    if (!ok)
+        throw std::invalid_argument(std::string("UnstructuredNavierStokesSolver: ") + message);
+}
 
-// ── Constructor ───────────────────────────────────────────────────────────────
+std::size_t at(int index) { return static_cast<std::size_t>(index); }
+}  // namespace
 
 UnstructuredNavierStokesSolver::UnstructuredNavierStokesSolver(const Config& config)
+    : m_config(config)
 {
-    m_meshFile   = config.get<std::string>("mesh.file", std::string("mesh.msh"));
-    m_dt         = config.get<double>("solver.dt",         0.01);
-    m_rho        = config.get<double>("solver.rho",        1.0);
-    m_nu         = config.get<double>("solver.nu",         0.01);
-    m_tolerance  = config.get<double>("solver.tolerance",  1e-6);
-    m_alphaU     = config.get<double>("solver.alpha_u",    0.7);
-    m_alphaP     = config.get<double>("solver.alpha_p",    0.3);
-    m_nonorthCorrectors = config.get<int>("solver.nonorth_correctors", 2);
-    m_vtkInterval = config.get<int>("output.vtk_interval", 100);
-    m_outputDir   = config.get<std::string>("output.dir",  std::string("output"));
+    m_meshFile            = config.get<std::string>("mesh.file", std::string("mesh.msh"));
+    m_rho                 = config.get<double>("solver.rho", 1.0);
+    m_nu                  = config.get<double>("solver.nu", 0.01);
+    m_alphaU              = config.get<double>("solver.alpha_u", 0.7);
+    m_alphaP              = config.get<double>("solver.alpha_p", 0.3);
+    m_tolerance           = config.get<double>("solver.tolerance", 1e-6);
+    m_toleranceContinuity = config.get<double>("solver.tolerance_continuity", 1e-4);
+    m_dt                  = config.get<double>("solver.dt", 0.01);
+    m_maxInner            = config.get<int>("solver.max_inner", 50);
+    m_vtkInterval         = config.get<int>("output.vtk_interval", 100);
+    m_outputDir           = config.get<std::string>("output.dir", std::string("output"));
 
-    if (m_dt <= 0.0)
-        throw std::invalid_argument(
-            "UnstructuredNavierStokesSolver: solver.dt must be > 0");
-    if (m_rho <= 0.0)
-        throw std::invalid_argument(
-            "UnstructuredNavierStokesSolver: solver.rho must be > 0");
-    if (m_nu < 0.0)
-        throw std::invalid_argument(
-            "UnstructuredNavierStokesSolver: solver.nu must be >= 0");
-    if (m_alphaU <= 0.0 || m_alphaU > 1.0)
-        throw std::invalid_argument(
-            "UnstructuredNavierStokesSolver: solver.alpha_u must be in (0, 1]");
-    if (m_alphaP <= 0.0 || m_alphaP > 1.0)
-        throw std::invalid_argument(
-            "UnstructuredNavierStokesSolver: solver.alpha_p must be in (0, 1]");
+    require(m_rho > 0.0, "solver.rho must be > 0");
+    require(m_nu > 0.0, "solver.nu must be > 0");
+    require(m_alphaU > 0.0 && m_alphaU <= 1.0, "solver.alpha_u must be in (0, 1]");
+    require(m_alphaP > 0.0 && m_alphaP <= 1.0, "solver.alpha_p must be in (0, 1]");
+    require(m_tolerance > 0.0, "solver.tolerance must be > 0");
+    require(m_toleranceContinuity > 0.0, "solver.tolerance_continuity must be > 0");
+    require(m_dt > 0.0, "solver.dt must be > 0");
+    require(m_maxInner > 0, "solver.max_inner must be > 0");
+    require(m_vtkInterval > 0, "output.vtk_interval must be > 0");
 
-    // Parse boundary conditions for all patches listed in config.
-    // Keys: bc.<patchname>.type, bc.<patchname>.value_x, bc.<patchname>.value_y
-    // We scan common names; actual patch validation happens at run time vs mesh patches.
-    //
-    // Strategy: iterate all config keys to find bc.*.type entries.
-    // Config does not expose a key-enumeration API, so we probe a fixed set of
-    // common patch names plus any that may be in the mesh.  Unrecognised bc keys
-    // are silently skipped.
-    //
-    // For channel_unstruct: inlet, outlet, wall_bottom, wall_top
-    // This list covers typical use cases; extend as needed.
-    const std::vector<std::string> candidatePatches{
-        "inlet", "outlet", "wall", "wall_bottom", "wall_top",
-        "left",  "right",  "bottom", "top", "symmetry",
-        "inlet_left", "outlet_right", "farfield", "moving_wall"
-    };
+    const std::string scheme = toUpper(
+        config.get<std::string>("solver.convection_scheme", std::string("linear_upwind")));
+    require(scheme == "UPWIND" || scheme == "LINEAR_UPWIND",
+            "solver.convection_scheme must be upwind or linear_upwind");
+    m_convection = scheme == "UPWIND" ? Convection::UPWIND : Convection::LINEAR_UPWIND;
 
-    for (const auto& patchName : candidatePatches)
-    {
-        const std::string typeKey = "bc." + patchName + ".type";
-        if (!config.has(typeKey))
-            continue;
-
-        const BoundaryType bt = parseBCType(config.get<std::string>(typeKey));
-
-        double vx = 0.0;
-        if (config.has("bc." + patchName + ".value_x"))
-            vx = config.get<double>("bc." + patchName + ".value_x");
-        else if (config.has("bc." + patchName + ".value"))
-            vx = config.get<double>("bc." + patchName + ".value");
-
-        double vy = 0.0;
-        if (config.has("bc." + patchName + ".value_y"))
-            vy = config.get<double>("bc." + patchName + ".value_y");
-
-        m_bc.addPatch(patchName, {bt, Eigen::Vector2d(vx, vy)});
-    }
+    const std::string time =
+        toUpper(config.get<std::string>("solver.time_scheme", std::string("steady")));
+    require(time == "STEADY" || time == "BDF2", "solver.time_scheme must be steady or bdf2");
+    m_timeScheme = time == "BDF2" ? TimeScheme::BDF2 : TimeScheme::STEADY;
 }
-
-// ── initialize ────────────────────────────────────────────────────────────────
 
 void UnstructuredNavierStokesSolver::initialize()
 {
-    GmshReader reader;
-    reader.read(m_meshFile, m_mesh);
+    UnstructuredMesh mesh;
+    GmshReader       reader;
+    reader.read(m_meshFile, mesh);
+    initialize(mesh);
+}
+
+void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh)
+{
+    m_mesh = mesh;
+    m_geometry.assign(at(m_mesh.numFaces()), {});
+    for (int f = 0; f < m_mesh.numFaces(); ++f)
+    {
+        const MeshFace&       face = m_mesh.face(FaceId{f});
+        FaceGeometry&         g    = m_geometry[at(f)];
+        const Eigen::Vector2d xP   = m_mesh.cell(face.owner).centre;
+        const bool            edge = toInt(face.neighbour) < 0;
+
+        g.area = face.normal * face.area;
+        g.d    = (edge ? face.centre : m_mesh.cell(face.neighbour).centre) - xP;
+        require(g.area.dot(g.d) > 0.0, "the mesh has an inverted or badly skewed cell");
+        g.diffusion = g.area.squaredNorm() / g.area.dot(g.d);
+        g.oblique   = g.area - g.diffusion * g.d;
+        if (!edge)
+        {
+            // Foot of the perpendicular from the face centre on the line P-N.
+            g.weight = std::clamp((face.centre - xP).dot(g.d) / g.d.squaredNorm(), 0.0, 1.0);
+            g.skew   = face.centre - (xP + g.weight * g.d);
+        }
+    }
+
+    readBoundaries();
+
+    std::vector<bool> velocityKnown(at(m_mesh.numFaces()), false);
+    std::vector<bool> pressureKnown(at(m_mesh.numFaces()), false);
+    m_hasOutlet = false;
+    for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+    {
+        const BoundaryType type = m_faceType[at(f)];
+        pressureKnown[at(f)]    = type == BoundaryType::OUTLET;
+        velocityKnown[at(f)]    = type != BoundaryType::OUTLET && type != BoundaryType::SYMMETRY;
+        m_hasOutlet             = m_hasOutlet || pressureKnown[at(f)];
+    }
+    m_velocityGradient.emplace(m_mesh, velocityKnown);
+    m_pressureGradient.emplace(m_mesh, pressureKnown);
 
     m_pressure.emplace(m_mesh, 0.0);
     m_velocity.emplace(m_mesh, Eigen::Vector2d::Zero());
+    m_gradP.emplace(m_mesh, Eigen::Vector2d::Zero());
+    m_gradU.emplace(m_mesh, Eigen::Matrix2d::Zero());
+    m_response.assign(at(m_mesh.numCells()), 0.0);
+    m_oldVelocity.clear();
+    m_oldFluxExcess.clear();
+    m_patternKnown  = false;
+    m_iteration     = 0;
+    m_timeStep      = 0;
+    m_velResidual   = 1.0;
+    m_contResidual  = 1.0;
+    m_contReference = 0.0;
+    m_initialized   = true;
+    setVelocity(*m_velocity);
 
-    m_bc.applyVelocity(m_velocity.value(), m_mesh);
-    m_bc.applyPressure(m_pressure.value(), m_mesh);
-
-    m_initialized  = true;
-    m_velResidual  = 1.0;
-    m_contResidual = 1.0;
-
-    Logger::get().info(
-        "UnstructuredNavierStokesSolver::initialize() - "
-        + std::to_string(m_mesh.numCells()) + " cells, "
-        + std::to_string(m_mesh.numFaces()) + " faces");
+    Logger::get().info("UnstructuredNavierStokesSolver::initialize() - "
+                       + std::to_string(m_mesh.numCells()) + " cells, "
+                       + std::to_string(m_mesh.numFaces()) + " faces");
 }
 
-// ── checkInitialized ──────────────────────────────────────────────────────────
+void UnstructuredNavierStokesSolver::setVelocity(
+    const UnstructuredField<Eigen::Vector2d>& velocity)
+{
+    checkInitialized("setVelocity");
+    require(velocity.size() == m_mesh.numCells(), "setVelocity: wrong number of cells");
+    for (int c = 0; c < m_mesh.numCells(); ++c)
+        (*m_velocity)[CellId{c}] = velocity[CellId{c}];
+    updateBoundaryValues();
+    m_flux.assign(at(m_mesh.numFaces()), 0.0);
+    for (int f = 0; f < m_mesh.numFaces(); ++f)
+        m_flux[at(f)] = (f < m_mesh.numInteriorFaces() ? interpolate(*m_velocity, f)
+                                                       : m_faceVelocity[at(f)])
+                            .dot(m_geometry[at(f)].area);
+}
 
 void UnstructuredNavierStokesSolver::checkInitialized(const char* caller) const
 {
     if (!m_initialized)
-        throw std::logic_error(
-            std::string("UnstructuredNavierStokesSolver::") + caller +
-            "() called before initialize() -- call initialize() first");
+        throw std::logic_error(std::string("UnstructuredNavierStokesSolver::") + caller
+                               + "() called before initialize()");
 }
 
-// ── solveMomentum ─────────────────────────────────────────────────────────────
-//
-// Assembles and solves the implicit viscous momentum equation.
-// Diagonal = V/dt + ν * Σ_f a_f (diffusion face coefficients).
-// Off-diagonal = -ν * a_f (viscous coupling between P and N).
-// RHS: inertia + explicit upwind convection source - (1/ρ) * V * ∇p.
-// Under-relaxation embedded (Patankar 1980, eq. 6.36).
-// Reference: Ferziger, Perić & Street (2020) eq. 7.17.
-
-void UnstructuredNavierStokesSolver::solveMomentum(
-    UnstructuredField<Eigen::Vector2d>&       uStar,
-    const UnstructuredField<Eigen::Vector2d>& uOld,
-    const UnstructuredField<double>&          press,
-    double                                    dt)
+void UnstructuredNavierStokesSolver::readBoundaries()
 {
-    const int N = m_mesh.numCells();
+    m_faceType.assign(at(m_mesh.numFaces()), BoundaryType::WALL);
+    m_faceVelocity.assign(at(m_mesh.numFaces()), Eigen::Vector2d::Zero());
+    m_facePressure.assign(at(m_mesh.numFaces()), 0.0);
 
-    // Pressure gradient (explicit).
-    const UnstructuredField<Eigen::Vector2d> gradP =
-        UnstructuredDiscretization::gradient(press, m_mesh);
+    for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+        require(m_mesh.face(FaceId{f}).patchId >= 0, "a boundary edge belongs to no patch");
 
-    using Triplet = Eigen::Triplet<double>;
-    std::vector<Triplet> triplets;
-    triplets.reserve(static_cast<std::size_t>(5 * N));
-
-    std::vector<double> diag(static_cast<std::size_t>(N), 0.0);
-    Eigen::VectorXd bX(N), bY(N);
-
-    // Inertia contribution: V/dt on diagonal; (V/dt)*u^k on RHS.
-    for (int ci = 0; ci < N; ++ci)
+    for (int p = 0; p < m_mesh.numPatches(); ++p)
     {
-        const double V  = m_mesh.cell(CellId{ci}).volume;
-        diag[static_cast<std::size_t>(ci)] = V / dt;
-        bX[ci] = (V / dt) * uOld[CellId{ci}].x() - V * (1.0 / m_rho) * gradP[CellId{ci}].x();
-        bY[ci] = (V / dt) * uOld[CellId{ci}].y() - V * (1.0 / m_rho) * gradP[CellId{ci}].y();
-    }
-
-    // Explicit upwind convection source.
-    // For each cell, iterate its faces. Use upwind-weighted value based on
-    // face-normal velocity sign (inflow vs outflow from owner perspective).
-    for (int ci = 0; ci < N; ++ci)
-    {
-        const MeshCell& c     = m_mesh.cell(CellId{ci});
-        const double    V     = c.volume;
-        double          srcX  = 0.0;
-        double          srcY  = 0.0;
-
-        for (FaceId fid : c.faces)
-        {
-            const MeshFace& f = m_mesh.face(fid);
-
-            // Outward normal sign: if this cell is the owner, normal points away;
-            // if this cell is the neighbour, normal points toward this cell.
-            const bool isOwner = (toInt(f.owner) == ci);
-            const Eigen::Vector2d n_out = isOwner ? f.normal : -f.normal;
-
-            const Eigen::Vector2d u_P = uOld[CellId{ci}];
-
-            // Face velocity for upwind: determine inflow or outflow using the owner's perspective.
-            // Face normal is always stored from owner's outward perspective.
-            const Eigen::Vector2d u_face_avg =
-                (toInt(f.neighbour) < 0)
-                    ? uOld[f.owner]
-                    : 0.5 * (uOld[f.owner] + uOld[f.neighbour]);
-
-            const double dotProduct = u_face_avg.dot(f.normal);
-
-            // Upwind pick: if flow is out of owner (dot > 0), use owner value;
-            // if flow is into owner (dot < 0), use neighbour value.
-            Eigen::Vector2d u_upwind;
-            if (toInt(f.neighbour) < 0)
-            {
-                u_upwind = uOld[f.owner];
-            }
-            else if (dotProduct >= 0.0)
-            {
-                u_upwind = uOld[f.owner];
-            }
-            else
-            {
-                u_upwind = uOld[f.neighbour];
-            }
-
-            // Flux contribution to this cell: inward flux is negative for outward normal.
-            const double flux_sign = isOwner ? 1.0 : -1.0;
-            const double conv_flux = flux_sign * u_face_avg.dot(f.normal) * f.area;
-
-            // Convective source: -(u·∇)u approximated as face flux * upwind value / V.
-            srcX -= conv_flux * u_upwind.x() / V;
-            srcY -= conv_flux * u_upwind.y() / V;
-
-            // Suppress unused variable warning (u_P captured for context but not used directly).
-            (void)u_P;
-            (void)n_out;
-        }
-
-        bX[ci] += m_mesh.cell(CellId{ci}).volume * srcX;
-        bY[ci] += m_mesh.cell(CellId{ci}).volume * srcY;
-    }
-
-    // Viscous diffusion (implicit): for each interior face, add ν*a_f coupling.
-    // a_f = A_face / |x_N - x_P|  — face diffusion coefficient.
-    // Reference: Ferziger, Perić & Street (2020) eq. 7.17.
-    const int nFaces = m_mesh.numFaces();
-    for (int fi = 0; fi < nFaces; ++fi)
-    {
-        const MeshFace& f = m_mesh.face(FaceId{fi});
-        if (toInt(f.neighbour) < 0)
-            continue;  // boundary face: zero-gradient closure, no off-diagonal entry
-
-        const int iP = toInt(f.owner);
-        const int iN = toInt(f.neighbour);
-
-        const Eigen::Vector2d& xP = m_mesh.cell(CellId{iP}).centre;
-        const Eigen::Vector2d& xN = m_mesh.cell(CellId{iN}).centre;
-        const double dist = (xN - xP).norm();
-        const double aF   = m_nu * f.area / dist;
-
-        diag[static_cast<std::size_t>(iP)] += aF;
-        diag[static_cast<std::size_t>(iN)] += aF;
-
-        triplets.emplace_back(iP, iN, -aF);
-        triplets.emplace_back(iN, iP, -aF);
-    }
-
-    // Under-relaxation (Patankar 1980, eq. 6.36).
-    for (int ci = 0; ci < N; ++ci)
-    {
-        const double aP    = diag[static_cast<std::size_t>(ci)];
-        const double relax = (1.0 - m_alphaU) / m_alphaU;
-        bX[ci] += relax * aP * uOld[CellId{ci}].x();
-        bY[ci] += relax * aP * uOld[CellId{ci}].y();
-        diag[static_cast<std::size_t>(ci)] = aP / m_alphaU;
-    }
-
-    // Fill diagonal entries.
-    for (int ci = 0; ci < N; ++ci)
-        triplets.emplace_back(ci, ci, diag[static_cast<std::size_t>(ci)]);
-
-    Eigen::SparseMatrix<double> A(N, N);
-    A.setFromTriplets(triplets.begin(), triplets.end());
-    A.makeCompressed();
-
-    Eigen::SparseLU<Eigen::SparseMatrix<double>> linSolver;
-    linSolver.analyzePattern(A);
-    linSolver.factorize(A);
-
-    if (linSolver.info() != Eigen::Success)
-        throw std::runtime_error(
-            "UnstructuredNavierStokesSolver::solveMomentum: SparseLU factorization failed");
-
-    const Eigen::VectorXd solX = linSolver.solve(bX);
-    if (linSolver.info() != Eigen::Success)
-        throw std::runtime_error(
-            "UnstructuredNavierStokesSolver::solveMomentum: SparseLU solve failed for ux");
-
-    const Eigen::VectorXd solY = linSolver.solve(bY);
-    if (linSolver.info() != Eigen::Success)
-        throw std::runtime_error(
-            "UnstructuredNavierStokesSolver::solveMomentum: SparseLU solve failed for uy");
-
-    for (int ci = 0; ci < N; ++ci)
-    {
-        if (!std::isfinite(solX[ci]) || !std::isfinite(solY[ci]))
-            throw std::runtime_error(
-                "UnstructuredNavierStokesSolver::solveMomentum: non-finite velocity at cell "
-                + std::to_string(ci));
-        uStar[CellId{ci}].x() = solX[ci];
-        uStar[CellId{ci}].y() = solY[ci];
-    }
-}
-
-// ── solvePressure ─────────────────────────────────────────────────────────────
-//
-// Assembles and solves the pressure-correction Poisson equation.
-// a_f = A_face / |x_N - x_P| for each interior face.
-// RHS: b_c = -(ρ/dt) * div_RC(u*) * V_c
-// Reference cells: OUTLET cells pinned to p' = 0 (or cell 0 if no outlet).
-// Reference: Patankar (1980) eqs. 6.28–6.31.
-
-void UnstructuredNavierStokesSolver::solvePressure(
-    UnstructuredField<Eigen::Vector2d>& uStar,
-    UnstructuredField<double>&          press,
-    double                             dt)
-{
-    const int N = m_mesh.numCells();
-
-    // Divergence of predicted velocity (Rhie-Chow corrected).
-    const UnstructuredField<double> divU =
-        UnstructuredDiscretization::divergenceRhieChow(uStar, press, m_mesh, dt, m_rho);
-
-    Eigen::VectorXd b(N);
-    for (int ci = 0; ci < N; ++ci)
-    {
-        const double V = m_mesh.cell(CellId{ci}).volume;
-        b[ci] = -(m_rho / dt) * divU[CellId{ci}] * V;
-    }
-
-    // Identify reference cells (OUTLET or fallback to cell 0).
-    const std::vector<CellId> refCellIds =
-        m_bc.collectCellsOfType(BoundaryType::OUTLET, m_mesh);
-
-    std::vector<bool> isRef(static_cast<std::size_t>(N), false);
-    if (refCellIds.empty())
-    {
-        isRef[0] = true;
-    }
-    else
-    {
-        for (CellId cid : refCellIds)
-        {
-            const int idx = toInt(cid);
-            if (idx >= 0 && idx < N)
-                isRef[static_cast<std::size_t>(idx)] = true;
-        }
-    }
-
-    using Triplet = Eigen::Triplet<double>;
-    std::vector<Triplet> triplets;
-    triplets.reserve(static_cast<std::size_t>(5 * N));
-
-    std::vector<double> diag(static_cast<std::size_t>(N), 0.0);
-
-    const int nFaces = m_mesh.numFaces();
-    for (int fi = 0; fi < nFaces; ++fi)
-    {
-        const MeshFace& f = m_mesh.face(FaceId{fi});
-        if (toInt(f.neighbour) < 0)
+        const std::string key = "bc." + m_mesh.patchName(p);
+        if (m_mesh.patchFaces(p).empty())
             continue;
+        if (!m_config.has(key + ".type"))
+            throw std::invalid_argument("UnstructuredNavierStokesSolver: the mesh has a patch '"
+                                        + m_mesh.patchName(p) + "' but the case has no " + key
+                                        + ".type");
+        const BoundaryType    type = parseBCType(m_config.get<std::string>(key + ".type"));
+        const Eigen::Vector2d value(
+            m_config.get<double>(key + ".value_x", m_config.get<double>(key + ".value", 0.0)),
+            m_config.get<double>(key + ".value_y", 0.0));
 
-        const int iP = toInt(f.owner);
-        const int iN = toInt(f.neighbour);
+        // Ends of the patch, for the parabola of a PARABOLIC_INLET on a straight edge.
+        const MeshFace&       first = m_mesh.face(m_mesh.patchFaces(p).front());
+        const Eigen::Vector2d along(-first.normal.y(), first.normal.x());
+        double low  = std::numeric_limits<double>::max();
+        double high = std::numeric_limits<double>::lowest();
+        for (FaceId id : m_mesh.patchFaces(p))
+            for (NodeId n : m_mesh.face(id).nodes)
+            {
+                low  = std::min(low, m_mesh.node(n).position.dot(along));
+                high = std::max(high, m_mesh.node(n).position.dot(along));
+            }
 
-        const Eigen::Vector2d& xP = m_mesh.cell(CellId{iP}).centre;
-        const Eigen::Vector2d& xN = m_mesh.cell(CellId{iN}).centre;
-        const double dist = (xN - xP).norm();
-        const double aF   = f.area / dist;
-
-        diag[static_cast<std::size_t>(iP)] += aF;
-        diag[static_cast<std::size_t>(iN)] += aF;
-
-        if (!isRef[static_cast<std::size_t>(iP)])
-            triplets.emplace_back(iP, iN, -aF);
-        if (!isRef[static_cast<std::size_t>(iN)])
-            triplets.emplace_back(iN, iP, -aF);
-    }
-
-    // Apply reference cell identity rows.
-    for (int ci = 0; ci < N; ++ci)
-    {
-        if (isRef[static_cast<std::size_t>(ci)])
+        for (FaceId id : m_mesh.patchFaces(p))
         {
-            triplets.emplace_back(ci, ci, 1.0);
-            b[ci] = 0.0;
-        }
-        else
-        {
-            triplets.emplace_back(ci, ci, diag[static_cast<std::size_t>(ci)]);
+            const MeshFace& face    = m_mesh.face(id);
+            m_faceType[at(toInt(id))] = type;
+            if (type == BoundaryType::WALL || type == BoundaryType::INLET)
+                m_faceVelocity[at(toInt(id))] = value;
+            if (type == BoundaryType::PARABOLIC_INLET)
+            {
+                // Average of 6 s (1 − s) over the face; `value` is the mean velocity.
+                const double a = (m_mesh.node(face.nodes[0]).position.dot(along) - low) / (high - low);
+                const double b = (m_mesh.node(face.nodes[1]).position.dot(along) - low) / (high - low);
+                m_faceVelocity[at(toInt(id))] =
+                    6.0 * (0.5 * (a + b) - (a * a + a * b + b * b) / 3.0) * value;
+            }
         }
     }
-
-    Eigen::SparseMatrix<double> A(N, N);
-    A.setFromTriplets(triplets.begin(), triplets.end());
-    A.makeCompressed();
-
-    Eigen::SparseLU<Eigen::SparseMatrix<double>> directSolver;
-    directSolver.analyzePattern(A);
-    directSolver.factorize(A);
-
-    if (directSolver.info() != Eigen::Success)
-        throw std::runtime_error(
-            "UnstructuredNavierStokesSolver::solvePressure: SparseLU factorization failed");
-
-    const Eigen::VectorXd x = directSolver.solve(b);
-
-    if (directSolver.info() != Eigen::Success)
-        throw std::runtime_error(
-            "UnstructuredNavierStokesSolver::solvePressure: SparseLU solve failed");
-
-    for (int ci = 0; ci < N; ++ci)
-    {
-        if (!std::isfinite(x[ci]))
-            throw std::runtime_error(
-                "UnstructuredNavierStokesSolver::solvePressure: non-finite p' at cell "
-                + std::to_string(ci));
-    }
-
-    // Correct pressure: p += alphaP * p'.
-    for (int ci = 0; ci < N; ++ci)
-        press[CellId{ci}] += m_alphaP * x[ci];
-
-    // Correct velocity: u -= (dt/rho) * grad(p').
-    UnstructuredField<double> pPrime(m_mesh, 0.0);
-    for (int ci = 0; ci < N; ++ci)
-        pPrime[CellId{ci}] = x[ci];
-
-    const UnstructuredField<Eigen::Vector2d> gradPPrime =
-        UnstructuredDiscretization::gradient(pPrime, m_mesh);
-
-    const double coeff = dt / m_rho;
-    for (int ci = 0; ci < N; ++ci)
-        uStar[CellId{ci}] -= coeff * gradPPrime[CellId{ci}];
 }
 
-// ── step ─────────────────────────────────────────────────────────────────────
-
-void UnstructuredNavierStokesSolver::step(double dt)
+void UnstructuredNavierStokesSolver::updateBoundaryValues()
 {
-    checkInitialized("step");
-
-    if (dt <= 0.0)
-        throw std::invalid_argument(
-            "UnstructuredNavierStokesSolver::step: dt must be > 0");
-
-    const UnstructuredField<Eigen::Vector2d> uOld = m_velocity.value();
-
-    // 1. Momentum predictor.
-    UnstructuredField<Eigen::Vector2d> uStar(m_mesh, Eigen::Vector2d::Zero());
-    solveMomentum(uStar, uOld, m_pressure.value(), dt);
-
-    // 1b. Apply BCs to u* before pressure correction.
-    m_bc.applyVelocity(uStar, m_mesh);
-
-    // Continuity residual of u* (before pressure correction).
-    m_contResidual =
-        UnstructuredDiscretization::divergenceRhieChow(
-            uStar, m_pressure.value(), m_mesh, dt, m_rho).norm();
-
-    // 2. Pressure correction.
-    solvePressure(uStar, m_pressure.value(), dt);
-
-    // 3. Commit corrected velocity.
-    UnstructuredField<Eigen::Vector2d> uNew = uStar;
-
-    // 4. Apply boundary conditions.
-    m_bc.applyVelocity(uNew, m_mesh);
-    m_bc.applyPressure(m_pressure.value(), m_mesh);
-
-    // Velocity residual.
-    const UnstructuredField<Eigen::Vector2d> diff = uNew + uOld * (-1.0);
-    m_velResidual = diff.norm() / std::max(uOld.norm(), 1e-12);
-
-    if (std::isnan(m_velResidual) || std::isinf(m_velResidual))
-        throw std::runtime_error(
-            "UnstructuredNavierStokesSolver::step: velocity residual is non-finite");
-    if (std::isnan(m_contResidual) || std::isinf(m_contResidual))
-        throw std::runtime_error(
-            "UnstructuredNavierStokesSolver::step: continuity residual is non-finite");
-
-    m_velocity.value() = uNew;
+    for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+    {
+        const MeshFace&       face = m_mesh.face(FaceId{f});
+        const Eigen::Vector2d uP   = (*m_velocity)[face.owner];
+        if (m_faceType[at(f)] == BoundaryType::OUTLET)
+        {
+            // No change along the normal, but the face centre may lie beside the cell centre.
+            const Eigen::Vector2d d = m_geometry[at(f)].d;
+            m_faceVelocity[at(f)] =
+                uP + (*m_gradU)[face.owner] * (d - d.dot(face.normal) * face.normal);
+        }
+        else if (m_faceType[at(f)] == BoundaryType::SYMMETRY)
+            m_faceVelocity[at(f)] = uP - uP.dot(face.normal) * face.normal;
+    }
 }
 
-// ── run ───────────────────────────────────────────────────────────────────────
+Eigen::Vector2d UnstructuredNavierStokesSolver::interpolate(
+    const UnstructuredField<Eigen::Vector2d>& field, int face) const
+{
+    const MeshFace& f = m_mesh.face(FaceId{face});
+    const double    w = m_geometry[at(face)].weight;
+    return (1.0 - w) * field[f.owner] + w * field[f.neighbour];
+}
+
+double UnstructuredNavierStokesSolver::interpolatedFlux(
+    const UnstructuredField<Eigen::Vector2d>& velocity, int face) const
+{
+    const MeshFace&       f = m_mesh.face(FaceId{face});
+    const FaceGeometry&   g = m_geometry[at(face)];
+    const Eigen::Matrix2d gradient =
+        (1.0 - g.weight) * (*m_gradU)[f.owner] + g.weight * (*m_gradU)[f.neighbour];
+    return (interpolate(velocity, face) + gradient * g.skew).dot(g.area);
+}
+
+std::vector<double> UnstructuredNavierStokesSolver::facePressures() const
+{
+    const UnstructuredField<double>& p = *m_pressure;
+    std::vector<double>              result(at(m_mesh.numFaces()), 0.0);
+    for (int f = 0; f < m_mesh.numFaces(); ++f)
+    {
+        const MeshFace&     face = m_mesh.face(FaceId{f});
+        const FaceGeometry& g    = m_geometry[at(f)];
+        if (f < m_mesh.numInteriorFaces())
+            result[at(f)] = (1.0 - g.weight) * p[face.owner] + g.weight * p[face.neighbour]
+                            + interpolate(*m_gradP, f).dot(g.skew);
+        else if (m_faceType[at(f)] == BoundaryType::OUTLET)
+            result[at(f)] = m_facePressure[at(f)];
+        else
+            result[at(f)] = p[face.owner] + (*m_gradP)[face.owner].dot(g.d);
+    }
+    return result;
+}
+
+/// ν ∇u·S through a face: the part along d from the cell values, the rest from gradients.
+Eigen::Vector2d UnstructuredNavierStokesSolver::viscousFlux(int face) const
+{
+    const MeshFace&     f = m_mesh.face(FaceId{face});
+    const FaceGeometry& g = m_geometry[at(face)];
+    const auto&         u = *m_velocity;
+    if (face < m_mesh.numInteriorFaces())
+    {
+        const Eigen::Matrix2d gradient =
+            (1.0 - g.weight) * (*m_gradU)[f.owner] + g.weight * (*m_gradU)[f.neighbour];
+        return m_nu * (g.diffusion * (u[f.neighbour] - u[f.owner]) + gradient * g.oblique);
+    }
+    if (m_faceType[at(face)] == BoundaryType::OUTLET)
+        return Eigen::Vector2d::Zero();
+    const Eigen::Vector2d direct = g.diffusion * (m_faceVelocity[at(face)] - u[f.owner]);
+    if (m_faceType[at(face)] == BoundaryType::SYMMETRY)
+        return m_nu * direct;  // normal component only: no shear stress
+    return m_nu * (direct + (*m_gradU)[f.owner] * g.oblique);
+}
+
+void UnstructuredNavierStokesSolver::solveMomentum()
+{
+    const int   N = m_mesh.numCells();
+    const auto& u = *m_velocity;
+
+    std::vector<double>                 diagonal(at(N), 0.0);
+    std::vector<Eigen::Triplet<double>> entries;
+    entries.reserve(at(N + 2 * m_mesh.numInteriorFaces()));
+    // Residual of the full scheme at the current state: what flows in minus what flows out.
+    std::vector<Eigen::Vector2d> residual(at(N), Eigen::Vector2d::Zero());
+
+    const std::vector<double> pressures = facePressures();
+    for (int f = 0; f < m_mesh.numFaces(); ++f)
+    {
+        const MeshFace&     face     = m_mesh.face(FaceId{f});
+        const FaceGeometry& g        = m_geometry[at(f)];
+        const double        flux     = m_flux[at(f)];
+        const bool          interior = f < m_mesh.numInteriorFaces();
+        const int           P        = toInt(face.owner);
+
+        Eigen::Vector2d carried = m_faceVelocity[at(f)];
+        if (interior)
+        {
+            const CellId up = flux >= 0.0 ? face.owner : face.neighbour;
+            carried         = u[up];
+            if (m_convection == Convection::LINEAR_UPWIND)
+                carried += (*m_gradU)[up] * (face.centre - m_mesh.cell(up).centre);
+        }
+        // Subtracting u_P Σ F leaves a uniform flow unchanged before mass is conserved.
+        const Eigen::Vector2d common = viscousFlux(f) - pressures[at(f)] / m_rho * g.area;
+        residual[at(P)] += common - flux * (carried - u[face.owner]);
+
+        const double diffusion = m_nu * g.diffusion;
+        if (interior)
+        {
+            const int Q = toInt(face.neighbour);
+            residual[at(Q)] -= common - flux * (carried - u[face.neighbour]);
+            const double toP = diffusion + std::max(-flux, 0.0);
+            const double toQ = diffusion + std::max(flux, 0.0);
+            diagonal[at(P)] += toP;
+            diagonal[at(Q)] += toQ;
+            entries.emplace_back(P, Q, -toP);
+            entries.emplace_back(Q, P, -toQ);
+        }
+        else if (m_faceType[at(f)] != BoundaryType::OUTLET)
+            diagonal[at(P)] += diffusion + std::max(-flux, 0.0);
+    }
+
+    if (m_timeScheme == TimeScheme::BDF2)
+    {
+        // (3 u − 4 u¹ + u²)/(2 dt); implicit Euler while there is only one old state.
+        const bool second = m_oldVelocity.size() > 1;
+        for (int c = 0; c < N; ++c)
+        {
+            const CellId id{c};
+            const double inertia = m_mesh.cell(id).volume / m_dt;
+            residual[at(c)] -= inertia
+                               * (second ? Eigen::Vector2d(1.5 * u[id] - 2.0 * m_oldVelocity[0][id]
+                                                           + 0.5 * m_oldVelocity[1][id])
+                                         : Eigen::Vector2d(u[id] - m_oldVelocity[0][id]));
+            diagonal[at(c)] += (second ? 1.5 : 1.0) * inertia;
+        }
+    }
+
+    Eigen::VectorXd rhsX(N), rhsY(N);
+    for (int c = 0; c < N; ++c)
+    {
+        diagonal[at(c)] /= m_alphaU;  // implicit relaxation, Patankar (1980) eq. 6.36
+        entries.emplace_back(c, c, diagonal[at(c)]);
+        m_response[at(c)] = m_mesh.cell(CellId{c}).volume / diagonal[at(c)];
+        rhsX[c]           = residual[at(c)].x();
+        rhsY[c]           = residual[at(c)].y();
+    }
+    Eigen::SparseMatrix<double, Eigen::RowMajor> matrix(N, N);
+    matrix.setFromTriplets(entries.begin(), entries.end());
+
+    // Solved for the change of u, so that a loose tolerance still converges fully.
+    Eigen::BiCGSTAB<Eigen::SparseMatrix<double, Eigen::RowMajor>> solver;
+    solver.setTolerance(MOMENTUM_REDUCTION);
+    solver.setMaxIterations(MOMENTUM_MAX_STEPS);
+    solver.compute(matrix);
+    // Eigen 5 compares the residual norm with the tolerance itself, not relative to the
+    // right-hand side as documented, so every system is scaled to a unit right-hand side.
+    const auto solveScaled = [&](const Eigen::VectorXd& rhs) -> Eigen::VectorXd {
+        const double scale = rhs.norm();
+        if (scale < TINY)
+            return Eigen::VectorXd::Zero(N);
+        return scale * solver.solve(rhs / scale);
+    };
+    const Eigen::VectorXd dx = solveScaled(rhsX);
+    const Eigen::VectorXd dy = solveScaled(rhsY);
+    if (!dx.allFinite() || !dy.allFinite())
+        throw std::runtime_error(
+            "UnstructuredNavierStokesSolver: non-finite velocity in the momentum equation");
+    for (int c = 0; c < N; ++c)
+        (*m_velocity)[CellId{c}] += Eigen::Vector2d(dx[c], dy[c]);
+}
+
+void UnstructuredNavierStokesSolver::correctPressure()
+{
+    const int N = m_mesh.numCells();
+    auto&     u = *m_velocity;
+    auto&     p = *m_pressure;
+
+    // Rhie-Chow fluxes of the predicted velocity. m_flux still holds the last iteration.
+    std::vector<double>    conductance(at(m_mesh.numFaces()), 0.0);
+    Eigen::VectorXd        imbalance = Eigen::VectorXd::Zero(N);
+    std::vector<double>    diagonal(at(N), 0.0);
+    std::vector<Eigen::Triplet<double>> entries;
+    for (int f = 0; f < m_mesh.numFaces(); ++f)
+    {
+        const MeshFace&     face     = m_mesh.face(FaceId{f});
+        const FaceGeometry& g        = m_geometry[at(f)];
+        const bool          interior = f < m_mesh.numInteriorFaces();
+        const int           P        = toInt(face.owner);
+        if (interior)
+        {
+            const int    Q = toInt(face.neighbour);
+            const double response =
+                (1.0 - g.weight) * m_response[at(P)] + g.weight * m_response[at(Q)];
+            const double k = response * g.diffusion / m_rho;
+            // interpolated − compact pressure gradient, both along d
+            m_flux[at(f)] += k * (interpolate(*m_gradP, f).dot(g.d)
+                                  - (p[face.neighbour] - p[face.owner]));
+            conductance[at(f)] = k;
+            diagonal[at(P)] += k;
+            diagonal[at(Q)] += k;
+            // LDLT reads the lower triangle.
+            entries.emplace_back(std::max(P, Q), std::min(P, Q), -k);
+            imbalance[Q] += m_flux[at(f)];
+        }
+        else if (m_faceType[at(f)] == BoundaryType::OUTLET)
+        {
+            const double k = m_response[at(P)] * g.diffusion / m_rho;
+            m_flux[at(f)] = m_faceVelocity[at(f)].dot(g.area)
+                            + k * ((*m_gradP)[face.owner].dot(g.d)
+                                   - (m_facePressure[at(f)] - p[face.owner]));
+            conductance[at(f)] = k;
+            diagonal[at(P)] += k;
+        }
+        imbalance[P] -= m_flux[at(f)];
+    }
+
+    // Mass imbalance before the correction, relative to its early maximum.
+    const double raw = imbalance.norm();
+    if (!std::isfinite(raw))
+        throw std::runtime_error("UnstructuredNavierStokesSolver: non-finite mass imbalance");
+    if (m_iteration < CONTINUITY_REFERENCE_ITERATIONS && m_timeStep == 0)
+        m_contReference = std::max(m_contReference, raw);
+    m_contResidual = raw / std::max(m_contReference, TINY);
+
+    // Without an outlet p' is only known up to a constant; this fixes it. The equations of
+    // the other cells still hold because the imbalances sum to zero.
+    if (!m_hasOutlet)
+        diagonal[0] *= 2.0;
+    for (int c = 0; c < N; ++c)
+        entries.emplace_back(c, c, diagonal[at(c)]);
+    Eigen::SparseMatrix<double> matrix(N, N);
+    matrix.setFromTriplets(entries.begin(), entries.end());
+    if (!m_patternKnown)
+        m_pressureSolver.analyzePattern(matrix);
+    m_patternKnown = true;
+    m_pressureSolver.factorize(matrix);
+    if (m_pressureSolver.info() != Eigen::Success)
+        throw std::runtime_error("UnstructuredNavierStokesSolver: pressure matrix is singular");
+    const Eigen::VectorXd correction = m_pressureSolver.solve(imbalance);
+    if (!correction.allFinite())
+        throw std::runtime_error("UnstructuredNavierStokesSolver: non-finite pressure correction");
+
+    UnstructuredField<double> pPrime(m_mesh, 0.0);
+    for (int c = 0; c < N; ++c)
+        pPrime[CellId{c}] = correction[c];
+    for (int f = 0; f < m_mesh.numFaces(); ++f)
+    {
+        const MeshFace& face  = m_mesh.face(FaceId{f});
+        const double    other = f < m_mesh.numInteriorFaces() ? pPrime[face.neighbour] : 0.0;
+        m_flux[at(f)] -= conductance[at(f)] * (other - pPrime[face.owner]);
+    }
+    const auto gradient = m_pressureGradient->compute(pPrime, m_facePressure);
+    for (int c = 0; c < N; ++c)
+    {
+        const CellId id{c};
+        u[id] -= m_response[at(c)] / m_rho * gradient[id];
+        p[id] += m_alphaP * pPrime[id];
+    }
+}
+
+void UnstructuredNavierStokesSolver::iterate()
+{
+    checkInitialized("iterate");
+    if (m_timeScheme == TimeScheme::BDF2 && m_oldVelocity.empty())
+        storeOldState();
+    const UnstructuredField<Eigen::Vector2d> before = *m_velocity;
+
+    // The gradient uses walls and inlets only, whose values are fixed.
+    *m_gradU = m_velocityGradient->compute(*m_velocity, m_faceVelocity);
+    updateBoundaryValues();
+    *m_gradP = m_pressureGradient->compute(*m_pressure, m_facePressure);
+    solveMomentum();
+    updateBoundaryValues();
+
+    // The relaxation and time terms of the face velocity must come from old fluxes, not
+    // from interpolated old velocities; otherwise the solution depends on alpha_u and dt
+    // (Majumdar 1988; Choi 1999, both Numer. Heat Transfer). m_flux becomes the
+    // interpolated flux plus these terms; correctPressure() adds the pressure part.
+    const bool second = m_oldVelocity.size() > 1;
+    for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
+    {
+        const MeshFace& face = m_mesh.face(FaceId{f});
+        double          flux = interpolatedFlux(*m_velocity, f)
+                      + (1.0 - m_alphaU) * (m_flux[at(f)] - interpolatedFlux(before, f));
+        if (m_timeScheme == TimeScheme::BDF2)
+        {
+            const double w     = m_geometry[at(f)].weight;
+            const double ratio = ((1.0 - w) * m_response[at(toInt(face.owner))]
+                                  + w * m_response[at(toInt(face.neighbour))])
+                                 / m_dt;
+            flux += ratio
+                    * (second ? 2.0 * m_oldFluxExcess[0][at(f)] - 0.5 * m_oldFluxExcess[1][at(f)]
+                              : m_oldFluxExcess[0][at(f)]);
+        }
+        m_flux[at(f)] = flux;
+    }
+    correctPressure();
+    ++m_iteration;
+
+    const UnstructuredField<Eigen::Vector2d> change = *m_velocity + before * (-1.0);
+    m_velResidual = change.norm() / std::max(m_velocity->norm(), TINY);
+    if (!std::isfinite(m_velResidual))
+        throw std::runtime_error("UnstructuredNavierStokesSolver: velocity residual is non-finite");
+}
+
+void UnstructuredNavierStokesSolver::storeOldState()
+{
+    *m_gradU = m_velocityGradient->compute(*m_velocity, m_faceVelocity);
+    std::vector<double> excess(at(m_mesh.numInteriorFaces()));
+    for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
+        excess[at(f)] = m_flux[at(f)] - interpolatedFlux(*m_velocity, f);
+    m_oldVelocity.insert(m_oldVelocity.begin(), *m_velocity);
+    m_oldFluxExcess.insert(m_oldFluxExcess.begin(), std::move(excess));
+    if (m_oldVelocity.size() > 2)
+    {
+        m_oldVelocity.pop_back();
+        m_oldFluxExcess.pop_back();
+    }
+}
+
+int UnstructuredNavierStokesSolver::advance()
+{
+    checkInitialized("advance");
+    if (m_timeScheme != TimeScheme::BDF2)
+        throw std::logic_error("UnstructuredNavierStokesSolver::advance: the run is steady");
+
+    storeOldState();
+    m_iteration = 0;
+    do
+        iterate();
+    while (!isConverged() && m_iteration < m_maxInner);
+    ++m_timeStep;
+    return m_iteration;
+}
 
 void UnstructuredNavierStokesSolver::run(int maxIter)
 {
     checkInitialized("run");
+    require(maxIter >= 0, "run: maxIter must be >= 0");
 
-    if (maxIter < 0)
-        throw std::invalid_argument(
-            "UnstructuredNavierStokesSolver::run: maxIter must be >= 0");
+    std::filesystem::create_directories(m_outputDir);
+    std::ofstream history(m_outputDir + "/history.csv");
+    if (!history)
+        throw std::runtime_error("UnstructuredNavierStokesSolver::run: cannot write to '"
+                                 + m_outputDir + "'");
+    history << "iter,vel_residual,cont_residual\n" << std::scientific << std::setprecision(8);
 
-    namespace fs = std::filesystem;
-    fs::create_directories(m_outputDir);
-
-    const std::string histPath = m_outputDir + "/history.csv";
-    std::ofstream histFile(histPath);
-    if (!histFile.is_open())
-        throw std::runtime_error(
-            "UnstructuredNavierStokesSolver::run: cannot open history file: " + histPath);
-
-    histFile << "iter,vel_residual,cont_residual\n";
-    histFile << std::scientific << std::setprecision(8);
-
-    Logger::get().info(
-        "UnstructuredNavierStokesSolver::run() - maxIter=" + std::to_string(maxIter));
-
-    for (int iter = 0; iter < maxIter; ++iter)
+    const bool    steady = m_timeScheme == TimeScheme::STEADY;
+    std::ofstream forces;
+    if (!steady)
     {
-        step(m_dt);
-
-        histFile << (iter + 1) << ","
-                 << m_velResidual  << ","
-                 << m_contResidual << "\n";
-
-        if ((iter + 1) % 50 == 0)
+        forces.open(m_outputDir + "/forces_history.csv");
+        forces << "time_s,wall,fx_n_per_m,fy_n_per_m\n" << std::scientific << std::setprecision(8);
+    }
+    for (int k = 1; k <= maxIter; ++k)
+    {
+        if (steady)
+            iterate();
+        else if (advance() == m_maxInner && !isConverged())
+            Logger::get().warn("time step " + std::to_string(k)
+                               + " stopped at solver.max_inner before converging");
+        if (!steady)
+            for (const WallForce& f : wallForces())
+                forces << time() << ',' << f.wall << ',' << f.total().x() << ',' << f.total().y()
+                       << '\n';
+        history << k << ',' << m_velResidual << ',' << m_contResidual << '\n';
+        if (k % m_vtkInterval == 0)
+            m_vtkWriter.write(m_outputDir + "/iter_" + std::to_string(k) + ".vtk", m_mesh,
+                              *m_pressure, *m_velocity);
+        if (steady && isConverged())
         {
-            Logger::get().info(
-                "iter=" + std::to_string(iter + 1)
-                + " vel="  + std::to_string(m_velResidual)
-                + " cont=" + std::to_string(m_contResidual));
-        }
-
-        if ((iter + 1) % m_vtkInterval == 0)
-        {
-            const std::string vtkFile =
-                m_outputDir + "/iter_" + std::to_string(iter + 1) + ".vtk";
-            m_vtkWriter.write(vtkFile, m_mesh,
-                              m_pressure.value(), m_velocity.value());
-        }
-
-        if (m_velResidual < m_tolerance)
-        {
-            Logger::get().info(
-                "Converged at iteration " + std::to_string(iter + 1)
-                + " (vel=" + std::to_string(m_velResidual) + ")");
+            Logger::get().info("Converged at iteration " + std::to_string(k));
             return;
         }
     }
-
-    if (maxIter > 0)
-        Logger::get().warn(
-            "run() reached maxIter=" + std::to_string(maxIter)
-            + " without convergence");
+    if (steady && maxIter > 0)
+        Logger::get().warn("run() reached maxIter=" + std::to_string(maxIter)
+                           + " without convergence");
 }
 
-// ── Query methods ─────────────────────────────────────────────────────────────
+double UnstructuredNavierStokesSolver::velocityResidual() const { return m_velResidual; }
 
-double UnstructuredNavierStokesSolver::velocityResidual() const
+double UnstructuredNavierStokesSolver::continuityResidual() const { return m_contResidual; }
+
+bool UnstructuredNavierStokesSolver::isConverged() const
 {
-    return m_velResidual;
+    return m_velResidual < m_tolerance && m_contResidual < m_toleranceContinuity;
 }
 
-double UnstructuredNavierStokesSolver::continuityResidual() const
-{
-    return m_contResidual;
-}
+double UnstructuredNavierStokesSolver::time() const { return m_timeStep * m_dt; }
 
 const UnstructuredField<double>& UnstructuredNavierStokesSolver::pressure() const
 {
     checkInitialized("pressure");
-    return m_pressure.value();
+    return *m_pressure;
 }
 
 const UnstructuredField<Eigen::Vector2d>& UnstructuredNavierStokesSolver::velocity() const
 {
     checkInitialized("velocity");
-    return m_velocity.value();
+    return *m_velocity;
+}
+
+const UnstructuredMesh& UnstructuredNavierStokesSolver::mesh() const
+{
+    checkInitialized("mesh");
+    return m_mesh;
+}
+
+const std::vector<double>& UnstructuredNavierStokesSolver::faceFluxes() const
+{
+    checkInitialized("faceFluxes");
+    return m_flux;
+}
+
+double UnstructuredNavierStokesSolver::boundaryPressure(FaceId face) const
+{
+    checkInitialized("boundaryPressure");
+    require(m_mesh.isBoundaryFace(face), "boundaryPressure: not a boundary face");
+    if (m_faceType[at(toInt(face))] == BoundaryType::OUTLET)
+        return m_facePressure[at(toInt(face))];
+    const CellId owner = m_mesh.face(face).owner;
+    return (*m_pressure)[owner] + (*m_gradP)[owner].dot(m_geometry[at(toInt(face))].d);
+}
+
+std::vector<WallForce> UnstructuredNavierStokesSolver::wallForces() const
+{
+    checkInitialized("wallForces");
+    std::vector<WallForce> forces;
+    for (int p = 0; p < m_mesh.numPatches(); ++p)
+    {
+        const std::vector<FaceId>& faces = m_mesh.patchFaces(p);
+        if (faces.empty() || m_faceType[at(toInt(faces.front()))] != BoundaryType::WALL)
+            continue;
+        WallForce force;
+        force.wall = m_mesh.patchName(p);
+        for (FaceId f : faces)
+        {
+            force.pressure += boundaryPressure(f) * m_geometry[at(toInt(f))].area;
+            force.viscous -= m_rho * viscousFlux(toInt(f));
+        }
+        forces.push_back(force);
+    }
+    return forces;
 }

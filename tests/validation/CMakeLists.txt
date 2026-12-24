@@ -121,3 +121,17 @@ add_test(
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 set_tests_properties(ManufacturedSolution PROPERTIES TIMEOUT 900 LABELS "slow;validation")
+
+# ── Cylinder in a channel at Re = 20, DFG benchmark 2D-1 (unstructured solver) ──
+add_executable(lgflow_cylinder_validation test_cylinder_re20.cpp)
+target_link_libraries(lgflow_cylinder_validation PRIVATE
+    flowcore_lib GTest::GTest GTest::Main)
+if(WIN32)
+    add_custom_command(TARGET lgflow_cylinder_validation POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_RUNTIME_DLLS:lgflow_cylinder_validation>
+            $<TARGET_FILE_DIR:lgflow_cylinder_validation>
+        COMMAND_EXPAND_LISTS)
+endif()
+add_test(NAME CylinderRe20 COMMAND lgflow_cylinder_validation)
+set_tests_properties(CylinderRe20 PROPERTIES TIMEOUT 1200 LABELS "slow;validation")

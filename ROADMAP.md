@@ -46,6 +46,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 - **The structured solver is the main code path.** Milestones 5 (unstructured) and 6
   (Spalart-Allmaras) were started early and are not extended without being asked. Until
   they are validated they are only built with `LGFLOW_EXPERIMENTAL` (*Decided 2026-12-23*).
+  The unstructured solver is validated and always built since 2026-12-24.
 - **The Qt app replaces the SFML GUI,** with its own look and two colour sets, Cool and
   Warm (*Decided 2026-12-24*). `lgflow_ui` stays until the app covers what it does.
 
@@ -56,7 +57,7 @@ this roadmap, the changelog, tag `v0.1.0`, and the release workflow
 (`.github/workflows/release.yml`) that attaches a Windows installer and zip to each tag's release.
 
 - [ ] The README's two `TODO` notes: the SFML 3 install route (vcpkg port, Linux and
-      macOS packages) and measured results for `channel_unstruct` and `flat_plate` (the
+      macOS packages) and measured results for `flat_plate` (the
       second waits on section 5). **S**
 
 ## 2. Speed
@@ -94,13 +95,8 @@ is open.
 Behind the CMake option `LGFLOW_EXPERIMENTAL` (default OFF) since 2026-12-24. Each piece
 leaves the option once it is validated.
 
-- [ ] **Unstructured solver tests.** The mesh and field containers have unit tests; the
-      solver and the Gmsh reader have none on a full case. **M**
-- [ ] **Unstructured validation case:** the `channel_unstruct` channel against the
-      analytical Poiseuille profile, like `PoiseuilleChannel`. **M**
-- [ ] **`solver.nonorth_correctors`** is read into a member and never used. Either
-      implement the non-orthogonal correction loop (Jasak 1996, PhD thesis) or
-      stop reading the key. **S–M**
+- [x] **Unstructured solver:** rewritten with face-based boundary conditions and
+      non-orthogonal correction, tested, validated, and out of the option (2026-12-24).
 - [ ] **`io/MeshReader`** is a stub that returns `false` and that nothing uses. It breaks the project rule
       against sentinel failure values; return `std::optional` or throw, or remove the
       class if structured meshes only ever come from `mesh.*` keys. **S**
@@ -165,9 +161,10 @@ are not planned.
 
 ### Stage 1 in detail
 
-- [ ] **Unstructured solver, laminar:** the solver tests, the Poiseuille channel and the
-      non-orthogonal correction of section 5. **M**
-- [ ] **Cylinder at Re = 20,** drag and lift against the published reference values. **M**
+- [x] **Unstructured solver, laminar:** done 2026-12-24, second order on quadrilaterals,
+      distorted quadrilaterals and triangles.
+- [x] **Cylinder at Re = 20:** done 2026-12-24, drag within 0.02 % of the reference on
+      9 600 cells (`CylinderRe20`).
 - [ ] **Time-accurate mode:** second order in time, checked with a decaying Taylor-Green
       vortex, then the cylinder at Re = 100. **M**
 - [ ] **Shapes in the app:** place a circle, a rectangle or an imported outline in the domain

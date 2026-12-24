@@ -264,8 +264,6 @@ void VTKWriter::write(const std::string&            filename,
     out << "</VTKFile>\n";
 }
 
-#ifdef LGFLOW_EXPERIMENTAL
-
 // ── Unstructured mesh overload ────────────────────────────────────────────────
 // ASCII legacy VTK DATASET UNSTRUCTURED_GRID.
 // Cell types: 5 = VTK_TRIANGLE, 9 = VTK_QUAD.
@@ -359,5 +357,3 @@ void VTKWriter::write(const std::string&                        filename,
         out << v.x() << " " << v.y() << " 0.0\n";
     }
 }
-
-#endif  // LGFLOW_EXPERIMENTAL

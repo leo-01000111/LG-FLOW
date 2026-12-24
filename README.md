@@ -11,9 +11,9 @@ decoupling.
 
 The structured-grid solver is the main code path. It has unit tests, a
 manufactured-solution order test, and validation against Ghia et al. (1982) and
-plane Poiseuille flow. The unstructured-mesh solver and the Spalart-Allmaras
-turbulence model are not validated and are only built with
-`-DLGFLOW_EXPERIMENTAL=ON` (see [Project status](#project-status)).
+plane Poiseuille flow. A second solver runs on unstructured meshes of triangles and
+quadrilaterals and is checked against the DFG cylinder benchmark. The Spalart-Allmaras
+turbulence model is not validated and is only built with `-DLGFLOW_EXPERIMENTAL=ON` (see [Project status](#project-status)).
 
 ## Dependencies
 
@@ -99,9 +99,8 @@ ctest --test-dir build --output-on-failure -C Debug
 | Target | Source | Description |
 |---|---|---|
 | `flowcore_lib` | `src/core`, `src/solver`, `src/io`, `src/mesh`, `src/utils` | Static library shared by every executable below |
-| `lgflow` | `src/main.cpp` | Structured-grid solver driven by a config file |
+| `lgflow` | `src/main.cpp` | Solver driven by a config file; `mesh.file` selects the unstructured solver |
 | `lgflow_validate_lid` | `src/validate/lid_driven_cavity_validate.cpp` | Lid-driven cavity run with comparison to Ghia et al. (1982) |
-| `lgflow_unstruct` | `src/validate/unstructured_channel_validate.cpp` | Unstructured-mesh channel run, only with `LGFLOW_EXPERIMENTAL` |
 | `lgflow_flat_plate` | `src/validate/flat_plate_sa_validate.cpp` | Flat plate run with the Spalart-Allmaras model, only with `LGFLOW_EXPERIMENTAL` |
 | `lgflow_app` | `src/app` | Qt 6 desktop app, built only if Qt 6 is found |
 | `lgflow_ui` | `src/ui/main_ui.cpp` | SFML 3 GUI, built only if SFML 3 is found |
@@ -274,24 +273,27 @@ conflicts. The Spalart-Allmaras model still treats the cells next to `WALL`
 faces as its wall cells (wall distance to their centres, `nu_tilde = 0` there);
 this compatibility path is documented in `BoundaryCondition.hpp`.
 
-### Unstructured solver (`lgflow_unstruct`, `LGFLOW_EXPERIMENTAL` only)
+### Unstructured solver (cases with `mesh.file`)
 
 | Key | Default | Description |
 |---|---|---|
-| `mesh.file` | `mesh.msh` | Path to a Gmsh `.msh` file (format 2, ASCII) |
-| `solver.dt`, `solver.rho`, `solver.nu`, `solver.tolerance`, `solver.alpha_u`, `solver.alpha_p` | as above | Same meaning as in the structured solver |
-| `solver.nonorth_correctors` | `2` | Read into a member variable; no other use of it was found in the source |
+| `mesh.file` | none | Path to a Gmsh `.msh` file (format 2, ASCII) of triangles and quadrilaterals |
+| `solver.rho`, `solver.nu`, `solver.tolerance`, `solver.tolerance_continuity`, `solver.alpha_u`, `solver.alpha_p` | as above | Same meaning as in the structured solver |
+| `solver.convection_scheme` | `linear_upwind` | `linear_upwind` (second order) or `upwind` (first order) |
+| `solver.time_scheme` | `steady` | `steady`, or `bdf2` for a time-accurate run (second-order backward differences) |
+| `solver.dt` | `0.01` | Time step, `bdf2` only |
+| `solver.max_inner` | `50` | Most iterations per time step, `bdf2` only |
+| `solver.max_iter` | `1000` | Iterations, or time steps with `bdf2` |
 | `output.dir`, `output.vtk_interval` | as above | Same meaning as above |
-| `bc.<patch>.type`, `.value`, `.value_x`, `.value_y` | none | `<patch>` is the Gmsh physical group name (for example `inlet`, `wall_top`). Types: `WALL`, `INLET`, `OUTLET`, `SYMMETRY` |
+| `bc.<patch>.type`, `.value` or `.value_x`, `.value_y` | none | `<patch>` is the Gmsh physical group name (for example `inlet`, `wall_top`). Types: `WALL`, `INLET`, `PARABOLIC_INLET` (the value is the mean velocity), `OUTLET` (pressure 0), `SYMMETRY` |
 
-On the unstructured mesh only `WALL` and `INLET` set velocity (Dirichlet);
-`OUTLET` and `SYMMETRY` leave it unchanged, and `OUTLET` cells are the pressure
-reference cells (cell 0 if there is no OUTLET). `PARABOLIC_INLET` is accepted by
-the config parser but has no effect there.
+Every patch of the mesh needs a condition. A run writes `result.vtk`, `history.csv` and
+`forces.csv`, and with `bdf2` also the wall forces of every time step in
+`forces_history.csv`.
 
-The unstructured solver always uses explicit upwind convection and does not read
-`solver.convection_scheme`, the CFL keys, `solver.pressure_corrections_per_step`
-or the turbulence keys.
+Diffusion is corrected for non-orthogonal faces and interpolation for skewed ones; the
+gradients are weighted least squares. The keys of the structured solver that are not listed
+here, such as `solver.cfl_max`, are not read.
 
 ## Validation: lid-driven cavity at Re = 100 and Re = 1000
 
@@ -379,7 +381,7 @@ Exit codes of `lgflow_validate_lid`:
 
 When thresholds are present and all pass, the executable still prints a line
 saying the metrics are informational. The exit code is what indicates the
-result. The other executables (`lgflow`, `lgflow_unstruct`, `lgflow_flat_plate`)
+result. The other executables (`lgflow`, `lgflow_flat_plate`)
 only return 0 or 1 and never fail on accuracy.
 
 `lgflow_validation_tests` (CTest name `GhiaRe100`) runs the same case and has
@@ -486,9 +488,9 @@ This was checked at Re_H = 100 only. To skip the test in a quick run, use
 
 `lgflow_tests` covers the mesh, field algebra, discretisation operators,
 boundary conditions, config parsing, logger, momentum and pressure solvers,
-solver parameter checks and run loop, convection schemes and VTK writer. With
-`LGFLOW_EXPERIMENTAL` it also covers the unstructured mesh and field containers,
-wall distance and the Spalart-Allmaras closure functions. When Qt is found,
+solver parameter checks and run loop, convection schemes, VTK writer and the
+unstructured solver. With `LGFLOW_EXPERIMENTAL` it also covers wall distance and the
+Spalart-Allmaras closure functions. When Qt is found,
 `lgflow_app_tests` covers the logic of the desktop app and `LgflowAppWindow` drives
 its window with clicks and key presses, without needing a screen.
 
@@ -498,8 +500,17 @@ passed all 274 tests, one of them skipped. The four `slow` validation cases took
 `ctest -LE validation` skips every validation case, which is what the Debug CI jobs
 do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
-There are no tests that run the unstructured solver or the Gmsh reader on a full
-case.
+The tests of the unstructured solver run on orthogonal quadrilaterals, distorted
+quadrilaterals and triangles: Couette flow is exact, developed channel flow converges at
+second order (measured 1.98, 2.01 and 1.96), forces on a closed cavity cancel, and a
+Taylor-Green vortex shows second order in time. `CylinderRe20` is the first DFG cylinder
+benchmark (Schäfer and Turek 1996), a steady flow at Re = 20 in a channel:
+
+| Cells | Drag coefficient | Lift coefficient | Pressure difference |
+|---|---|---|---|
+| 2 400 | 5.5835 | 0.00831 | 0.11768 |
+| 9 600 | 5.5805 | 0.00992 | 0.11761 |
+| Reference | 5.5795 | 0.01062 | 0.11752 |
 
 ## Desktop app (`lgflow_app`)
 
@@ -564,7 +575,7 @@ unstructured solver or the turbulence cases.
 | `cases/lid_driven_cavity/case_validate.cfg` | structured | 32 x 32 cavity with validation thresholds |
 | `cases/channel_flow/case.cfg` | structured | 64 x 16 plane channel, Re = 100 (based on mean velocity and height), `PARABOLIC_INLET` on the left, `OUTLET` on the right |
 | `cases/flat_plate/case.cfg` | experimental, `solver.turbulence = SA` | 64 x 32 cells over 1.0 by 0.2, `INLET` left, `OUTLET` right, `WALL` bottom, `SYMMETRY` top |
-| `cases/channel_unstruct/case.cfg` | experimental, unstructured | Channel on the Gmsh mesh `cases/channel_unstruct/channel.msh`, patches `inlet`, `outlet`, `wall_bottom`, `wall_top` |
+| `cases/channel_unstruct/case.cfg` | unstructured | Channel on the Gmsh mesh `cases/channel_unstruct/channel.msh`, patches `inlet`, `outlet`, `wall_bottom`, `wall_top` |
 
 `case.cfg` starts from the analytical Poiseuille profile at the inlet. The
 automated comparison uses `case_validate.cfg` instead, which has a uniform inlet
@@ -615,11 +626,11 @@ generated from the `mesh.*` keys instead.
 | INLET, OUTLET, PARABOLIC_INLET with pressure reference cells; `channel_flow` case | Implemented. Developed profile vs analytical Poiseuille, second-order grid convergence enforced by `PoiseuilleChannel` |
 | Desktop app (`lgflow_app`) | Implemented for structured cases, with window tests (`LgflowAppWindow`) |
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
-| Unstructured-mesh solver and Gmsh reader | Experimental, off by default. Mesh and field containers have unit tests. The solver has no tests and no validation case. |
+| Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, from `lgflow` only (not in the desktop app). Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`) |
 | Spalart-Allmaras model with wall distance | Experimental, off by default. Implemented in the structured solver only. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 
-<!-- TODO: author to add measured results for channel_unstruct and flat_plate once they have been run and checked against a reference. -->
+<!-- TODO: author to add measured results for flat_plate once it has been run and checked against a reference. -->
 
 `HISTORY.md` is the engineering log, with one entry per change. Open work and
 decisions are in [ROADMAP.md](ROADMAP.md); released versions are listed in
