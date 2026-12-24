@@ -54,6 +54,7 @@ if(TARGET lgflow_app_core)
     add_executable(lgflow_app_tests
         test_app_main.cpp
         test_app_case_document.cpp
+        test_app_console.cpp
         test_app_flow_grid.cpp
         test_app_section.cpp
         test_app_settings_table.cpp

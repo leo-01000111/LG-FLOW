@@ -14,6 +14,8 @@
 #include <QStylePainter>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 namespace
 {
 constexpr int CONTROL_WIDTH = 142;
@@ -154,7 +156,16 @@ void SettingsForm::rebuild()
             section = setting.section;
             const QString id   = m_object + "/" + section;
             const bool    open = !m_closed.contains(id);
-            auto* header = makeOwned<QPushButton>(section + (open ? "  ▾" : "  ▸"));
+            // A closed section says how much it hides.
+            const auto hidden = std::ranges::count_if(
+                SettingsTable::settings(), [&](const Setting& s) {
+                    return s.objectId == m_object && s.section == section
+                           && m_document.isVisible(s);
+                });
+            auto* header = makeOwned<QPushButton>(
+                section
+                + (open ? QString("  ▾")
+                        : QString("  ·  %1 setting%2  ▸").arg(hidden).arg(hidden > 1 ? "s" : "")));
             header->setObjectName("section:" + id);
             header->setProperty("kind", "section");
             header->setFocusPolicy(Qt::TabFocus);

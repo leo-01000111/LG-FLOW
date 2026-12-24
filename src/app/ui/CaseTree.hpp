@@ -25,6 +25,10 @@ public:
 signals:
     void objectSelected(const QString& objectId);
 
+protected:
+    /** @brief Says so when the filter leaves nothing. */
+    void paintEvent(QPaintEvent* event) override;
+
 private:
     void applyFilter();
 

@@ -16,7 +16,8 @@
 
 namespace
 {
-constexpr std::size_t KEPT_RUNS = 30;  ///< Each holds its fields.
+constexpr std::size_t KEPT_RUNS = 30;
+constexpr long long   KEPT_CELLS = 2000000;  ///< Fields of older runs would fill the memory.
 }
 
 bool MainWindow::isRunning() const { return m_cancel != nullptr; }
@@ -148,8 +149,17 @@ void MainWindow::recordRun(bool failed)
                     .arg(record.residual, 0, 'e', 1)
                     .arg(record.error.isEmpty() ? QString() : ", reference RMS " + record.error));
     m_runs.push_back(std::move(record));
-    if (m_runs.size() > KEPT_RUNS)
+    long long cells = 0;
+    for (const RunRecord& run : m_runs)
+        if (run.snapshot)
+            cells += static_cast<long long>(run.snapshot->nx) * run.snapshot->ny;
+    // The last two stay whatever their size, so that they can be compared.
+    while (m_runs.size() > 2 && (m_runs.size() > KEPT_RUNS || cells > KEPT_CELLS))
+    {
+        if (const SnapshotPtr& old = m_runs.front().snapshot)
+            cells -= static_cast<long long>(old->nx) * old->ny;
         m_runs.pop_front();
+    }
     m_dock->setRuns(m_runs);
 }
 

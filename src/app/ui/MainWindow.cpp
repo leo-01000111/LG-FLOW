@@ -150,10 +150,11 @@ QWidget* MainWindow::buildTopBar()
     layout->addWidget(save);
     layout->addStretch(1);
 
-    auto* find = button("Find a setting, object or command   Ctrl K", "Search (Ctrl+K)");
+    auto* find = button(QString(), "Find a setting, object or command (Ctrl+K)");
+    m_findButton = find;
     find->setObjectName("find");
     find->setAccessibleName("Find a setting, object or command");
-    find->setMinimumWidth(170);
+    find->setMinimumWidth(130);
     find->setMaximumWidth(360);
     connect(find, &QPushButton::clicked, this, &MainWindow::openSearch);
     layout->addWidget(find, 3);
@@ -233,7 +234,7 @@ QWidget* MainWindow::buildCentre()
     split->addWidget(m_dock);
     split->setStretchFactor(0, 1);
     split->setSizes({560, 210});
-    split->setMinimumWidth(560);
+    split->setMinimumWidth(420);
     return split;
 }
 
@@ -443,9 +444,11 @@ void MainWindow::updateStatus()
     const bool running = isRunning();
 
     m_runButton->setText(running ? "Stop" : "Run");
-    m_runButton->setToolTip(running ? "Stop (Shift+F5)"
-                            : problems ? "Fix the marked settings first"
-                                       : "Run (F5)");
+    m_runButton->setToolTip(running ? QString("Stop (Shift+F5)")
+                            : problems ? QString("Fix %1 problem%2 first")
+                                                   .arg(problems)
+                                                   .arg(problems > 1 ? "s" : "")
+                                       : QString("Run (F5)"));
     m_runButton->setEnabled(running || (problems == 0 && !m_document.path().isEmpty()));
 
     QString state = m_state;
@@ -464,7 +467,19 @@ void MainWindow::updateStatus()
     m_meshLabel->setText(meshOk ? QString("%1 × %2 cells").arg(m_document.value("mesh.Nx"),
                                                                m_document.value("mesh.Ny"))
                                 : QString("Mesh –"));
-    m_reLabel->setText("Re " + m_document.value("=re"));
+    // With a result on screen, the Reynolds number it was computed at.
+    QString reynolds = "Re " + m_document.value("=re");
+    if (m_snapshot && m_snapshot->nu > 0.0)
+    {
+        double speed = 0.0;
+        for (const SideCondition& c : m_snapshot->boundaries)
+            if (c.type == BoundaryType::WALL || c.type == BoundaryType::INLET)
+                speed = std::max(speed, std::hypot(c.u, c.v));
+            else if (c.type == BoundaryType::PARABOLIC_INLET)
+                speed = std::max(speed, std::abs(c.u));
+        reynolds = QString("Re %1 shown").arg(speed * m_snapshot->ly / m_snapshot->nu, 0, 'g', 4);
+    }
+    m_reLabel->setText(reynolds);
 
     double progress = 0.0;
     if (m_state == "Converged")
@@ -544,6 +559,13 @@ bool MainWindow::confirmDiscard()
                                  "The case has unsaved changes. Discard them?",
                                  QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel)
            == QMessageBox::Discard;
+}
+
+void MainWindow::resizeEvent(QResizeEvent* event)
+{
+    QMainWindow::resizeEvent(event);
+    m_findButton->setText(width() < 1300 ? "Find…   Ctrl K"
+                                         : "Find a setting, object or command   Ctrl K");
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)

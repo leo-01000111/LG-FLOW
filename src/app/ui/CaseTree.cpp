@@ -145,6 +145,20 @@ CaseTree::CaseTree(QWidget* parent) : QTreeWidget(parent)
     });
 }
 
+void CaseTree::paintEvent(QPaintEvent* event)
+{
+    QTreeWidget::paintEvent(event);
+    for (int g = 0; g < topLevelItemCount(); ++g)
+        if (!topLevelItem(g)->isHidden())
+            return;
+    QPainter painter(viewport());
+    painter.setFont(Style::uiFont());
+    painter.setPen(Style::theme().ink2);
+    painter.drawText(viewport()->rect().adjusted(16, 16, -16, -16),
+                     Qt::AlignTop | Qt::TextWordWrap,
+                     "Nothing matches. Clear the filter to see the whole case.");
+}
+
 void CaseTree::refresh(const CaseDocument& document)
 {
     for (int g = 0; g < topLevelItemCount(); ++g)

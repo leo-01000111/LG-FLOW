@@ -5,6 +5,7 @@
 #include "ui/Style.hpp"
 #include "ui/Widgets.hpp"
 
+#include <QBoxLayout>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QHBoxLayout>
@@ -72,7 +73,8 @@ CentrePane::CentrePane(QWidget* parent) : QWidget(parent)
 
     QVBoxLayout* plotLayout = nullptr;
     m_sectionPane = Widgets::column("view", &plotLayout);
-    plotLayout->addWidget(titleBar(&m_sectionTitle, &m_sectionNote));
+    m_sectionBar  = titleBar(&m_sectionTitle, &m_sectionNote);
+    plotLayout->addWidget(m_sectionBar);
     m_sectionNote->setObjectName("sectionNote");
     plotLayout->addWidget(m_section, 1);
 
@@ -89,15 +91,30 @@ CentrePane::CentrePane(QWidget* parent) : QWidget(parent)
         m_sectionTitle->setText(m_section->title());
         m_sectionNote->setText(m_section->note());
         m_sectionNote->setToolTip(m_section->note());
+        wrap();
     });
+    connect(m_views, &QSplitter::splitterMoved, this, &CentrePane::wrap);
 }
 
 QWidget* CentrePane::buildToolbar()
 {
-    QHBoxLayout* tools = nullptr;
-    QWidget* toolbar = Widgets::strip("bar", 34, &tools);
-    tools->setContentsMargins(8, 0, 8, 0);
-    tools->setSpacing(0);
+    m_toolbar = makeOwned<QWidget>();
+    m_toolbar->setProperty("role", "bar");
+    m_toolbar->setAttribute(Qt::WA_StyledBackground);
+    m_tools = makeOwned<QBoxLayout>(QBoxLayout::LeftToRight, m_toolbar);
+    m_tools->setContentsMargins(8, 4, 8, 4);
+    m_tools->setSpacing(4);
+    const auto group = [this](QWidget** widget) {
+        *widget = makeOwned<QWidget>();
+        auto* row = makeOwned<QHBoxLayout>(*widget);
+        row->setContentsMargins(0, 0, 0, 0);
+        row->setSpacing(0);
+        m_tools->addWidget(*widget, 0, Qt::AlignLeft);
+        return row;
+    };
+    QHBoxLayout* tools = group(&m_fieldButtons);
+    QHBoxLayout* extras = group(&m_toggles);
+    m_tools->addStretch(1);
     auto* fields = makeOwned<QButtonGroup>(this);
     struct Option
     {
@@ -124,7 +141,7 @@ QWidget* CentrePane::buildToolbar()
             m_fieldTitle->setText(m_flow->fieldTitle());
         });
     }
-    tools->addSpacing(8);
+    tools->addSpacing(4);
 
     const auto toggle = [&](const char* text, const char* id, bool on, auto apply) {
         auto* box = makeOwned<QCheckBox>(text);
@@ -132,16 +149,34 @@ QWidget* CentrePane::buildToolbar()
         box->setChecked(on);
         box->setFocusPolicy(Qt::TabFocus);
         connect(box, &QCheckBox::toggled, this, apply);
-        tools->addWidget(box);
-        tools->addSpacing(2);
+        extras->addWidget(box);
+        extras->addSpacing(2);
     };
     toggle("Streamlines", "streamlines", true, [this](bool on) { m_flow->setStreamlines(on); });
     toggle("Mesh", "mesh", false, [this](bool on) { m_flow->setMesh(on); });
     toggle("Vectors", "vectors", false, [this](bool on) { m_flow->setVectors(on); });
     toggle("Section plot", "sectionPlot", true,
            [this](bool on) { m_sectionPane->setVisible(on); });
-    tools->addStretch(1);
-    return toolbar;
+    return m_toolbar;
+}
+
+void CentrePane::wrap()
+{
+    const int needed = m_fieldButtons->sizeHint().width() + m_toggles->sizeHint().width() + 20;
+    const bool two = width() < needed;
+    m_tools->setDirection(two ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    m_toolbar->setFixedHeight(two ? 62 : 34);
+
+    // The plot heading: the note goes under the title when there is no room beside it.
+    auto* heading = static_cast<QBoxLayout*>(m_sectionBar->layout());
+    const bool under = m_sectionTitle->sizeHint().width()
+                           + m_sectionNote->fontMetrics().horizontalAdvance(m_sectionNote->text())
+                           + 34
+                       > m_sectionPane->width();
+    heading->setDirection(under ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
+    heading->setContentsMargins(10, under ? 3 : 0, 10, under ? 3 : 0);
+    heading->setSpacing(under ? 0 : 8);
+    m_sectionBar->setFixedHeight(under ? 42 : 30);
 }
 
 void CentrePane::setSnapshot(const SnapshotPtr& snapshot)
@@ -209,6 +244,7 @@ void CentrePane::arrange()
     m_views->setOrientation(wanted);
     const int total = wanted == Qt::Horizontal ? width() : m_views->height();
     m_views->setSizes({total * 135 / 235, total * 100 / 235});
+    wrap();
 }
 
 void CentrePane::resizeEvent(QResizeEvent* event)

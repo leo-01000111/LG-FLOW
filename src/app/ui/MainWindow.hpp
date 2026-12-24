@@ -92,6 +92,7 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     [[nodiscard]] QWidget* buildTopBar();
@@ -150,6 +151,7 @@ private:
     QPushButton*  m_undoButton{nullptr};
     QPushButton*  m_redoButton{nullptr};
     CommandPalette* m_search{nullptr};
+    QPushButton*  m_findButton{nullptr};
     CaseTree*     m_tree{nullptr};
     SettingsForm* m_form{nullptr};
     CentrePane*   m_centre{nullptr};

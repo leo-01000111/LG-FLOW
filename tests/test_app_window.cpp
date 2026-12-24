@@ -164,6 +164,25 @@ TEST(AppWindow, TabKey_Repeated_ReachesEveryPane)
     EXPECT_TRUE(reached.contains(window->findChild<QLineEdit*>("bc.top.value_x")));
 }
 
+TEST(AppWindow, TabKey_Repeated_ReachesTheNewControls)
+{
+    const auto window = openWindow();
+    buttonNamed(*window, "Preferences")->setFocus();
+    std::set<QString> reached;
+    for (int k = 0; k < 90; ++k)
+    {
+        QWidget* focus = QApplication::focusWidget();
+        ASSERT_NE(focus, nullptr);
+        EXPECT_TRUE(focus->inherits("QTabBar") || !focus->accessibleName().isEmpty()
+                    || focus->inherits("QAbstractButton"))
+            << focus->metaObject()->className();
+        reached.insert(focus->inherits("QTabBar") ? QString("tabs") : focus->objectName());
+        QTest::keyClick(focus, Qt::Key_Tab);
+    }
+    for (const char* name : {"find", "tabs", "vectors", "sectionPlot", "field:speed"})
+        EXPECT_TRUE(reached.contains(name)) << name;
+}
+
 TEST(AppWindow, OpenCase_DuringRun_ShowsOnlyTheNewCase)
 {
     const auto window = openWindow();
@@ -487,6 +506,21 @@ TEST(AppWindow, ViewUpdate_256Cells_StaysQuick)
     }
     sendMouse(flow, QEvent::MouseButtonRelease, flow->pixelOf({0.3, 0.5}), Qt::NoButton);
     const double move = clock.nsecsElapsed() / 1e6 / MOVES;
+
+    // The solver thread prepares these for every snapshot.
+    FlowSnapshot synthetic;
+    synthetic.nx = 256;
+    synthetic.ny = 256;
+    synthetic.u.assign(256 * 256, 0.1);
+    synthetic.v.assign(256 * 256, -0.1);
+    synthetic.p.assign(256 * 256, 0.0);
+    StreamFunction stream;
+    (void)streamlines(stream, FlowGrid(synthetic), synthetic.boundaries);  // factorises
+    clock.restart();
+    const FlowGrid grid(synthetic);
+    (void)streamlines(stream, grid, synthetic.boundaries);
+    std::printf("[ timing   ] 256x256: grid and streamlines off the window %.1f ms\n",
+                clock.nsecsElapsed() / 1e6);
 
     std::printf("[ timing   ] 256x256: field redraw %.1f ms, drag step %.1f ms\n", whole, move);
     EXPECT_LT(move, 100.0);

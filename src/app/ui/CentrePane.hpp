@@ -6,6 +6,7 @@
 #include <QWidget>
 
 class FlowView;
+class QBoxLayout;
 class QLabel;
 class QSplitter;
 class QHBoxLayout;
@@ -61,11 +62,18 @@ protected:
 private:
     [[nodiscard]] QWidget* buildToolbar();
     void arrange();
+    /** @brief Breaks the toolbar and the plot heading in two when they do not fit. */
+    void wrap();
 
     FlowView*    m_flow{nullptr};
     SectionPlot* m_section{nullptr};
     QSplitter*   m_views{nullptr};
     QWidget*     m_sectionPane{nullptr};
+    QWidget*     m_toolbar{nullptr};
+    QBoxLayout*  m_tools{nullptr};
+    QWidget*     m_fieldButtons{nullptr};
+    QWidget*     m_toggles{nullptr};
+    QWidget*     m_sectionBar{nullptr};
     QWidget*     m_banner{nullptr};
     QLabel*      m_bannerText{nullptr};
     QLabel*      m_fieldTitle{nullptr};
