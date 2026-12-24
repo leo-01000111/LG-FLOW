@@ -120,7 +120,6 @@ integrated title bar and a Windows installer (`packaging/windows/`) followed the
 
 The front page is in `site/`, published by `.github/workflows/pages.yml`.
 
-- [ ] **Accuracy table:** new Ghia errors with the next release (it shows 0.2.0). **S**
 - [ ] **Documentation pages:** install, first case, the config reference, and a validation
       page with the Ghia and Poiseuille plots and the manufactured-solution result. **M**
 
