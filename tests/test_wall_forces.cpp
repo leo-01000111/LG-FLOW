@@ -12,7 +12,7 @@
 
 namespace
 {
-const WallForce& named(const std::vector<WallForce>& forces, const std::string& wall)
+WallForce named(const std::vector<WallForce>& forces, const std::string& wall)
 {
     for (const WallForce& f : forces)
         if (f.wall == wall)
@@ -52,8 +52,8 @@ TEST(WallForces, Compute_CouetteField_MatchesExactForces)
         bc.buildVelocityFaces(mesh), bc.buildPressureFaces(mesh), velocity, pressure, RHO, NU);
 
     ASSERT_EQ(forces.size(), 2u);  // inlet and outlet are not walls
-    const WallForce& floor = named(forces, "bottom");
-    const WallForce& lid   = named(forces, "top");
+    const WallForce floor = named(forces, "bottom");
+    const WallForce lid   = named(forces, "top");
     EXPECT_NEAR(floor.viscous.x(), RHO * NU * LX, 1e-12);
     EXPECT_NEAR(lid.viscous.x(), -RHO * NU * LX, 1e-12);
     EXPECT_NEAR(floor.pressure.y(), -3.0 * LX, 1e-12);
