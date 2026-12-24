@@ -19,6 +19,7 @@
 namespace
 {
 constexpr int CONTROL_WIDTH = 142;
+constexpr int CONTROL_HEIGHT = 26;
 
 /// Combo box with a drawn chevron; a stylesheet would otherwise drop the arrow.
 class Combo : public QComboBox
@@ -268,7 +269,7 @@ void SettingsForm::rebuild()
         input->setToolTip(help);
         row.label->setBuddy(input);
         row.label->setToolTip(help);
-        control->setFixedWidth(CONTROL_WIDTH);
+        control->setFixedSize(CONTROL_WIDTH, CONTROL_HEIGHT);
         line->addWidget(control);
         body->addLayout(line);
 

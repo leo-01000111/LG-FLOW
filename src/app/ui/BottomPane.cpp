@@ -7,6 +7,7 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QTabBar>
 #include <QSignalBlocker>
 #include <QTreeWidget>
 
@@ -31,6 +32,8 @@ BottomPane::BottomPane(QWidget* parent) : QTabWidget(parent)
 {
     setObjectName("dock");
     setDocumentMode(true);
+    tabBar()->setDrawBase(false);
+    setAttribute(Qt::WA_StyledBackground);
     setMinimumHeight(122);
 
     m_plot    = makeOwned<ResidualPlot>();

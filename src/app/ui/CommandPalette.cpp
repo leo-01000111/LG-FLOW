@@ -13,10 +13,11 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 
 namespace
 {
-constexpr int LIMIT      = 40;
+constexpr std::size_t LIMIT = 40;
 constexpr int WIDTH      = 660;
 constexpr int ROW_HEIGHT = 48;
 
@@ -140,7 +141,10 @@ void CommandPalette::filter(const QString& text)
     const QStringList words = text.split(' ', Qt::SkipEmptyParts);
     m_list->clear();
     m_hits.clear();
-    for (std::size_t k = 0; k < m_entries.size() && m_hits.size() < LIMIT; ++k)
+    // Matches in the name come first: a word at its start, then anywhere in it,
+    // then in the key, the place or the help.
+    std::array<std::vector<int>, 3> ranked;
+    for (std::size_t k = 0; k < m_entries.size(); ++k)
     {
         const SearchEntry& entry = m_entries[k];
         const QString searched = entry.name + ' ' + entry.kind + ' ' + entry.key + ' '
@@ -149,6 +153,20 @@ void CommandPalette::filter(const QString& text)
                 return searched.contains(word, Qt::CaseInsensitive);
             }))
             continue;
+        std::size_t rank = 2;
+        if (words.isEmpty() || (' ' + entry.name).contains(' ' + words.first(), Qt::CaseInsensitive))
+            rank = 0;
+        else if (entry.name.contains(words.first(), Qt::CaseInsensitive))
+            rank = 1;
+        ranked[rank].push_back(static_cast<int>(k));
+    }
+    for (const std::vector<int>& group : ranked)
+        m_hits.insert(m_hits.end(), group.begin(), group.end());
+    if (m_hits.size() > LIMIT)
+        m_hits.resize(LIMIT);
+    for (const int hit : m_hits)
+    {
+        const SearchEntry& entry = m_entries[static_cast<std::size_t>(hit)];
         auto* item = makeOwned<QListWidgetItem>(entry.name, m_list);
         item->setData(KIND, entry.kind);
         item->setData(VALUE, entry.value);
@@ -156,7 +174,6 @@ void CommandPalette::filter(const QString& text)
         item->setData(Qt::AccessibleTextRole,
                       entry.name + ", " + entry.kind
                           + (entry.value.isEmpty() ? QString() : ", " + entry.value));
-        m_hits.push_back(static_cast<int>(k));
     }
     m_list->setVisible(!m_hits.empty());
     m_empty->setVisible(m_hits.empty());

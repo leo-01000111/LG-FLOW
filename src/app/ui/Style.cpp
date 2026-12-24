@@ -36,6 +36,15 @@ QWidget[role="bar"] { background: @chrome; }
 QWidget[role="panel"] { background: @panel; }
 QWidget[role="view"] { background: @field; }
 QScrollArea { background: @panel; border: 0; }
+QScrollBar { background: transparent; border: 0; }
+QScrollBar:vertical { width: 12px; }
+QScrollBar:horizontal { height: 12px; }
+QScrollBar::handle { background: @line; border-radius: 3px; margin: 3px; }
+QScrollBar::handle:vertical { min-height: 28px; }
+QScrollBar::handle:horizontal { min-width: 28px; }
+QScrollBar::handle:hover { background: @ink2; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
 QSplitter::handle { background: @ground; }
 QSplitter::handle:hover { background: @dye; }
 QToolTip { background: @field; color: @ink; border: 1px solid @line; padding: 4px; }
@@ -100,6 +109,7 @@ QWidget#palettePanel { background: @panel; border: 1px solid @ink2; border-radiu
 QLineEdit#paletteInput { border: 0; border-bottom: 2px solid @dye; border-radius: 0;
                          background: @field; font-size: 18px; min-height: 46px; padding: 0 15px; }
 QListWidget#paletteList { background: @panel; border: 0; outline: 0; }
+QTabWidget#dock { background: @chrome; }
 QTabWidget#dock::pane { border: 0; }
 QTabWidget#dock QTabBar { background: @chrome; }
 QTabWidget#dock > QWidget { background: @field; }
@@ -112,7 +122,7 @@ QPlainTextEdit#console { background: @field; border: 2px solid @field; font-fami
     font-size: 13px; padding: 2px 8px; }
 QPlainTextEdit#console:focus { border-color: @dye; }
 QTreeWidget#runs, QListWidget#problems { background: @field; border: 2px solid @field;
-    outline: 0; }
+    outline: 0; font-family: "@ui"; }
 QTreeWidget#runs:focus, QListWidget#problems:focus { border-color: @dye; }
 QTreeWidget#runs::item, QListWidget#problems::item { min-height: 25px; padding: 0 8px;
     border-bottom: 1px solid @soft; }
@@ -179,6 +189,7 @@ void Style::apply(const Theme& theme)
     for (const auto& [token, colour] : tokens)
         sheet.replace(QLatin1String(token), colour.name());
     sheet.replace("@mono", monoFamily);
+    sheet.replace("@ui", uiFamily);
     qApp->setStyleSheet(sheet);
 }
 
