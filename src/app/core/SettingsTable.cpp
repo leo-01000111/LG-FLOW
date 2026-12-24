@@ -129,11 +129,11 @@ std::vector<Setting> buildSettings()
     };
     const auto addThermal = [&rows](const QString& object) {
         const QString prefix = "bc." + object + ".";
-        rows.push_back(choice(prefix + "thermal", object, "Heat", "Wall is", "insulated",
-                              {{"insulated", "Insulated"},
-                               {"temperature", "At a temperature"},
-                               {"heat_flux", "Heated"}},
-                              "What the wall does to the heat."));
+        rows.push_back(choice(prefix + "thermal", object, "Heat", "Wall has", "insulated",
+                              {{"insulated", "Insulation"},
+                               {"temperature", "Temperature"},
+                               {"heat_flux", "Heat flux"}},
+                              "Insulation lets no heat through. Otherwise give the temperature of the wall or the heat flux."));
         rows.push_back(real(prefix + "temperature", object, "Heat", "Temperature", "K", "293.15",
                             -UNBOUNDED, UNBOUNDED, false,
                             "Temperature of the wall, or of the fluid that comes in."));
