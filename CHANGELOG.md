@@ -13,7 +13,7 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.2.0.
 - `lgflow` runs cases on Gmsh meshes (`mesh.file`). The unstructured solver is new: second
   order in space on triangles and quadrilaterals, steady or time-accurate
   (`solver.time_scheme = bdf2`), with wall forces. Drag of the DFG cylinder at Re = 20 is
-  within 0.02 % of the reference.
+  within 0.02 % of the reference, and vortex shedding at Re = 100 is compared as well.
 
 ### Changed
 

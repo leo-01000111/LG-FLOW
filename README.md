@@ -502,7 +502,7 @@ do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
 The tests of the unstructured solver run on orthogonal quadrilaterals, distorted
 quadrilaterals and triangles: Couette flow is exact, developed channel flow converges at
-second order (measured 1.98, 2.01 and 1.96), forces on a closed cavity cancel, and a
+second order (`UnstructuredChannel`, measured 1.98, 2.01 and 1.96), forces on a closed cavity cancel, and a
 Taylor-Green vortex shows second order in time. `CylinderRe20` is the first DFG cylinder
 benchmark (Schäfer and Turek 1996), a steady flow at Re = 20 in a channel:
 
@@ -511,6 +511,19 @@ benchmark (Schäfer and Turek 1996), a steady flow at Re = 20 in a channel:
 | 2 400 | 5.5835 | 0.00831 | 0.11768 |
 | 9 600 | 5.5805 | 0.00992 | 0.11761 |
 | Reference | 5.5795 | 0.01062 | 0.11752 |
+
+`CylinderRe100` is the second one, vortex shedding at Re = 100, with `bdf2` and a time step
+of 0.005 s:
+
+| Cells | Largest drag | Lift, smallest to largest | Strouhal number |
+|---|---|---|---|
+| 2 400 | 3.160 | -0.833 to 0.780 | 0.272 |
+| 5 400 | 3.214 | -0.993 to 0.949 | 0.289 |
+| 9 600 | 3.225 | -1.018 to 0.977 | 0.294 |
+| Reference | 3.220 | -1.021 to 0.986 | 0.302 |
+
+With `bdf2`, a pressure relaxation (`solver.alpha_p`) of 0.6 diverged on the finer meshes;
+0.3, the default, did not.
 
 ## Desktop app (`lgflow_app`)
 
@@ -626,7 +639,7 @@ generated from the `mesh.*` keys instead.
 | INLET, OUTLET, PARABOLIC_INLET with pressure reference cells; `channel_flow` case | Implemented. Developed profile vs analytical Poiseuille, second-order grid convergence enforced by `PoiseuilleChannel` |
 | Desktop app (`lgflow_app`) | Implemented for structured cases, with window tests (`LgflowAppWindow`) |
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
-| Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, from `lgflow` only (not in the desktop app). Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`) |
+| Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, from `lgflow` only (not in the desktop app). Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Spalart-Allmaras model with wall distance | Experimental, off by default. Implemented in the structured solver only. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 

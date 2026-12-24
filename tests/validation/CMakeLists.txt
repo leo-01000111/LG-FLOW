@@ -122,16 +122,20 @@ add_test(
 )
 set_tests_properties(ManufacturedSolution PROPERTIES TIMEOUT 900 LABELS "slow;validation")
 
-# ── Cylinder in a channel at Re = 20, DFG benchmark 2D-1 (unstructured solver) ──
-add_executable(lgflow_cylinder_validation test_cylinder_re20.cpp)
-target_link_libraries(lgflow_cylinder_validation PRIVATE
+# ── Unstructured solver: Poiseuille channel, and the DFG cylinder benchmarks 2D-1 and 2D-2 ──
+add_executable(lgflow_unstructured_validation
+    test_cylinder.cpp test_unstructured_channel.cpp)
+target_link_libraries(lgflow_unstructured_validation PRIVATE
     flowcore_lib GTest::GTest GTest::Main)
 if(WIN32)
-    add_custom_command(TARGET lgflow_cylinder_validation POST_BUILD
+    add_custom_command(TARGET lgflow_unstructured_validation POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            $<TARGET_RUNTIME_DLLS:lgflow_cylinder_validation>
-            $<TARGET_FILE_DIR:lgflow_cylinder_validation>
+            $<TARGET_RUNTIME_DLLS:lgflow_unstructured_validation>
+            $<TARGET_FILE_DIR:lgflow_unstructured_validation>
         COMMAND_EXPAND_LISTS)
 endif()
-add_test(NAME CylinderRe20 COMMAND lgflow_cylinder_validation)
-set_tests_properties(CylinderRe20 PROPERTIES TIMEOUT 1200 LABELS "slow;validation")
+add_test(NAME CylinderRe20 COMMAND lgflow_unstructured_validation --gtest_filter=CylinderRe20.*)
+add_test(NAME CylinderRe100 COMMAND lgflow_unstructured_validation --gtest_filter=CylinderRe100.*)
+add_test(NAME UnstructuredChannel
+    COMMAND lgflow_unstructured_validation --gtest_filter=UnstructuredChannel.*)
+set_tests_properties(CylinderRe20 CylinderRe100 UnstructuredChannel PROPERTIES TIMEOUT 1200 LABELS "slow;validation")

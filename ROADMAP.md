@@ -165,8 +165,9 @@ are not planned.
       distorted quadrilaterals and triangles.
 - [x] **Cylinder at Re = 20:** done 2026-12-24, drag within 0.02 % of the reference on
       9 600 cells (`CylinderRe20`).
-- [ ] **Time-accurate mode:** second order in time, checked with a decaying Taylor-Green
-      vortex, then the cylinder at Re = 100. **M**
+- [x] **Time-accurate mode:** done 2026-12-24 for the unstructured solver (`bdf2`), second
+      order on a Taylor-Green vortex. Cylinder at Re = 100 on 9 600 cells: largest drag within
+      0.2 %, lift within 1 %, Strouhal number 2.5 % low and converging (`CylinderRe100`).
 - [ ] **Shapes in the app:** place a circle, a rectangle or an imported outline in the domain
       and mesh it. **L**
 

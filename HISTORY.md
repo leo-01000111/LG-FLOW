@@ -1077,3 +1077,17 @@ Rules:
   - `BiCGSTAB` of Eigen 5 treats its tolerance as absolute; the solver scales each system to
     a unit right-hand side. `ConjugateGradient`, used by the structured solver, is not affected.
   - Iterations grow with the mesh (259 and 751 above).
+
+## 2026-12-24 (Europe/Warsaw) - Cylinder at Re = 100
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `CylinderRe100` compares vortex shedding with the DFG benchmark 2D-2 on 5 400 cells.
+  - The Poiseuille refinement study moved to the slow test `UnstructuredChannel`; it took too
+    long in the Debug CI jobs with sanitizers.
+- Validation:
+  - Reference: c_D max 3.2200, c_L -1.0206 to 0.9859, St 0.30188.
+  - 9 600 cells, dt 0.005 s: 3.2248, -1.0176 to 0.9774, 0.2944. Halving dt on 5 400 cells
+    changes the drag by 0.03 % and St from 0.2885 to 0.2891.
+- Risks/TODOs:
+  - `alpha_p` = 0.6 diverged with dt 0.005 s on 5 400 cells.

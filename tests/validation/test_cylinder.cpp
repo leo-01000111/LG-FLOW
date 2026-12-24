@@ -1,8 +1,8 @@
 /**
- * Steady laminar flow around a cylinder in a channel, Re = 20 (DFG benchmark 2D-1).
+ * Laminar flow around a cylinder in a channel: DFG benchmarks 2D-1 (steady, Re = 20) and
+ * 2D-2 (periodic, Re = 100).
  *
- * Reference: Schäfer & Turek (1996), and the values of the FEATFLOW project:
- * c_D = 5.57953523384, c_L = 0.010618948146, Δp = 0.11752016697.
+ * References: Schäfer & Turek (1996), and the values published by the FEATFLOW project.
  */
 #include "../TestMeshes.hpp"
 
@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -101,4 +102,59 @@ TEST(CylinderRe20, RefinementStudy_AgainstReference_Converges)
     EXPECT_NEAR(levels.back().lift, CL, 0.001);
     EXPECT_NEAR(levels.back().pressureDrop / DP, 1.0, 0.003);
     EXPECT_LT(std::abs(levels[1].drag - CD), std::abs(levels[0].drag - CD));
+}
+
+// Vortex shedding at Re = 100, started from rest; the off-centre cylinder is enough to set it
+// off. On 9 600 cells c_D reaches 3.225, c_L runs from -1.018 to 0.977 and St is 0.294.
+TEST(CylinderRe100, PeriodicShedding_AgainstReference_Agrees)
+{
+    constexpr double CD_MAX = 3.2200, CL_MIN = -1.0206, CL_MAX = 0.9859, STROUHAL = 0.30188;
+    constexpr double DT = 0.005, SETTLED = 5.5, END = 7.0;  // [s]
+
+    Config config;
+    config.set("solver.nu", 1e-3);
+    config.set("solver.alpha_u", 0.9);
+    config.set("solver.tolerance", 1e-5);
+    config.set("solver.tolerance_continuity", 1e-3);
+    config.set<std::string>("solver.time_scheme", "bdf2");
+    config.set("solver.dt", DT);
+    config.set<std::string>("bc.inlet.type", "PARABOLIC_INLET");
+    config.set("bc.inlet.value_x", 1.0);  // mean of a profile with maximum 1.5
+    config.set<std::string>("bc.outlet.type", "OUTLET");
+    config.set<std::string>("bc.walls.type", "WALL");
+    config.set<std::string>("bc.cylinder.type", "WALL");
+    UnstructuredNavierStokesSolver solver(config);
+    solver.initialize(testmesh::cylinderChannel(30));
+
+    double              cdMax = 0.0, clMin = 0.0, clMax = 0.0, previous = 0.0;
+    std::vector<double> upCrossings;  // times at which the lift turns positive
+    while (solver.time() < END)
+    {
+        solver.advance();
+        double cd = 0.0, cl = 0.0;
+        for (const WallForce& f : solver.wallForces())
+            if (f.wall == "cylinder")
+            {
+                cd = 20.0 * f.total().x();  // 2 F/(rho U^2 D) with U = 1 and D = 0.1
+                cl = 20.0 * f.total().y();
+            }
+        if (solver.time() > SETTLED)
+        {
+            cdMax = std::max(cdMax, cd);
+            clMin = std::min(clMin, cl);
+            clMax = std::max(clMax, cl);
+            if (previous < 0.0 && cl >= 0.0)
+                upCrossings.push_back(solver.time() - DT * cl / (cl - previous));
+        }
+        previous = cl;
+    }
+    ASSERT_GE(upCrossings.size(), 3u);
+    const double period = (upCrossings.back() - upCrossings.front())
+                          / static_cast<double>(upCrossings.size() - 1);
+    const double strouhal = 0.1 / period;
+    std::printf("cD max %.4f  cL %.4f to %.4f  St %.4f\n", cdMax, clMin, clMax, strouhal);
+    EXPECT_NEAR(cdMax / CD_MAX, 1.0, 0.01);
+    EXPECT_NEAR(clMin / CL_MIN, 1.0, 0.05);
+    EXPECT_NEAR(clMax / CL_MAX, 1.0, 0.06);
+    EXPECT_NEAR(strouhal / STROUHAL, 1.0, 0.06);
 }
