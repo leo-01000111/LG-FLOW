@@ -1,0 +1,115 @@
+#include "core/CaseDocument.hpp"
+
+#include <QFile>
+#include <QTemporaryDir>
+#include <gtest/gtest.h>
+
+namespace
+{
+const QString CAVITY = QString(LGFLOW_SOURCE_DIR) + "/cases/lid_driven_cavity/case.cfg";
+
+CaseDocument cavity()
+{
+    CaseDocument document;
+    document.load(CAVITY);
+    return document;
+}
+}  // namespace
+
+TEST(CaseDocument, Value_ShippedCavity_ReadsFileAliasAndDefaults)
+{
+    const CaseDocument document = cavity();
+    EXPECT_EQ(document.value("mesh.Nx"), "64");
+    EXPECT_EQ(document.value("bc.top.value_x"), "1.0");  // written as bc.top.value
+    EXPECT_EQ(document.value("solver.alpha_u"), "0.7");  // not in the file
+    EXPECT_EQ(document.maxIterations(), 5000);
+    EXPECT_EQ(document.value("=re"), "100");
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_EQ(document.objectName(SettingsTable::objects()[3]), "Lid");
+}
+
+TEST(CaseDocument, SetValue_BackToLoaded_RemovesTheEdit)
+{
+    CaseDocument document = cavity();
+    document.setValue("solver.nu", "0.002");
+    EXPECT_TRUE(document.isEdited("solver.nu"));
+    document.setValue("solver.nu", "0.0100");  // the same number as 0.01
+    EXPECT_FALSE(document.hasEdits());
+    document.setValue("solver.nu", "0.002");
+    document.reset("solver.nu");
+    EXPECT_EQ(document.value("solver.nu"), "0.01");
+}
+
+TEST(CaseDocument, Save_EditedCase_RoundTripsAndKeepsComments)
+{
+    QTemporaryDir dir;
+    ASSERT_TRUE(dir.isValid());
+    CaseDocument document = cavity();
+    document.setValue("mesh.Nx", "32");
+    document.setValue("bc.top.value_x", "2");
+    document.setValue("solver.convection_scheme", "van_leer");  // new key
+    const QString path = dir.filePath("copy.cfg");
+    document.save(path);
+    EXPECT_FALSE(document.hasEdits());
+
+    CaseDocument again;
+    again.load(path);
+    EXPECT_EQ(again.value("mesh.Nx"), "32");
+    EXPECT_EQ(again.value("bc.top.value_x"), "2");
+    EXPECT_EQ(again.value("solver.convection_scheme"), "van_leer");
+    EXPECT_EQ(again.value("case.title"), cavity().value("case.title"));
+    EXPECT_NE(again.toText().find("Ghia et al. (1982)"), std::string::npos);
+    EXPECT_EQ(again.toText().find("bc.top.value "), std::string::npos);
+    EXPECT_NEAR(again.toConfig().get<double>("bc.top.value_x"), 2.0, 0.0);
+    EXPECT_EQ(again.toConfig().get<int>("output.vtk_interval"), 100);
+}
+
+TEST(CaseDocument, ToText_NoEdits_LeavesTheFileAsItWas)
+{
+    QFile file(CAVITY);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    QByteArray original = file.readAll();
+    original.replace("\r\n", "\n");
+    EXPECT_EQ(cavity().toText(), original.toStdString());
+}
+
+TEST(CaseDocument, Problems_BadValues_AreListedUntilFixed)
+{
+    CaseDocument document = cavity();
+    document.setValue("solver.alpha_u", "1.5");
+    document.setValue("bc.top.type", "PARABOLIC_INLET");
+    ASSERT_EQ(document.problems().size(), 2u);
+    EXPECT_EQ(document.problems()[0].setting->key, "bc.top.type");
+    document.reset("solver.alpha_u");
+    document.reset("bc.top.type");
+    EXPECT_TRUE(document.problems().empty());
+}
+
+TEST(CaseDocument, IsVisible_BoundaryType_DecidesTheValueFields)
+{
+    CaseDocument document = cavity();
+    const Setting& vx = *SettingsTable::find("bc.left.value_x");
+    const Setting& vy = *SettingsTable::find("bc.left.value_y");
+    EXPECT_TRUE(document.isVisible(vy));
+    document.setValue("bc.left.type", "PARABOLIC_INLET");
+    EXPECT_TRUE(document.isVisible(vx));
+    EXPECT_FALSE(document.isVisible(vy));
+    EXPECT_EQ(document.label(vx), "Mean speed");
+    document.setValue("bc.left.type", "OUTLET");
+    EXPECT_FALSE(document.isVisible(vx));
+}
+
+TEST(CaseDocument, ToConfig_JunkInAnIgnoredField_IsNotPassedOn)
+{
+    CaseDocument document = cavity();
+    document.setValue("bc.left.value_x", "abc");
+    document.setValue("bc.left.type", "OUTLET");
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_FALSE(document.toConfig().has("bc.left.value_x"));
+}
+
+TEST(CaseDocument, Load_MalformedOrMissingFile_Throws)
+{
+    CaseDocument document;
+    EXPECT_THROW(document.load("no/such/file.cfg"), std::runtime_error);
+}

@@ -1,0 +1,140 @@
+#include "core/SolverWorker.hpp"
+#include "solver/NavierStokesSolver.hpp"
+
+#include <QEventLoop>
+#include <QThread>
+#include <QTimer>
+#include <gtest/gtest.h>
+
+namespace
+{
+struct Result
+{
+    std::vector<SnapshotPtr> snapshots;
+    RunOutcome               outcome{RunOutcome::FAILED};
+    int                      step{-1};
+    QString                  message;
+    bool                     finished{false};
+};
+
+RunRequest smallCavity(int steps)
+{
+    RunRequest r;
+    r.run = 7;
+    r.config.set("mesh.Nx", 8);
+    r.config.set("mesh.Ny", 8);
+    r.config.set<std::string>("bc.top.type", "WALL");
+    r.config.set("bc.top.value_x", 1);
+    r.maxIterations = steps;
+    r.timeStep      = 0.01;
+    r.nx            = 8;
+    r.ny            = 8;
+    r.cancel        = std::make_shared<std::atomic_bool>(false);
+    return r;
+}
+
+/// Runs the request on a worker thread, as the window does.
+Result runOnThread(const RunRequest& request, bool stopAtFirstProgress = false)
+{
+    Result result;
+    QThread thread;
+    auto* worker = std::make_unique<SolverWorker>().release();
+    worker->moveToThread(&thread);
+    QObject::connect(&thread, &QThread::finished, worker, &QObject::deleteLater);
+    QEventLoop loop;
+    if (stopAtFirstProgress)
+        QObject::connect(worker, &SolverWorker::snapshotReady, worker,
+                         [&request](const SnapshotPtr& s) {
+                             if (s->step > 0)
+                                 request.cancel->store(true);
+                         },
+                         Qt::DirectConnection);
+    QObject::connect(worker, &SolverWorker::snapshotReady, &loop,
+                     [&result](const SnapshotPtr& s) { result.snapshots.push_back(s); });
+    QObject::connect(worker, &SolverWorker::finished, &loop,
+                     [&](int, RunOutcome outcome, int step, const QString& message) {
+                         result.outcome  = outcome;
+                         result.step     = step;
+                         result.message  = message;
+                         result.finished = true;
+                         loop.quit();
+                     });
+    thread.start();
+    QMetaObject::invokeMethod(worker, [worker, request] { worker->run(request); },
+                              Qt::QueuedConnection);
+    QTimer::singleShot(60000, &loop, &QEventLoop::quit);
+    loop.exec();
+    thread.quit();
+    thread.wait();
+    return result;
+}
+}  // namespace
+
+TEST(SolverWorker, Run_SmallCavity_GivesTheSameFieldsAsSteppingDirectly)
+{
+    const RunRequest request = smallCavity(30);
+    const Result result      = runOnThread(request);
+    ASSERT_TRUE(result.finished);
+    EXPECT_EQ(result.outcome, RunOutcome::STEP_LIMIT);
+    EXPECT_EQ(result.step, 30);
+
+    NavierStokesSolver solver(request.config);
+    solver.initialize();
+    for (int k = 0; k < 30; ++k)
+        solver.step(0.01);
+
+    ASSERT_FALSE(result.snapshots.empty());
+    const FlowSnapshot& last = *result.snapshots.back();
+    EXPECT_EQ(last.run, 7);
+    EXPECT_EQ(last.step, 30);
+    for (int c = 0; c < 64; ++c)
+    {
+        EXPECT_NEAR(last.u[static_cast<std::size_t>(c)], solver.velocity()[c].x(), 0.0);
+        EXPECT_NEAR(last.v[static_cast<std::size_t>(c)], solver.velocity()[c].y(), 0.0);
+        EXPECT_NEAR(last.p[static_cast<std::size_t>(c)], solver.pressure()[c], 0.0);
+    }
+    std::size_t residuals = 0;
+    for (const SnapshotPtr& s : result.snapshots)
+        residuals += s->newResiduals.size();
+    EXPECT_EQ(residuals, 30u);
+}
+
+TEST(SolverWorker, Run_LooseTolerance_ReportsConvergenceWhereRunWouldStop)
+{
+    RunRequest request = smallCavity(5000);
+    request.config.set<std::string>("solver.tolerance", "1e-3");
+    request.config.set<std::string>("solver.tolerance_continuity", "1e-1");
+    const Result result = runOnThread(request);
+    ASSERT_TRUE(result.finished);
+    EXPECT_EQ(result.outcome, RunOutcome::CONVERGED);
+
+    NavierStokesSolver solver(request.config);
+    solver.initialize();
+    int steps = 0;
+    do
+    {
+        solver.step(0.01);
+        ++steps;
+    } while (!solver.isConverged() && steps < 5000);
+    EXPECT_EQ(result.step, steps);
+}
+
+TEST(SolverWorker, Run_Cancelled_StopsBetweenSteps)
+{
+    const Result result = runOnThread(smallCavity(100000000), true);
+    ASSERT_TRUE(result.finished);
+    EXPECT_EQ(result.outcome, RunOutcome::STOPPED);
+    EXPECT_GT(result.step, 0);
+    EXPECT_LT(result.step, 100000000);
+}
+
+TEST(SolverWorker, Run_InvalidParameter_ReportsTheSolverError)
+{
+    RunRequest request = smallCavity(10);
+    request.config.set("solver.alpha_u", 2);
+    const Result result = runOnThread(request);
+    ASSERT_TRUE(result.finished);
+    EXPECT_EQ(result.outcome, RunOutcome::FAILED);
+    EXPECT_TRUE(result.message.contains("solver.alpha_u"));
+    EXPECT_TRUE(result.snapshots.empty());
+}

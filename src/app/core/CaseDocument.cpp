@@ -1,0 +1,378 @@
+#include "core/CaseDocument.hpp"
+
+#include <QFile>
+#include <QSaveFile>
+
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+
+namespace
+{
+std::string trimmed(const std::string& s)
+{
+    const auto first = s.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos)
+        return {};
+    return s.substr(first, s.find_last_not_of(" \t\r\n") - first + 1);
+}
+
+/// Key of a "key = value" line, empty for blank lines and comments.
+std::string lineKey(const std::string& line)
+{
+    const std::string text = trimmed(line);
+    if (text.empty() || text.front() == '#')
+        return {};
+    return trimmed(text.substr(0, text.find('=')));
+}
+
+/// "bc.top.value_x" -> "bc.top.value"; empty for every other key.
+std::string aliasOf(const std::string& key)
+{
+    if (key.starts_with("bc.") && key.ends_with(".value_x"))
+        return key.substr(0, key.size() - 2);
+    return {};
+}
+
+bool sameValue(const Setting* setting, const QString& a, const QString& b)
+{
+    if (a == b)
+        return true;
+    if (!setting)
+        return false;
+    if (setting->type == SettingType::CHOICE)
+        return a.compare(b, Qt::CaseInsensitive) == 0;
+    if (setting->type == SettingType::REAL || setting->type == SettingType::INTEGER)
+    {
+        bool okA = false;
+        bool okB = false;
+        const double x = a.toDouble(&okA);
+        const double y = b.toDouble(&okB);
+        return okA && okB && SettingsTable::validate(*setting, a).isEmpty() && !(x < y)
+               && !(y < x);
+    }
+    return false;
+}
+
+QString shortNumber(double v)
+{
+    if (!std::isfinite(v))
+        return "–";
+    return QString::number(v, 'g', 4);
+}
+
+std::optional<BoundaryType> parseType(const QString& text)
+{
+    const QString t = text.toUpper();
+    if (t == "WALL")
+        return BoundaryType::WALL;
+    if (t == "INLET")
+        return BoundaryType::INLET;
+    if (t == "PARABOLIC_INLET")
+        return BoundaryType::PARABOLIC_INLET;
+    if (t == "OUTLET")
+        return BoundaryType::OUTLET;
+    if (t == "SYMMETRY")
+        return BoundaryType::SYMMETRY;
+    return std::nullopt;
+}
+}  // namespace
+
+void CaseDocument::load(const QString& path)
+{
+    // Config::load gives the same errors as the command-line solver.
+    Config check;
+    check.load(path.toLocal8Bit().toStdString());
+
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        throw std::runtime_error("Cannot read '" + path.toStdString() + "'");
+
+    std::vector<std::string>           lines;
+    std::map<std::string, std::string> entries;
+    while (!file.atEnd())
+    {
+        std::string line = file.readLine().toStdString();
+        while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
+            line.pop_back();
+        const std::string key = lineKey(line);
+        if (!key.empty())
+            entries[key] = trimmed(line.substr(line.find('=') + 1));
+        lines.push_back(std::move(line));
+    }
+
+    m_path    = path;
+    m_lines   = std::move(lines);
+    m_entries = std::move(entries);
+    m_edits.clear();
+}
+
+void CaseDocument::save(const QString& path)
+{
+    const std::string text = toText();
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)
+        || file.write(text.data(), static_cast<qint64>(text.size()))
+               != static_cast<qint64>(text.size())
+        || !file.commit())
+        throw std::runtime_error("Cannot write '" + path.toStdString()
+                                 + "': " + file.errorString().toStdString());
+    load(path);
+}
+
+QString CaseDocument::path() const { return m_path; }
+
+std::string CaseDocument::fileKey(const std::string& key) const
+{
+    if (m_entries.contains(key))
+        return key;
+    const std::string alias = aliasOf(key);
+    return !alias.empty() && m_entries.contains(alias) ? alias : key;
+}
+
+QString CaseDocument::loadedValue(const QString& key) const
+{
+    const auto it = m_entries.find(fileKey(key.toStdString()));
+    if (it != m_entries.end())
+        return QString::fromStdString(it->second);
+    const Setting* setting = SettingsTable::find(key);
+    return setting ? setting->defaultValue : QString();
+}
+
+QString CaseDocument::value(const QString& key) const
+{
+    if (key.startsWith('='))
+        return derived(key);
+    const auto edit = m_edits.find(key);
+    return edit != m_edits.end() ? edit->second : loadedValue(key);
+}
+
+void CaseDocument::setValue(const QString& key, const QString& text)
+{
+    if (sameValue(SettingsTable::find(key), text, loadedValue(key)))
+        m_edits.erase(key);
+    else
+        m_edits[key] = text;
+}
+
+void CaseDocument::reset(const QString& key) { m_edits.erase(key); }
+
+bool CaseDocument::isEdited(const QString& key) const { return m_edits.contains(key); }
+
+bool CaseDocument::hasEdits() const { return !m_edits.empty(); }
+
+bool CaseDocument::isVisible(const Setting& setting) const
+{
+    const bool vx = setting.key.endsWith(".value_x");
+    const bool vy = setting.key.endsWith(".value_y");
+    if (!vx && !vy)
+        return true;
+    const auto type = parseType(value("bc." + setting.objectId + ".type"));
+    if (type == BoundaryType::WALL || type == BoundaryType::INLET)
+        return true;
+    return vx && type == BoundaryType::PARABOLIC_INLET;
+}
+
+QString CaseDocument::problem(const Setting& setting) const
+{
+    if (setting.type == SettingType::DERIVED || !isVisible(setting))
+        return {};
+    const QString current = value(setting.key);
+    const QString basic   = SettingsTable::validate(setting, current);
+    if (!basic.isEmpty())
+        return basic;
+    if (setting.key.endsWith(".type")
+        && parseType(current) == BoundaryType::PARABOLIC_INLET
+        && (setting.objectId == "top" || setting.objectId == "bottom"))
+        return "A parabolic inlet only works on the left or right side.";
+    return {};
+}
+
+std::vector<Problem> CaseDocument::problems() const
+{
+    std::vector<Problem> found;
+    for (const Setting& s : SettingsTable::settings())
+    {
+        const QString message = problem(s);
+        if (!message.isEmpty())
+            found.push_back({&s, message});
+    }
+    return found;
+}
+
+QString CaseDocument::label(const Setting& setting) const
+{
+    if (setting.key.endsWith(".value_x")
+        && parseType(value("bc." + setting.objectId + ".type")) == BoundaryType::PARABOLIC_INLET)
+        return "Mean speed";
+    return setting.label;
+}
+
+QString CaseDocument::objectName(const SettingObject& object) const
+{
+    if (object.side.isEmpty())
+        return object.name;
+    const auto type = parseType(value("bc." + object.side + ".type"));
+    if (!type)
+        return object.name + " edge";
+    switch (*type)
+    {
+    case BoundaryType::WALL:
+    {
+        const BoundarySet set = boundaries();
+        const bool moving = std::abs(set[static_cast<std::size_t>(Side::TOP)].u) > 0.0;
+        if (object.side == "top" && moving)
+            return "Lid";
+        return object.side == "bottom" ? QString("Floor") : object.name + " wall";
+    }
+    case BoundaryType::INLET:
+    case BoundaryType::PARABOLIC_INLET:
+        return object.name + " inlet";
+    case BoundaryType::OUTLET:
+        return object.name + " outlet";
+    case BoundaryType::SYMMETRY:
+        break;
+    }
+    return object.name + " symmetry";
+}
+
+QString CaseDocument::objectTag(const SettingObject& object) const
+{
+    if (object.side.isEmpty())
+        return {};
+    const QString current = value("bc." + object.side + ".type");
+    const auto    type    = parseType(current);
+    if (type == BoundaryType::WALL)
+    {
+        const double u = number("bc." + object.side + ".value_x");
+        const double v = number("bc." + object.side + ".value_y");
+        return std::abs(u) > 0.0 || std::abs(v) > 0.0 ? "Moving wall" : "Wall";
+    }
+    const Setting* setting = SettingsTable::find("bc." + object.side + ".type");
+    for (const Choice& c : setting->choices)
+        if (c.value.compare(current, Qt::CaseInsensitive) == 0)
+            return c.label;
+    return current;
+}
+
+double CaseDocument::number(const QString& key) const
+{
+    bool ok = false;
+    const double v = value(key).toDouble(&ok);
+    return ok && std::isfinite(v) ? v : 0.0;
+}
+
+double CaseDocument::largestBoundarySpeed() const
+{
+    double speed = 0.0;
+    for (const SideCondition& c : boundaries())
+    {
+        if (c.type == BoundaryType::WALL || c.type == BoundaryType::INLET)
+            speed = std::max(speed, std::hypot(c.u, c.v));
+        else if (c.type == BoundaryType::PARABOLIC_INLET)
+            speed = std::max(speed, std::abs(c.u));  // mean speed
+    }
+    return speed;
+}
+
+QString CaseDocument::derived(const QString& key) const
+{
+    const double nx = number("mesh.Nx");
+    const double ny = number("mesh.Ny");
+    const double lx = number("mesh.Lx");
+    const double ly = number("mesh.Ly");
+    const double nu = number("solver.nu");
+    if (!(nx > 0 && ny > 0 && lx > 0 && ly > 0))
+        return "–";
+    if (key == "=cells")
+        return QString::number(static_cast<qint64>(nx * ny));
+    if (key == "=aspect")
+        return shortNumber((lx / nx) / (ly / ny));
+    if (key == "=peclet")
+        return shortNumber(largestBoundarySpeed() * (lx / nx) / nu);
+    if (key == "=mu")
+        return shortNumber(nu * number("solver.rho"));
+    if (key == "=re")
+        return shortNumber(largestBoundarySpeed() * ly / nu);
+    return {};
+}
+
+std::string CaseDocument::toText() const
+{
+    std::vector<std::string> lines = m_lines;
+    std::vector<std::string> added;
+
+    for (const auto& [key, value] : m_edits)
+    {
+        const std::string name   = key.toStdString();
+        const std::string stored = fileKey(name);
+        const std::string entry  = name + " = " + value.trimmed().toStdString();
+        bool replaced = false;
+        for (std::string& line : lines)
+        {
+            if (lineKey(line) != stored)
+                continue;
+            if (value.isEmpty())
+                line = "# " + line;
+            else if (stored == name)
+                line = line.substr(0, line.find('=') + 1) + " " + value.trimmed().toStdString();
+            else
+                line = entry;  // bc.side.value written out as value_x
+            replaced = true;
+        }
+        if (!replaced && !value.isEmpty())
+            added.push_back(entry);
+    }
+
+    if (!added.empty())
+    {
+        lines.emplace_back();
+        lines.emplace_back("# Added by the LG-Flow app");
+        lines.insert(lines.end(), added.begin(), added.end());
+    }
+
+    std::string text;
+    for (const std::string& line : lines)
+        text += line + "\n";
+    return text;
+}
+
+Config CaseDocument::toConfig() const
+{
+    Config config;
+    for (const auto& [key, value] : m_entries)
+    {
+        const auto edit = m_edits.find(QString::fromStdString(key));
+        if (edit == m_edits.end())
+            config.set<std::string>(key, value);
+    }
+    for (const auto& [key, value] : m_edits)
+    {
+        const Setting* setting = SettingsTable::find(key);
+        // An invalid value in a field the boundary type ignores must not reach the solver.
+        const bool ignored = setting && !isVisible(*setting)
+                             && !SettingsTable::validate(*setting, value).isEmpty();
+        if (!value.isEmpty() && !ignored)
+            config.set<std::string>(key.toStdString(), value.trimmed().toStdString());
+        else if (ignored && m_entries.contains(key.toStdString()))
+            config.set<std::string>(key.toStdString(), m_entries.at(key.toStdString()));
+    }
+    return config;
+}
+
+int CaseDocument::maxIterations() const { return value("solver.max_iter").toInt(); }
+
+double CaseDocument::timeStep() const { return number("solver.dt"); }
+
+BoundarySet CaseDocument::boundaries() const
+{
+    BoundarySet set;
+    const std::array<QString, 4> names{"left", "right", "bottom", "top"};  // Side order
+    for (std::size_t k = 0; k < names.size(); ++k)
+    {
+        const QString prefix = "bc." + names[k] + ".";
+        set[k] = {parseType(value(prefix + "type")), number(prefix + "value_x"),
+                  number(prefix + "value_y")};
+    }
+    return set;
+}

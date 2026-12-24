@@ -1,0 +1,221 @@
+#include "core/SettingsTable.hpp"
+
+#include <cmath>
+#include <limits>
+
+namespace
+{
+constexpr double UNBOUNDED      = std::numeric_limits<double>::infinity();
+constexpr int    MAX_CELLS_SIDE = 2048;  ///< Larger meshes exhaust memory in the direct solver.
+constexpr int    MAX_STEPS      = 1000000000;
+
+Setting real(const QString& key, const QString& object, const QString& section,
+             const QString& label, const QString& unit, const QString& def, double lo, double hi,
+             bool loOpen, const QString& help)
+{
+    return {key, object, section, label, SettingType::REAL, unit, def, lo, hi, loOpen, {}, help};
+}
+
+Setting positive(const QString& key, const QString& object, const QString& section,
+                 const QString& label, const QString& unit, const QString& def, const QString& help)
+{
+    return real(key, object, section, label, unit, def, 0.0, UNBOUNDED, true, help);
+}
+
+Setting integer(const QString& key, const QString& object, const QString& section,
+                const QString& label, const QString& unit, const QString& def, int lo, int hi,
+                const QString& help)
+{
+    return {key, object, section, label, SettingType::INTEGER, unit, def,
+            static_cast<double>(lo), static_cast<double>(hi), false, {}, help};
+}
+
+Setting choice(const QString& key, const QString& object, const QString& section,
+               const QString& label, const QString& def, std::vector<Choice> choices,
+               const QString& help)
+{
+    return {key, object, section, label, SettingType::CHOICE, {}, def, 0.0, 0.0, false,
+            std::move(choices), help};
+}
+
+Setting text(const QString& key, const QString& object, const QString& section,
+             const QString& label, const QString& def, const QString& help)
+{
+    return {key, object, section, label, SettingType::TEXT, {}, def, 0.0, 0.0, false, {}, help};
+}
+
+Setting derived(const QString& key, const QString& object, const QString& section,
+                const QString& label, const QString& unit, const QString& help)
+{
+    return {key, object, section, label, SettingType::DERIVED, unit, {}, 0.0, 0.0, false, {}, help};
+}
+
+std::vector<Setting> buildSettings()
+{
+    std::vector<Setting> rows{
+        positive("mesh.Lx", "domain", "Size", "Width", "m", "1", "Length of the domain in x."),
+        positive("mesh.Ly", "domain", "Size", "Height", "m", "1", "Length of the domain in y."),
+        text("case.title", "domain", "Case", "Title", "", "Name shown in the case list."),
+
+        integer("mesh.Nx", "mesh", "Cells", "Across", "", "16", 1, MAX_CELLS_SIDE,
+                "Number of cells in x."),
+        integer("mesh.Ny", "mesh", "Cells", "Up", "", "16", 1, MAX_CELLS_SIDE,
+                "Number of cells in y."),
+        derived("=cells", "mesh", "Cells", "Total", "", "Cells across times cells up."),
+        derived("=aspect", "mesh", "Quality", "Aspect ratio", "", "Cell width over cell height."),
+        derived("=peclet", "mesh", "Quality", "Cell Péclet number", "",
+                "Largest boundary speed times cell width over viscosity. Central convection "
+                "tends to be unstable above 2."),
+
+        positive("solver.rho", "fluid", "Properties", "Density", "kg/m³", "1", "Fluid density."),
+        real("solver.nu", "fluid", "Properties", "Kinematic viscosity", "m²/s", "0.01", 0.0,
+             UNBOUNDED, false, "Viscosity divided by density. Zero means inviscid."),
+        derived("=mu", "fluid", "Properties", "Dynamic viscosity", "Pa·s",
+                "Density times kinematic viscosity."),
+        derived("=re", "fluid", "Flow", "Reynolds number", "",
+                "Largest boundary speed times domain height over kinematic viscosity."),
+    };
+
+    const std::vector<Choice> types{{"WALL", "Wall"},
+                                    {"INLET", "Inlet"},
+                                    {"PARABOLIC_INLET", "Parabolic inlet"},
+                                    {"OUTLET", "Outlet"},
+                                    {"SYMMETRY", "Symmetry"},
+                                    {"", "Not set"}};
+    for (const QString& side : {QString("top"), QString("left"), QString("right"),
+                                QString("bottom")})
+    {
+        const QString prefix = "bc." + side + ".";
+        rows.push_back(choice(prefix + "type", side, "Condition", "Type", "", types,
+                              "A wall holds the fluid at the wall speed. An inlet prescribes "
+                              "the velocity. An outlet fixes the pressure at zero."));
+        rows.push_back(real(prefix + "value_x", side, "Condition", "Horizontal speed", "m/s", "0",
+                            -UNBOUNDED, UNBOUNDED, false, "Velocity in x on this boundary."));
+        rows.push_back(real(prefix + "value_y", side, "Condition", "Vertical speed", "m/s", "0",
+                            -UNBOUNDED, UNBOUNDED, false, "Velocity in y on this boundary."));
+    }
+
+    const std::vector<Setting> solution{
+        choice("solver.convection_scheme", "schemes", "Convection", "Velocity", "upwind",
+               {{"upwind", "Upwind"}, {"van_leer", "Van Leer"}, {"central", "Central"}},
+               "Upwind is robust but smears the flow. Van Leer is second order and bounded. "
+               "Central can diverge on coarse meshes."),
+        integer("solver.pressure_corrections_per_step", "schemes", "Coupling",
+                "Pressure corrections", "", "1", 1, 100,
+                "Pressure-correction passes in each SIMPLE step."),
+
+        real("solver.alpha_u", "relaxation", "Factors", "Velocity", "", "0.7", 0.0, 1.0, true,
+             "Lower is steadier, higher is faster."),
+        real("solver.alpha_p", "relaxation", "Factors", "Pressure", "", "0.3", 0.0, 1.0, true,
+             "Lower is steadier, higher is faster."),
+
+        positive("solver.dt", "timestep", "Step", "Time step", "s", "0.01",
+                 "Largest time step. The CFL limits can shorten it."),
+        positive("solver.max_cfl_conv", "timestep", "Limits", "Convective CFL", "", "0.5",
+                 "Shortens the step when the flow crosses cells quickly."),
+        positive("solver.max_cfl_diff", "timestep", "Limits", "Diffusive CFL", "", "0.5",
+                 "Shortens the step when viscosity is large for the cell size."),
+
+        positive("solver.tolerance", "stopping", "Limits", "Velocity residual below", "", "1e-6",
+                 "Relative change of velocity in one step."),
+        positive("solver.tolerance_continuity", "stopping", "Limits", "Continuity residual below",
+                 "", "1e-4", "Mass imbalance relative to the first five steps."),
+        integer("solver.max_iter", "stopping", "Limits", "Most steps", "steps", "1000", 1,
+                MAX_STEPS, "The run stops here even if the residuals are still high."),
+
+        choice("output.vtk_format", "export", "Files", "VTK format", "ascii",
+               {{"ascii", "ASCII"}, {"binary", "Binary"}},
+               "Used when the case is run with lgflow. This app does not write result files."),
+        integer("output.vtk_interval", "export", "Files", "Save every", "steps", "100", 1,
+                MAX_STEPS, "Used when the case is run with lgflow."),
+        text("output.dir", "export", "Files", "Folder", "output",
+             "Used when the case is run with lgflow."),
+    };
+    rows.insert(rows.end(), solution.begin(), solution.end());
+    return rows;
+}
+}  // namespace
+
+const std::vector<SettingObject>& SettingsTable::objects()
+{
+    static const std::vector<SettingObject> table{
+        {"domain", "Geometry and mesh", "Domain", "A rectangle filled with fluid.", "", "domain"},
+        {"mesh", "Geometry and mesh", "Structured mesh", "Uniform rectangular cells.", "", "mesh"},
+        {"fluid", "Physics", "Fluid", "Incompressible, laminar, constant properties.", "",
+         "fluid"},
+        {"top", "Boundaries", "Top", "The upper edge of the domain.", "top", "top"},
+        {"left", "Boundaries", "Left", "The left edge of the domain.", "left", "left"},
+        {"right", "Boundaries", "Right", "The right edge of the domain.", "right", "right"},
+        {"bottom", "Boundaries", "Bottom", "The lower edge of the domain.", "bottom", "bottom"},
+        {"schemes", "Solution", "Schemes", "How the equations are put on the mesh.", "", "run"},
+        {"relaxation", "Solution", "Relaxation", "How much of each update is kept.", "", "run"},
+        {"timestep", "Solution", "Time step", "Pseudo-time marching towards the steady state.", "",
+         "run"},
+        {"stopping", "Solution", "Stopping", "The run ends at whichever comes first.", "", "run"},
+        {"export", "Results", "Export", "Files written by the command-line solver.", "", "table"},
+    };
+    return table;
+}
+
+const std::vector<Setting>& SettingsTable::settings()
+{
+    static const std::vector<Setting> table = buildSettings();
+    return table;
+}
+
+const Setting* SettingsTable::find(const QString& key)
+{
+    for (const Setting& s : settings())
+        if (s.key == key)
+            return &s;
+    return nullptr;
+}
+
+QString SettingsTable::validate(const Setting& setting, const QString& text)
+{
+    const QString value = text.trimmed();
+    switch (setting.type)
+    {
+    case SettingType::REAL:
+    {
+        bool ok = false;
+        const double v = value.toDouble(&ok);
+        if (!ok || !std::isfinite(v))
+            return "Enter a number, for example 0.5 or 1e-5.";
+        if (setting.minimumExclusive && v <= setting.minimum)
+        {
+            return std::isfinite(setting.maximum)
+                       ? QString("Must be above %1 and at most %2.")
+                             .arg(setting.minimum).arg(setting.maximum)
+                       : QString("Must be greater than %1.").arg(setting.minimum);
+        }
+        if (!setting.minimumExclusive && v < setting.minimum)
+            return QString("Must be %1 or more.").arg(setting.minimum);
+        if (v > setting.maximum)
+            return QString("Must be at most %1.").arg(setting.maximum);
+        return {};
+    }
+    case SettingType::INTEGER:
+    {
+        // The solver reads integers with a stream, which would take "1e5" as 1.
+        bool ok = false;
+        const int v = value.toInt(&ok);
+        if (!ok)
+            return "Enter a whole number.";
+        if (v < setting.minimum || v > setting.maximum)
+            return QString("Must be from %1 to %2.")
+                .arg(static_cast<int>(setting.minimum))
+                .arg(static_cast<int>(setting.maximum));
+        return {};
+    }
+    case SettingType::CHOICE:
+        for (const Choice& c : setting.choices)
+            if (c.value.compare(value, Qt::CaseInsensitive) == 0)
+                return {};
+        return QString("\"%1\" is not supported. Pick one from the list.").arg(value);
+    case SettingType::TEXT:
+    case SettingType::DERIVED:
+        break;
+    }
+    return {};
+}

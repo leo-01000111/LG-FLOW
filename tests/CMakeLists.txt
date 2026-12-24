@@ -49,4 +49,26 @@ gtest_discover_tests(lgflow_tests)
 # The self-test shipped in the solver binary (exit code = failed checks).
 add_test(NAME LgflowSelfCheck COMMAND lgflow --check)
 
+# Qt app logic (only when the app is configured).
+if(TARGET lgflow_app_core)
+    add_executable(lgflow_app_tests
+        test_app_main.cpp
+        test_app_case_document.cpp
+        test_app_flow_grid.cpp
+        test_app_settings_table.cpp
+        test_app_solver_worker.cpp
+    )
+    target_compile_definitions(lgflow_app_tests PRIVATE
+        LGFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    target_link_libraries(lgflow_app_tests PRIVATE lgflow_app_core GTest::GTest)
+    if(WIN32)
+        add_custom_command(TARGET lgflow_app_tests POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_RUNTIME_DLLS:lgflow_app_tests>
+                $<TARGET_FILE_DIR:lgflow_app_tests>
+            COMMAND_EXPAND_LISTS)
+    endif()
+    gtest_discover_tests(lgflow_app_tests)
+endif()
+
 add_subdirectory(validation)

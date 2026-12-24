@@ -1,0 +1,72 @@
+#pragma once
+
+#include "core/FlowGrid.hpp"
+#include "utils/Config.hpp"
+
+#include <QMetaType>
+#include <QObject>
+#include <QString>
+
+#include <atomic>
+#include <memory>
+
+/** @brief Everything one run needs, copied to the solver thread. */
+struct RunRequest
+{
+    int         run{0};  ///< Echoed in every signal of this run.
+    Config      config;
+    int         maxIterations{0};
+    double      timeStep{0.0};
+    int         nx{0};
+    int         ny{0};
+    double      lx{1.0};
+    double      ly{1.0};
+    BoundarySet boundaries{};
+    std::shared_ptr<std::atomic_bool> cancel;  ///< Set by the UI to stop between steps.
+};
+
+/** @brief How a run ended. */
+enum class RunOutcome
+{
+    CONVERGED,
+    STEP_LIMIT,
+    STOPPED,
+    FAILED
+};
+
+/** @brief Snapshot handed across threads; never modified after it is sent. */
+using SnapshotPtr = std::shared_ptr<const FlowSnapshot>;
+
+/**
+ * @brief Runs NavierStokesSolver on whichever thread the object lives on.
+ *
+ * The loop follows NavierStokesSolver::run(): step(solver.dt) until
+ * isConverged() or solver.max_iter steps. It writes no files.
+ */
+class SolverWorker : public QObject
+{
+    Q_OBJECT
+
+public:
+    /** @brief Registers the signal argument types. */
+    explicit SolverWorker(QObject* parent = nullptr);
+
+    /** @brief Runs to the end; blocks the calling thread. @param request The case. */
+    void run(const RunRequest& request);
+
+signals:
+    /** @brief State after initialize, then at most ~20 times a second, and at the end. */
+    void snapshotReady(SnapshotPtr snapshot);
+
+    /**
+     * @brief Sent once per run, after the last snapshot.
+     * @param run     RunRequest::run.
+     * @param outcome How it ended.
+     * @param step    Steps completed.
+     * @param message Plain-words explanation when FAILED, else empty.
+     */
+    void finished(int run, RunOutcome outcome, int step, QString message);
+};
+
+Q_DECLARE_METATYPE(SnapshotPtr)
+Q_DECLARE_METATYPE(RunOutcome)

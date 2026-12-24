@@ -1,0 +1,200 @@
+#pragma once
+
+#include "core/BoundaryCondition.hpp"
+
+#include <QLineF>
+#include <QPointF>
+#include <QRectF>
+
+#include <array>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+
+/** @brief Index of a side in BoundarySet. */
+enum class Side
+{
+    LEFT   = 0,
+    RIGHT  = 1,
+    BOTTOM = 2,
+    TOP    = 3
+};
+
+/** @brief Condition on one side; no type means the side has no bc.<side>.type key. */
+struct SideCondition
+{
+    std::optional<BoundaryType> type;
+    double                      u{0.0};
+    double                      v{0.0};
+};
+
+/** @brief Conditions on the four sides, indexed by Side. */
+using BoundarySet = std::array<SideCondition, 4>;
+
+/** @brief Immutable copy of the solver state handed from the worker to the UI. */
+struct FlowSnapshot
+{
+    int                 run{0};   ///< Identifies the run that produced it.
+    int                 step{0};  ///< SIMPLE steps taken.
+    double              velocityResidual{1.0};
+    double              continuityResidual{1.0};
+    int                 nx{0};
+    int                 ny{0};
+    double              lx{1.0};
+    double              ly{1.0};
+    BoundarySet         boundaries{};
+    std::vector<double> u;  ///< Cell values, index i * ny + j.
+    std::vector<double> v;
+    std::vector<double> p;
+    /** @brief (velocity, continuity) residuals of the steps since the previous snapshot. */
+    std::vector<std::array<double, 2>> newResiduals;
+};
+
+/** @brief Quantity shown in the flow view. */
+enum class FieldKind
+{
+    SPEED,
+    U,
+    V,
+    PRESSURE
+};
+
+/**
+ * @brief Cell-centred data extended to the domain edges, for drawing and probing.
+ *
+ * Nodes sit at the cell centres plus one row on every edge. Edge values come from
+ * the boundary conditions (prescribed velocity, p = 0 at outlets) and otherwise
+ * repeat the adjacent cell. Sampling is bilinear between nodes.
+ */
+class FlowGrid
+{
+public:
+    /** @brief Builds the node values. @param snapshot Cell data and boundary conditions. */
+    explicit FlowGrid(const FlowSnapshot& snapshot);
+
+    /**
+     * @brief Value at a physical point, clamped to the domain.
+     * @param field Quantity.
+     * @param x     [m], 0 at the left edge.
+     * @param y     [m], 0 at the bottom edge.
+     * @return Interpolated value.
+     */
+    [[nodiscard]] double sample(FieldKind field, double x, double y) const;
+
+    /** @brief Smallest and largest node value. @param field Quantity. */
+    [[nodiscard]] std::pair<double, double> range(FieldKind field) const;
+
+    /**
+     * @brief u on a vertical face, as the average of the adjacent cells.
+     * @param i Face column, 0 to nx. @param j Cell row, 0 to ny-1.
+     */
+    [[nodiscard]] double faceU(int i, int j) const;
+
+    /**
+     * @brief v on a horizontal face, as the average of the adjacent cells.
+     * @param i Cell column, 0 to nx-1. @param j Face row, 0 to ny.
+     */
+    [[nodiscard]] double faceV(int i, int j) const;
+
+    /** @brief Domain width [m]. */
+    [[nodiscard]] double lx() const;
+    /** @brief Domain height [m]. */
+    [[nodiscard]] double ly() const;
+    /** @brief Cells in x. */
+    [[nodiscard]] int nx() const;
+    /** @brief Cells in y. */
+    [[nodiscard]] int ny() const;
+
+private:
+    [[nodiscard]] std::size_t node(int i, int j) const;
+    [[nodiscard]] double interpolate(const std::vector<double>& values, double x, double y) const;
+
+    int                 m_nx;
+    int                 m_ny;
+    double              m_lx;
+    double              m_ly;
+    std::vector<double> m_xs;
+    std::vector<double> m_ys;
+    std::vector<double> m_u;
+    std::vector<double> m_v;
+    std::vector<double> m_p;
+};
+
+/**
+ * @brief Stream function of cell-centred velocity, for drawing streamlines.
+ *
+ * u = d(psi)/dy, v = -d(psi)/dx at the cell corners. The boundary values are the
+ * integrated boundary fluxes; inside, psi fits the face velocities in the least
+ * squares sense (a Poisson problem). Averaged cell velocities are not exactly
+ * divergence-free, so integrating along one direction would leave kinks. The
+ * factorisation is kept while the mesh stays the same.
+ */
+class StreamFunction
+{
+public:
+    StreamFunction();
+    ~StreamFunction();
+    StreamFunction(const StreamFunction&) = delete;
+    StreamFunction& operator=(const StreamFunction&) = delete;
+
+    /**
+     * @brief Solves for the current velocity.
+     * @param grid Velocity field.
+     * @return (nx+1)(ny+1) node values, index i*(ny+1)+j, psi = 0 at the bottom left.
+     */
+    [[nodiscard]] std::vector<double> solve(const FlowGrid& grid);
+
+private:
+    struct Factor;
+    std::unique_ptr<Factor> m_factor;
+};
+
+/**
+ * @brief Contour of a node field on a uniform grid (marching squares).
+ * @param nodes (nx+1)(ny+1) values, index i*(ny+1)+j.
+ * @param nx    Cells in x.
+ * @param ny    Cells in y.
+ * @param lx    Domain width [m].
+ * @param ly    Domain height [m].
+ * @param level Contour value.
+ * @return Segments in physical coordinates.
+ */
+[[nodiscard]] std::vector<QLineF> contourLines(const std::vector<double>& nodes, int nx, int ny,
+                                               double lx, double ly, double level);
+
+/**
+ * @brief Stream function values to draw.
+ * @param psi         Node values of the stream function.
+ * @param throughFlow True with inlets or outlets: evenly spaced levels. False for
+ *                    closed flows: levels crowd the vortex cores and walls, and
+ *                    weak counter-rotating eddies get their own levels.
+ */
+[[nodiscard]] std::vector<double> streamLevels(const std::vector<double>& psi, bool throughFlow);
+
+/** @brief Maps between physical coordinates (y up) and widget pixels at true aspect ratio. */
+class ViewTransform
+{
+public:
+    /**
+     * @brief Fits an lx by ly domain, centred, into an area.
+     * @param area Available pixels.
+     * @param lx   Domain width [m], positive.
+     * @param ly   Domain height [m], positive.
+     */
+    ViewTransform(const QRectF& area, double lx, double ly);
+
+    /** @brief Pixel rectangle covered by the domain. */
+    [[nodiscard]] QRectF rect() const;
+
+    /** @brief Pixel of a physical point. */
+    [[nodiscard]] QPointF toPixel(const QPointF& physical) const;
+
+    /** @brief Physical point of a pixel. */
+    [[nodiscard]] QPointF toPhysical(const QPointF& pixel) const;
+
+private:
+    QRectF m_rect;
+    double m_scale;  ///< Pixels per metre, the same in x and y.
+    double m_ly;
+};

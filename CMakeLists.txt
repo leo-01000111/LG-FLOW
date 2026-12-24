@@ -169,6 +169,16 @@ else()
     message(STATUS "LG-Flow: SFML not found — GUI target skipped")
 endif()
 
+# ── Desktop app (Qt 6 Widgets) ───────────────────────────────────────────────
+# Point CMake at Qt with -DCMAKE_PREFIX_PATH=<Qt>/6.x/<compiler>.
+find_package(Qt6 6.5 COMPONENTS Widgets QUIET)
+if(Qt6_FOUND)
+    add_subdirectory(src/app)
+    message(STATUS "LG-Flow: Qt app target enabled (lgflow_app)")
+else()
+    message(STATUS "LG-Flow: Qt 6 not found — app target skipped")
+endif()
+
 # ── Tests ─────────────────────────────────────────────────────────────────────
 enable_testing()
 add_subdirectory(tests)

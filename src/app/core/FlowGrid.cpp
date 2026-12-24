@@ -1,0 +1,347 @@
+#include "core/FlowGrid.hpp"
+
+#include <Eigen/SparseCholesky>
+
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+constexpr double SAME_SPACING = 1e-12;  ///< Relative difference of equal cell sizes.
+
+/// Velocity prescribed on a side at height y, or nothing for zero-gradient sides.
+std::optional<std::array<double, 2>> prescribedVelocity(const SideCondition& c, double y, double ly)
+{
+    if (!c.type)
+        return std::nullopt;
+    switch (*c.type)
+    {
+    case BoundaryType::WALL:
+    case BoundaryType::INLET:
+        return std::array<double, 2>{c.u, c.v};
+    case BoundaryType::PARABOLIC_INLET:
+        return std::array<double, 2>{6.0 * c.u * y * (ly - y) / (ly * ly), 0.0};
+    case BoundaryType::OUTLET:
+    case BoundaryType::SYMMETRY:
+        break;
+    }
+    return std::nullopt;
+}
+
+/// Index k of the node interval [k, k+1] holding x, and the weight of node k+1.
+std::pair<int, double> locate(const std::vector<double>& nodes, double x)
+{
+    const auto upper = std::upper_bound(nodes.begin() + 1, nodes.end() - 1, x);
+    const int  k     = static_cast<int>(upper - nodes.begin()) - 1;
+    const double a   = nodes[static_cast<std::size_t>(k)];
+    const double b   = nodes[static_cast<std::size_t>(k + 1)];
+    return {k, std::clamp((x - a) / (b - a), 0.0, 1.0)};
+}
+
+std::vector<double> nodePositions(int n, double length)
+{
+    std::vector<double> x(static_cast<std::size_t>(n + 2), 0.0);
+    for (int i = 0; i < n; ++i)
+        x[static_cast<std::size_t>(i + 1)] = (i + 0.5) * length / n;
+    x.back() = length;
+    return x;
+}
+}  // namespace
+
+FlowGrid::FlowGrid(const FlowSnapshot& s)
+    : m_nx(s.nx), m_ny(s.ny), m_lx(s.lx), m_ly(s.ly),
+      m_xs(nodePositions(s.nx, s.lx)), m_ys(nodePositions(s.ny, s.ly))
+{
+    const std::size_t count = static_cast<std::size_t>((m_nx + 2) * (m_ny + 2));
+    m_u.resize(count);
+    m_v.resize(count);
+    m_p.resize(count);
+
+    for (int i = 0; i <= m_nx + 1; ++i)
+    {
+        for (int j = 0; j <= m_ny + 1; ++j)
+        {
+            const std::size_t cell = static_cast<std::size_t>(
+                std::clamp(i - 1, 0, m_nx - 1) * m_ny + std::clamp(j - 1, 0, m_ny - 1));
+            m_u[node(i, j)] = s.u[cell];
+            m_v[node(i, j)] = s.v[cell];
+            m_p[node(i, j)] = s.p[cell];
+        }
+    }
+
+    // Left, right, bottom, top: the top row wins at the corners (lid convention).
+    const auto apply = [&](Side side, int i, int j) {
+        const SideCondition& c = s.boundaries[static_cast<std::size_t>(side)];
+        if (const auto vel = prescribedVelocity(c, m_ys[static_cast<std::size_t>(j)], m_ly))
+        {
+            m_u[node(i, j)] = (*vel)[0];
+            m_v[node(i, j)] = (*vel)[1];
+        }
+        if (c.type == BoundaryType::OUTLET)
+            m_p[node(i, j)] = 0.0;
+    };
+    for (int j = 1; j <= m_ny; ++j)
+    {
+        apply(Side::LEFT, 0, j);
+        apply(Side::RIGHT, m_nx + 1, j);
+    }
+    for (int i = 0; i <= m_nx + 1; ++i)
+    {
+        apply(Side::BOTTOM, i, 0);
+        apply(Side::TOP, i, m_ny + 1);
+    }
+}
+
+std::size_t FlowGrid::node(int i, int j) const
+{
+    return static_cast<std::size_t>(i * (m_ny + 2) + j);
+}
+
+double FlowGrid::interpolate(const std::vector<double>& values, double x, double y) const
+{
+    const auto [i, a] = locate(m_xs, x);
+    const auto [j, b] = locate(m_ys, y);
+    return (1.0 - a) * ((1.0 - b) * values[node(i, j)] + b * values[node(i, j + 1)])
+           + a * ((1.0 - b) * values[node(i + 1, j)] + b * values[node(i + 1, j + 1)]);
+}
+
+double FlowGrid::sample(FieldKind field, double x, double y) const
+{
+    switch (field)
+    {
+    case FieldKind::SPEED:
+        return std::hypot(interpolate(m_u, x, y), interpolate(m_v, x, y));
+    case FieldKind::U:
+        return interpolate(m_u, x, y);
+    case FieldKind::V:
+        return interpolate(m_v, x, y);
+    case FieldKind::PRESSURE:
+        break;
+    }
+    return interpolate(m_p, x, y);
+}
+
+std::pair<double, double> FlowGrid::range(FieldKind field) const
+{
+    double lo = 0.0;
+    double hi = 0.0;
+    for (std::size_t k = 0; k < m_u.size(); ++k)
+    {
+        const double value = field == FieldKind::SPEED ? std::hypot(m_u[k], m_v[k])
+                             : field == FieldKind::U   ? m_u[k]
+                             : field == FieldKind::V   ? m_v[k]
+                                                       : m_p[k];
+        lo = k == 0 ? value : std::min(lo, value);
+        hi = k == 0 ? value : std::max(hi, value);
+    }
+    return {lo, hi};
+}
+
+double FlowGrid::faceU(int i, int j) const
+{
+    if (i == 0)
+        return m_u[node(0, j + 1)];
+    if (i == m_nx)
+        return m_u[node(m_nx + 1, j + 1)];
+    return 0.5 * (m_u[node(i, j + 1)] + m_u[node(i + 1, j + 1)]);
+}
+
+double FlowGrid::faceV(int i, int j) const
+{
+    if (j == 0)
+        return m_v[node(i + 1, 0)];
+    if (j == m_ny)
+        return m_v[node(i + 1, m_ny + 1)];
+    return 0.5 * (m_v[node(i + 1, j)] + m_v[node(i + 1, j + 1)]);
+}
+
+double FlowGrid::lx() const { return m_lx; }
+double FlowGrid::ly() const { return m_ly; }
+int FlowGrid::nx() const { return m_nx; }
+int FlowGrid::ny() const { return m_ny; }
+
+struct StreamFunction::Factor
+{
+    int    nx;
+    int    ny;
+    double dx;
+    double dy;
+    Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> matrix;
+};
+
+StreamFunction::StreamFunction()  = default;
+StreamFunction::~StreamFunction() = default;
+
+std::vector<double> StreamFunction::solve(const FlowGrid& grid)
+{
+    const int    nx = grid.nx();
+    const int    ny = grid.ny();
+    const double dx = grid.lx() / nx;
+    const double dy = grid.ly() / ny;
+    const auto   at = [ny](int i, int j) { return static_cast<std::size_t>(i * (ny + 1) + j); };
+
+    // Boundary values: flux along bottom then right, and along left then top.
+    std::vector<double> psi(static_cast<std::size_t>((nx + 1) * (ny + 1)), 0.0);
+    for (int i = 0; i < nx; ++i)
+        psi[at(i + 1, 0)] = psi[at(i, 0)] - grid.faceV(i, 0) * dx;
+    for (int j = 0; j < ny; ++j)
+        psi[at(0, j + 1)] = psi[at(0, j)] + grid.faceU(0, j) * dy;
+    std::vector<double> top(static_cast<std::size_t>(nx + 1), psi[at(0, ny)]);
+    for (int i = 0; i < nx; ++i)
+        top[static_cast<std::size_t>(i + 1)] = top[static_cast<std::size_t>(i)]
+                                               - grid.faceV(i, ny) * dx;
+    for (int j = 0; j < ny; ++j)
+        psi[at(nx, j + 1)] = psi[at(nx, j)] + grid.faceU(nx, j) * dy;
+    // Spread any net mass imbalance along the top so that the two paths meet.
+    const double error = top.back() - psi[at(nx, ny)];
+    for (int i = 1; i <= nx; ++i)
+        psi[at(i, ny)] = top[static_cast<std::size_t>(i)]
+                         - error * (grid.ly() + i * dx) / (grid.lx() + grid.ly());
+
+    const int mx = nx - 1;  // interior nodes in each direction
+    const int my = ny - 1;
+    if (mx < 1 || my < 1)
+        return psi;
+
+    const double wx = 1.0 / (dx * dx);
+    const double wy = 1.0 / (dy * dy);
+    if (!m_factor || m_factor->nx != nx || m_factor->ny != ny
+        || std::abs(m_factor->dx - dx) > SAME_SPACING * dx
+        || std::abs(m_factor->dy - dy) > SAME_SPACING * dy)
+    {
+        std::vector<Eigen::Triplet<double>> entries;
+        entries.reserve(static_cast<std::size_t>(5 * mx * my));
+        for (int i = 0; i < mx; ++i)
+            for (int j = 0; j < my; ++j)
+            {
+                const int k = i * my + j;
+                entries.emplace_back(k, k, 2.0 * (wx + wy));
+                if (i > 0)
+                    entries.emplace_back(k, k - my, -wx);
+                if (j > 0)
+                    entries.emplace_back(k, k - 1, -wy);
+            }
+        Eigen::SparseMatrix<double> matrix(mx * my, mx * my);
+        matrix.setFromTriplets(entries.begin(), entries.end());
+        m_factor = std::make_unique<Factor>();
+        m_factor->nx = nx;
+        m_factor->ny = ny;
+        m_factor->dx = dx;
+        m_factor->dy = dy;
+        m_factor->matrix.compute(matrix);  // reads the lower triangle
+    }
+
+    Eigen::VectorXd rhs(mx * my);
+    for (int i = 1; i <= mx; ++i)
+        for (int j = 1; j <= my; ++j)
+        {
+            // Vorticity from the face velocities around the node.
+            const double dudy = (grid.faceU(i, j) - grid.faceU(i, j - 1)) / dy;
+            const double dvdx = (grid.faceV(i, j) - grid.faceV(i - 1, j)) / dx;
+            double value = dvdx - dudy;
+            if (i == 1)
+                value += wx * psi[at(0, j)];
+            if (i == mx)
+                value += wx * psi[at(nx, j)];
+            if (j == 1)
+                value += wy * psi[at(i, 0)];
+            if (j == my)
+                value += wy * psi[at(i, ny)];
+            rhs[(i - 1) * my + (j - 1)] = value;
+        }
+    const Eigen::VectorXd inner = m_factor->matrix.solve(rhs);
+    for (int i = 1; i <= mx; ++i)
+        for (int j = 1; j <= my; ++j)
+            psi[at(i, j)] = inner[(i - 1) * my + (j - 1)];
+    return psi;
+}
+
+std::vector<QLineF> contourLines(const std::vector<double>& nodes, int nx, int ny, double lx,
+                                 double ly, double level)
+{
+    std::vector<QLineF> lines;
+    const auto value = [&](int i, int j) {
+        return nodes[static_cast<std::size_t>(i * (ny + 1) + j)] - level;
+    };
+    for (int i = 0; i < nx; ++i)
+    {
+        for (int j = 0; j < ny; ++j)
+        {
+            const std::array<std::array<int, 2>, 4> corner{
+                {{i, j}, {i + 1, j}, {i + 1, j + 1}, {i, j + 1}}};
+            std::array<QPointF, 4> hit;
+            std::size_t            hits = 0;
+            for (std::size_t e = 0; e < 4; ++e)
+            {
+                const auto& p = corner[e];
+                const auto& q = corner[(e + 1) % 4];
+                const double a = value(p[0], p[1]);
+                const double b = value(q[0], q[1]);
+                if ((a < 0.0) == (b < 0.0))
+                    continue;
+                const double t = a / (a - b);
+                hit[hits++] = QPointF((p[0] + (q[0] - p[0]) * t) * lx / nx,
+                                      (p[1] + (q[1] - p[1]) * t) * ly / ny);
+            }
+            for (std::size_t k = 0; k + 1 < hits; k += 2)
+                lines.emplace_back(hit[k], hit[k + 1]);
+        }
+    }
+    return lines;
+}
+
+std::vector<double> streamLevels(const std::vector<double>& psi, bool throughFlow)
+{
+    std::vector<double> levels;
+    if (psi.empty())
+        return levels;
+    const auto [lo, hi]  = std::minmax_element(psi.begin(), psi.end());
+    const double extreme = std::max(std::abs(*lo), std::abs(*hi));
+    constexpr double FLAT = 1e-12;
+    if (extreme < FLAT)
+        return levels;
+
+    if (throughFlow)
+    {
+        constexpr int COUNT = 13;
+        for (int k = 1; k < COUNT; ++k)
+            levels.push_back(*lo + (*hi - *lo) * k / COUNT);
+        return levels;
+    }
+
+    // Eddies weaker than this fraction of the main vortex are round-off.
+    constexpr double NOISE = 1e-6;
+    for (const double side : {*lo, *hi})
+    {
+        if (std::abs(side) < NOISE * extreme)
+            continue;
+        if (std::abs(side) > 0.1 * extreme)
+            for (const double f : {0.02, 0.1, 0.22, 0.36, 0.5, 0.64, 0.78, 0.9, 0.98})
+                levels.push_back(f * side);
+        else
+            for (const double f : {0.08, 0.35, 0.7})
+                levels.push_back(f * side);
+    }
+    return levels;
+}
+
+ViewTransform::ViewTransform(const QRectF& area, double lx, double ly)
+    : m_scale(std::max(0.0, std::min(area.width() / lx, area.height() / ly))), m_ly(ly)
+{
+    const double w = lx * m_scale;
+    const double h = ly * m_scale;
+    m_rect = QRectF(area.center().x() - w / 2.0, area.center().y() - h / 2.0, w, h);
+}
+
+QRectF ViewTransform::rect() const { return m_rect; }
+
+QPointF ViewTransform::toPixel(const QPointF& physical) const
+{
+    return {m_rect.left() + physical.x() * m_scale,
+            m_rect.top() + (m_ly - physical.y()) * m_scale};
+}
+
+QPointF ViewTransform::toPhysical(const QPointF& pixel) const
+{
+    return {(pixel.x() - m_rect.left()) / m_scale, m_ly - (pixel.y() - m_rect.top()) / m_scale};
+}
