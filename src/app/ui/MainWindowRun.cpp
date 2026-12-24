@@ -97,6 +97,7 @@ void MainWindow::onSnapshot(SnapshotPtr snapshot)
         m_dock->warn(QString::fromStdString(warning));
     m_dock->residuals()->append(m_snapshot->newResiduals);
     m_centre->setSnapshot(m_snapshot);
+    m_dock->setForces(m_snapshot.get());
     updateStatus();
 }
 
@@ -194,6 +195,7 @@ void MainWindow::showRun(int number)
     m_dock->residuals()->clear();
     m_dock->residuals()->append(record->residuals);
     m_centre->setSnapshot(m_snapshot);
+    m_dock->setForces(m_snapshot.get());
     updateStatus();
 }
 
@@ -223,7 +225,7 @@ bool MainWindow::exportTo(const QString& folder)
                   "the VTK format. " + QString::fromStdString(e.what()));
         return false;
     }
-    m_dock->say("Exported result.vtu and history.csv to " + QDir::toNativeSeparators(folder));
+    m_dock->say("Exported result.vtu, history.csv and forces.csv to " + QDir::toNativeSeparators(folder));
     return true;
 }
 
@@ -250,7 +252,8 @@ void MainWindow::chooseExport()
         return;
     const QString folder = dialog.selectedFiles().first();
     const QDir chosen(folder);
-    if ((chosen.exists("result.vtu") || chosen.exists("history.csv"))
+    if ((chosen.exists("result.vtu") || chosen.exists("history.csv")
+         || chosen.exists("forces.csv"))
         && QMessageBox::warning(this, "Replace files?",
                                 QDir::toNativeSeparators(folder)
                                     + " already holds results. Replace them?",

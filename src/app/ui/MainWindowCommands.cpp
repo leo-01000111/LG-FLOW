@@ -128,6 +128,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     };
     command("Show the residual plot", tab(BottomPane::RESIDUAL), "tab convergence");
     command("Show the console", tab(BottomPane::CONSOLE), "tab log");
+    command("Show the forces", tab(BottomPane::FORCES), "tab drag lift walls friction");
     command("Show the runs", tab(BottomPane::RUNS), "tab compare history");
     command("Show the problems", tab(BottomPane::PROBLEMS), "tab errors");
     command("Show or hide the case tree", [this] { m_treeToggle->toggle(); }, "panel left");

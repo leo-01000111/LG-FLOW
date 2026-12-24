@@ -63,6 +63,7 @@ struct VelocityBoundaryFace
     double          distance{0.0};                     ///< Owner centre → face centre [m]
     VelocityBCKind  kind{VelocityBCKind::ZERO_GRADIENT};
     Eigen::Vector2d value{Eigen::Vector2d::Zero()};    ///< Face velocity if DIRICHLET [m/s]
+    std::string     wall{};                            ///< Patch name on WALL faces, else empty
 };
 
 /**

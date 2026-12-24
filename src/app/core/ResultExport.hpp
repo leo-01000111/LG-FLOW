@@ -8,7 +8,7 @@
 #include <vector>
 
 /**
- * @brief Writes a result as lgflow does: result.vtu and history.csv.
+ * @brief Writes a result as lgflow does: result.vtu, history.csv and forces.csv.
  *
  * history.csv holds one row a step with the columns of lgflow:
  * iter,vel_residual,cont_residual,pressure_residual.

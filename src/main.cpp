@@ -5,9 +5,11 @@
 #include "validate/SelfCheck.hpp"
 
 #include <filesystem>
+#include <format>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 /**
  * @brief Entry point for the LG-Flow solver.
@@ -90,6 +92,15 @@ int main(int argc, char* argv[])
                      solver.velocity());
 
         log.info("VTK output written to " + outDir + "/result.vtu");
+
+        const std::vector<WallForce> forces = solver.wallForces();
+        for (const WallForce& f : forces)
+            log.info(std::format("Force on the {} wall [N/m]: x {:.6g}, y {:.6g} "
+                                 "(friction x {:.6g}, y {:.6g})",
+                                 f.wall, f.total().x(), f.total().y(), f.viscous.x(),
+                                 f.viscous.y()));
+        writeWallForces(outDir + "/forces.csv", forces);
+        log.info("Wall forces written to " + outDir + "/forces.csv");
     }
     catch (const std::exception& e)
     {

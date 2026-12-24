@@ -133,12 +133,12 @@ QTabWidget#dock QTabBar::tab:focus { border-bottom: 3px solid @dye; }
 QPlainTextEdit#console { background: @field; border: 2px solid @field; font-family: "@mono";
     font-size: 13px; padding: 2px 8px; }
 QPlainTextEdit#console:focus { border-color: @dye; }
-QTreeWidget#runs, QListWidget#problems { background: @field; border: 2px solid @field;
+QTreeWidget#forces, QTreeWidget#runs, QListWidget#problems { background: @field; border: 2px solid @field;
     outline: 0; font-family: "@ui"; }
-QTreeWidget#runs:focus, QListWidget#problems:focus { border-color: @dye; }
-QTreeWidget#runs::item, QListWidget#problems::item { min-height: 25px; padding: 0 8px;
+QTreeWidget#forces:focus, QTreeWidget#runs:focus, QListWidget#problems:focus { border-color: @dye; }
+QTreeWidget#forces::item, QTreeWidget#runs::item, QListWidget#problems::item { min-height: 25px; padding: 0 8px;
     border-bottom: 1px solid @soft; }
-QTreeWidget#runs::item:selected, QListWidget#problems::item:selected { background: @dyeWash;
+QTreeWidget#forces::item:selected, QTreeWidget#runs::item:selected, QListWidget#problems::item:selected { background: @dyeWash;
     color: @ink; }
 QTreeWidget#runs::indicator { width: 10px; height: 10px; border: 1px solid @ink2;
     border-radius: 2px; }

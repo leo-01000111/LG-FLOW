@@ -31,7 +31,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 | 5. Experimental code (Milestones 5 and 6) | 5 | not extended without being asked |
 | 6. Desktop app | 3 | use it on a real screen |
 | 7. Site | 1 | documentation pages |
-| 8. Towards an open workbench | 7 stages | stage 1, forces on walls |
+| 8. Towards an open workbench | 7 stages | stage 1, laminar unstructured solver |
 
 ---
 
@@ -118,8 +118,6 @@ integrated title bar and a Windows installer (`packaging/windows/`) followed the
       dialogs) and collect what is awkward. **S**
 - [ ] **Sign the installer**, so that Windows does not warn about it. Needs a certificate,
       which costs money (*ask first*). **S**
-- [ ] **Drag report:** the force on a wall, from the pressure and shear on its faces. The
-      prototype shows it, the solver does not compute it yet (*new physics: ask first*). **M**
 - [ ] **Remove `lgflow_ui` and SFML** once Leon is happy with the app. **S**
 
 ## 7. Site
@@ -166,8 +164,9 @@ are not planned.
 
 ### Stage 1 in detail
 
-- [ ] **Forces on walls** for the structured solver: pressure and shear, lift and drag in the
-      app and in the CSV. This is the drag report of section 6. **M**
+- [ ] **Convection that conserves momentum.** With upwind the forces in a closed cavity at
+      Re = 100 are off balance by 7 % of the lid friction on 64 x 64 (van Leer: 0.1 %). To be
+      settled before drag values are compared with references. **S**
 - [ ] **Unstructured solver, laminar:** the solver tests, the Poiseuille channel and the
       non-orthogonal correction of section 5. **M**
 - [ ] **Cylinder at Re = 20,** drag and lift against the published reference values. **M**

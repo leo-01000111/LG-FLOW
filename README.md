@@ -138,11 +138,27 @@ Files written to `output.dir` (default `output`):
 | `history.csv` | One row per iteration with columns `iter,vel_residual,cont_residual,pressure_residual` |
 | `iter_<N>.vtu` | VTK snapshot every `output.vtk_interval` iterations |
 | `result.vtu` | Final fields, written by `lgflow` after the run |
+| `forces.csv` | Force on each wall and their sum, written by `lgflow` after the run |
 
 The `.vtu` files are XML (UnstructuredGrid), one vertex per cell centre, with cell
 data `pressure` and `velocity`, for use in ParaView. `output.vtk_format = binary`
 stores the values as base64 in full precision. At 128 x 128 this gives 1.4 MB
 instead of 2.1 MB.
+
+### Wall forces
+
+`forces.csv` holds the force of the fluid on every `WALL` side, per metre of depth [N/m]:
+`wall,pressure_x,pressure_y,viscous_x,viscous_y,total_x,total_y`. The friction uses the
+same half-cell gradient as the momentum equation. In the test channel (32 x 32 cells) it is
+0.3 % below the exact value.
+
+- Pressure counts from 0 at the outlet. In a closed box its level is arbitrary, so only the
+  sum over all walls has a meaning.
+- The upwind scheme does not conserve momentum exactly. In the Re = 100 cavity the forces
+  should cancel, but the remainder is 15 % of the lid friction on 32 x 32 and 7 % on 64 x 64.
+  With `van_leer` it is 0.2 %.
+- The friction on a sliding lid grows with the mesh, because the velocity jumps in its
+  corners.
 
 ### Convergence criterion
 
@@ -498,8 +514,9 @@ residual plot.
   drawn over it with the RMS difference.
 - **Search** (Ctrl+K) for settings, cases and commands, and a **console** that takes
   the same `key = value` lines as the case file.
+- **Forces** on every wall, split into friction and pressure.
 - **Runs** of the session, which can be shown again and compared on the section plot.
-- **Export results** writes `result.vtu` and `history.csv` to a chosen folder. Nothing is
+- **Export results** writes `result.vtu`, `history.csv` and `forces.csv` to a chosen folder. Nothing is
   written during a run, so use `lgflow` for snapshots.
 
 F5 starts a run and Shift+F5 stops it. Ctrl+B, Ctrl+J and Ctrl+Alt+B hide the tree, the

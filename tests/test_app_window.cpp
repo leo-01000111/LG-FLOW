@@ -532,6 +532,24 @@ TEST(AppWindow, Runs_Selected_ShowsItsFieldsAgain)
     EXPECT_EQ(runs->topLevelItem(1)->checkState(0), Qt::Checked);
 }
 
+TEST(AppWindow, Forces_AfterARun_ListTheWallsAndTheirSum)
+{
+    const auto window = openWindow();
+    auto* forces = window->findChild<QTreeWidget*>("forces");
+    ASSERT_NE(forces, nullptr);
+    EXPECT_EQ(forces->topLevelItemCount(), 0);
+    window->setSetting("mesh.Nx", "8");
+    window->setSetting("mesh.Ny", "8");
+    runSteps(*window, 5);
+    ASSERT_EQ(forces->topLevelItemCount(), 5);  // four walls of the cavity and the sum
+    EXPECT_EQ(forces->topLevelItem(4)->text(0), "All walls");
+    bool lid = false;
+    for (int k = 0; k < 4; ++k)
+        if (forces->topLevelItem(k)->text(0) == "Lid")
+            lid = forces->topLevelItem(k)->text(3).toDouble() < 0.0;  // held back by the fluid
+    EXPECT_TRUE(lid);
+}
+
 TEST(AppWindow, Export_AfterARun_WritesReadableFiles)
 {
     const auto window = openWindow();
@@ -549,6 +567,10 @@ TEST(AppWindow, Export_AfterARun_WritesReadableFiles)
     EXPECT_EQ(rows[0], "iter,vel_residual,cont_residual,pressure_residual");
     EXPECT_EQ(rows[5].split(',').size(), 4);
     EXPECT_TRUE(rows[5].startsWith("5,"));
+
+    QFile forces(dir.filePath("out/forces.csv"));
+    ASSERT_TRUE(forces.open(QIODevice::ReadOnly | QIODevice::Text));
+    EXPECT_TRUE(forces.readAll().startsWith("wall,pressure_x"));
 
     QFile vtu(dir.filePath("out/result.vtu"));
     ASSERT_TRUE(vtu.open(QIODevice::ReadOnly));

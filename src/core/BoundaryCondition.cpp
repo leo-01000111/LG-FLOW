@@ -225,7 +225,7 @@ std::vector<VelocityBoundaryFace> BoundaryCondition::buildVelocityFaces(const Me
     for (const BoundaryFaceGeometry& g : geometry)
     {
         VelocityBoundaryFace vf{g.face, g.owner, g.normal, g.area, g.distance,
-                                VelocityBCKind::ZERO_GRADIENT, Eigen::Vector2d::Zero()};
+                                VelocityBCKind::ZERO_GRADIENT, Eigen::Vector2d::Zero(), {}};
 
         const std::string name = patchNameForNormal(g.normal);
         if (auto it = m_patches.find(name); it != m_patches.end())
@@ -234,6 +234,8 @@ std::vector<VelocityBoundaryFace> BoundaryCondition::buildVelocityFaces(const Me
             switch (p.type)
             {
             case BoundaryType::WALL:
+                vf.wall = name;
+                [[fallthrough]];
             case BoundaryType::INLET:
                 vf.kind  = VelocityBCKind::DIRICHLET;
                 vf.value = p.value;

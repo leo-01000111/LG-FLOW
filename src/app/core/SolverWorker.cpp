@@ -70,7 +70,8 @@ void SolverWorker::run(const RunRequest& request)
             snapshot->newResiduals = std::move(residuals);
             residuals.clear();
             snapshot->warnings = log.take();
-            snapshot->nu   = nu;
+            snapshot->nu     = nu;
+            snapshot->forces = solver.wallForces();
             snapshot->grid = std::make_shared<const FlowGrid>(*snapshot);
             if (step > 0)
                 snapshot->streamlines =

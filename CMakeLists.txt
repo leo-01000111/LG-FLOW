@@ -64,6 +64,7 @@ set(FLOWCORE_SOURCES
     src/solver/MomentumSolver.cpp
     src/solver/PressureSolver.cpp
     src/solver/Discretization.cpp
+    src/solver/WallForces.cpp
     src/io/MeshReader.cpp
     src/io/VTKWriter.cpp
     src/io/CaseCatalog.cpp

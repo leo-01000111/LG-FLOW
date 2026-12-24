@@ -84,7 +84,7 @@ public:
     /** @brief Draws a finished run on the section plot too; 0 removes it. */
     void compareRun(int number);
 
-    /** @brief Writes result.vtu and history.csv of the shown result. @return True on success. */
+    /** @brief Writes result.vtu, history.csv and forces.csv of the shown result. @return True on success. */
     bool exportTo(const QString& folder);
 
     /** @brief Preferences dialog set to the current choices, owned by the window. */

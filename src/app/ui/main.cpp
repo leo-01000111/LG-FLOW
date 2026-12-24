@@ -167,7 +167,7 @@ int main(int argc, char* argv[])
     options.addOption({"field", "With --screenshot: speed, u, v, pressure or vorticity.", "name"});
     options.addOption({"press", "With --screenshot: press a view toggle or field button.", "name"});
     options.addOption({"keys", "With --screenshot: show the case-file keys."});
-    options.addOption({"tab", "With --screenshot: residual, console, runs or problems.", "name"});
+    options.addOption({"tab", "With --screenshot: residual, console, forces, runs or problems.", "name"});
     options.addOption({"command", "With --screenshot: type a console line after the run.", "line"});
     options.addOption({"compare", "With --screenshot: overlay a run.", "number"});
     options.addOption({"search", "With --screenshot: show the search box.", "text"});

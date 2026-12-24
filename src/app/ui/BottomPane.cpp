@@ -11,6 +11,10 @@
 #include <QSignalBlocker>
 #include <QTreeWidget>
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+
 namespace
 {
 enum Column
@@ -26,6 +30,20 @@ enum Column
     CASE,
     COLUMNS
 };
+
+/// Forces below this share of the largest one are rounding, and shown as 0.
+constexpr double FORCE_NOISE = 1e-9;
+
+/// The names the settings tree gives to the walls.
+QString wallName(const std::string& side, const BoundarySet& boundaries)
+{
+    if (side == "bottom")
+        return "Floor";
+    if (side == "top")
+        return std::abs(boundaries[static_cast<std::size_t>(Side::TOP)].u) > 0.0 ? "Lid"
+                                                                                 : "Top wall";
+    return side == "left" ? "Left wall" : "Right wall";
+}
 }
 
 BottomPane::BottomPane(QWidget* parent) : QTabWidget(parent)
@@ -40,6 +58,7 @@ BottomPane::BottomPane(QWidget* parent) : QTabWidget(parent)
     m_console = makeOwned<ConsoleView>();
     addTab(m_plot, "Residual");
     addTab(m_console, "Console");
+    addTab(buildForces(), "Forces");
     addTab(buildRuns(), "Runs");
 
     m_problems = makeOwned<QListWidget>();
@@ -55,6 +74,60 @@ BottomPane::BottomPane(QWidget* parent) : QTabWidget(parent)
     };
     connect(m_problems, &QListWidget::itemClicked, this, open);
     connect(m_problems, &QListWidget::itemActivated, this, open);
+}
+
+QWidget* BottomPane::buildForces()
+{
+    m_forces = makeOwned<QTreeWidget>();
+    m_forces->setObjectName("forces");
+    m_forces->setAccessibleName("Forces on the walls");
+    m_forces->setRootIsDecorated(false);
+    m_forces->setIndentation(0);
+    m_forces->setHeaderLabels({"Wall", "Force x, N/m", "Force y, N/m", "Friction x", "Friction y",
+                               "Pressure x", "Pressure y"});
+    m_forces->headerItem()->setToolTip(
+        0, "Force of the fluid on each wall, per metre of depth. Pressure counts from 0 at the "
+           "outlet. In a closed box its level is arbitrary, so only the sum over all walls "
+           "has a meaning.");
+    m_forces->header()->setStretchLastSection(false);
+    m_forces->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    return m_forces;
+}
+
+void BottomPane::setForces(const FlowSnapshot* snapshot)
+{
+    // Rows are kept while the run goes on, so that a selection stays.
+    std::vector<WallForce> rows;
+    if (snapshot && snapshot->step > 0 && !snapshot->forces.empty())
+    {
+        rows = snapshot->forces;
+        rows.push_back(sumWallForces(snapshot->forces));
+    }
+    double largest = 0.0;
+    for (const WallForce& force : rows)
+        largest = std::max({largest, force.pressure.cwiseAbs().maxCoeff(),
+                            force.viscous.cwiseAbs().maxCoeff()});
+    const int count = static_cast<int>(rows.size());
+    while (m_forces->topLevelItemCount() > count)
+        delete m_forces->takeTopLevelItem(count);
+    while (m_forces->topLevelItemCount() < count)
+        m_forces->addTopLevelItem(makeOwned<QTreeWidgetItem>());
+    for (int k = 0; k < count; ++k)
+    {
+        const WallForce&      force = rows[static_cast<std::size_t>(k)];
+        const Eigen::Vector2d total = force.total();
+        QTreeWidgetItem*      item  = m_forces->topLevelItem(k);
+        item->setText(0, k == count - 1 ? QString("All walls")
+                                       : wallName(force.wall, snapshot->boundaries));
+        const std::array<double, 6> values{total.x(),           total.y(),
+                                           force.viscous.x(),   force.viscous.y(),
+                                           force.pressure.x(),  force.pressure.y()};
+        for (std::size_t c = 0; c < values.size(); ++c)
+            item->setText(static_cast<int>(c) + 1,
+                          std::abs(values[c]) < FORCE_NOISE * largest
+                              ? QString("0")
+                              : QString::number(values[c], 'g', 5));
+    }
 }
 
 QWidget* BottomPane::buildRuns()

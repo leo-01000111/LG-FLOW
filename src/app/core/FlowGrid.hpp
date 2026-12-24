@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/BoundaryCondition.hpp"
+#include "solver/WallForces.hpp"
 
 #include <QLineF>
 #include <QPointF>
@@ -54,6 +55,7 @@ struct FlowSnapshot
     std::vector<std::array<double, 3>> newResiduals;
     std::vector<std::string>           warnings;  ///< Logged by the solver since then.
     double nu{0.0};  ///< Kinematic viscosity of the run.
+    std::vector<WallForce> forces;  ///< One entry per wall [N/m].
     /** @brief Prepared on the solver thread so that the window does not have to. */
     std::shared_ptr<const FlowGrid> grid;
     std::vector<QLineF>             streamlines;  ///< Physical coordinates.

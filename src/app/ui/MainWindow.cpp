@@ -427,6 +427,7 @@ bool MainWindow::openCase(const QString& path)
     m_dock->say("Case " + QFileInfo(clean).fileName() + " opened from "
                 + QDir::toNativeSeparators(QFileInfo(clean).absolutePath()));
     m_centre->setSnapshot(nullptr);
+    m_dock->setForces(nullptr);
     if (m_cases->findData(clean) < 0)
         m_cases->addItem(QFileInfo(clean).fileName(), clean);
     m_cases->setCurrentIndex(m_cases->findData(clean));

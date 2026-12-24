@@ -41,4 +41,7 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
     out.close();
     if (!out)
         throw std::runtime_error("Cannot write '" + history.toStdString() + "'");
+
+    writeWallForces(std::filesystem::path(QDir(folder).filePath("forces.csv").toStdWString()),
+                    snapshot.forces);
 }

@@ -1014,3 +1014,22 @@ Rules:
   - Checked at 1440 px and 375 px, both colour sets, light and dark.
 - Risks/TODOs:
   - None.
+
+## 2026-12-24 (Europe/Warsaw) - Forces on Walls
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `src/solver/WallForces` integrates pressure and friction over the wall faces with the
+    closures of the momentum equation. `VelocityBoundaryFace` carries the name of its wall.
+  - `lgflow` logs the forces and writes `forces.csv`; the app has a Forces tab and exports
+    the same file.
+- Files changed:
+  - `src/solver/`, `src/core/BoundaryCondition.*`, `src/main.cpp`, `src/app/`, `tests/`,
+    `README.md`, `CHANGELOG.md`, `ROADMAP.md`
+- Validation:
+  - Couette field: exact. Poiseuille channel, 32 x 32: friction 0.9968 and wall pressure
+    0.9985 of the exact values. Creeping cavity: forces cancel to 1e-6 of the lid friction.
+  - Cavity at Re = 100, x remainder over lid friction on 16, 32 and 64 squared: upwind 0.29,
+    0.15, 0.07; van Leer 0.003, 0.002, 0.001.
+- Risks/TODOs:
+  - The convection schemes are not conservative (see ROADMAP, stage 1).

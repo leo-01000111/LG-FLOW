@@ -6,6 +6,7 @@
 #include "io/VTKWriter.hpp"
 #include "solver/MomentumSolver.hpp"
 #include "solver/PressureSolver.hpp"
+#include "solver/WallForces.hpp"
 #include "utils/Config.hpp"
 
 #ifdef LGFLOW_EXPERIMENTAL
@@ -195,6 +196,13 @@ public:
      * @throws std::logic_error if called before initialize().
      */
     [[nodiscard]] const Field<Eigen::Vector2d>& velocity() const;
+
+    /**
+     * @brief Force of the fluid on every WALL side for the current fields.
+     * @return One entry per wall, see computeWallForces().
+     * @throws std::logic_error if called before initialize().
+     */
+    [[nodiscard]] std::vector<WallForce> wallForces() const;
 
 private:
     // ── Config parameters (set in constructor, immutable after) ──────────────

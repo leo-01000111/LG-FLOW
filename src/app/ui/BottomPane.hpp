@@ -13,7 +13,7 @@ class QListWidget;
 class QTreeWidget;
 class ResidualPlot;
 
-/** @brief Tabs under the views: residuals, console, runs and problems. */
+/** @brief Tabs under the views: residuals, console, forces, runs and problems. */
 class BottomPane : public QTabWidget
 {
     Q_OBJECT
@@ -23,6 +23,7 @@ public:
     {
         RESIDUAL,
         CONSOLE,
+        FORCES,
         RUNS,
         PROBLEMS
     };
@@ -42,6 +43,9 @@ public:
 
     /** @brief Fills the Runs table. */
     void setRuns(const std::deque<RunRecord>& runs);
+
+    /** @brief Fills the Forces table. @param snapshot Shown result; null clears it. */
+    void setForces(const FlowSnapshot* snapshot);
 
     /** @brief Fills the Problems list. */
     void setProblems(const CaseDocument& document);
@@ -63,11 +67,13 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    [[nodiscard]] QWidget* buildForces();
     [[nodiscard]] QWidget* buildRuns();
     void toggleCompare();
 
     ResidualPlot* m_plot{nullptr};
     ConsoleView*  m_console{nullptr};
+    QTreeWidget*  m_forces{nullptr};
     QTreeWidget*  m_runs{nullptr};
     QListWidget*  m_problems{nullptr};
     int           m_compare{0};

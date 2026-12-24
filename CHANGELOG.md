@@ -6,6 +6,11 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.2.0.
 
 ## [Unreleased]
 
+### Added
+
+- Forces on walls, split into pressure and friction: `forces.csv` and the log of `lgflow`,
+  a Forces tab in the app, and `NavierStokesSolver::wallForces()`.
+
 ## [0.2.0] - 2026-12-24
 
 ### Added

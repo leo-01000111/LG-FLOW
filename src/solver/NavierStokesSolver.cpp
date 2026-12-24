@@ -579,3 +579,11 @@ const Field<Eigen::Vector2d>& NavierStokesSolver::velocity() const
     checkInitialized("velocity");
     return m_velocity.value();
 }
+
+std::vector<WallForce> NavierStokesSolver::wallForces() const
+{
+    checkInitialized("wallForces");
+    // The laminar viscosity also holds with Spalart-Allmaras: nu_t = 0 at walls.
+    return computeWallForces(m_velocityFaces, m_pressureFaces, m_velocity.value(),
+                             m_pressure.value(), m_rho, m_nu);
+}
