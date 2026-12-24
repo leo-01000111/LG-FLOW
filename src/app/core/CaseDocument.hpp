@@ -6,6 +6,7 @@
 #include "utils/Config.hpp"
 
 #include <QString>
+#include <Eigen/Dense>
 #include <map>
 #include <string>
 #include <vector>
@@ -93,6 +94,9 @@ public:
 
     /** @brief Configuration to construct the solver from. */
     [[nodiscard]] Config toConfig() const;
+
+    /** @brief Outline of the shape in the domain; empty without a valid one. */
+    [[nodiscard]] std::vector<Eigen::Vector2d> shapeOutline() const;
 
     /** @brief solver.max_iter, with the default of lgflow. */
     [[nodiscard]] int maxIterations() const;

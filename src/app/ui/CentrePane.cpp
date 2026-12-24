@@ -203,6 +203,8 @@ void CentrePane::setGeometryPreview(double lx, double ly, int nx, int ny)
     m_flow->setGeometryPreview(lx, ly, nx, ny);
 }
 
+void CentrePane::setShape(const QPolygonF& outline) { m_flow->setShape(outline); }
+
 void CentrePane::setSelection(const QString& side, const QString& label)
 {
     m_flow->setSelection(side, label);

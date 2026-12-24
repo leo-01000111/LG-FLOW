@@ -33,7 +33,10 @@ public:
      * Never throws for bad files or a missing root.
      *
      * @param casesRoot Directory to scan (for example "cases").
+     * @param withShapes Whether to list cases with a `shape.type`, which need the
+     *                   unstructured solver.
      * @return Entries sorted by path; empty if the root is missing or empty.
      */
-    [[nodiscard]] static std::vector<CaseEntry> scan(const std::filesystem::path& casesRoot);
+    [[nodiscard]] static std::vector<CaseEntry> scan(const std::filesystem::path& casesRoot,
+                                                     bool withShapes = false);
 };

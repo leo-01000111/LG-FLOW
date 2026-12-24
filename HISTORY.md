@@ -1091,3 +1091,20 @@ Rules:
     changes the drag by 0.03 % and St from 0.2885 to 0.2891.
 - Risks/TODOs:
   - `alpha_p` = 0.6 diverged with dt 0.005 s on 5 400 cells.
+
+## 2026-12-24 (Europe/Warsaw) - Shapes in the Flow
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `ShapeMesher` cuts a circle, a rectangle or an outline out of the domain and meshes the
+    rest with Gmsh, which is optional at build time. `lgflow` and the app run such cases with
+    the unstructured solver.
+  - The app shows the result on a uniform grid of up to 360 points (`ShapeRaster`), so the
+    flow view, probe, section and streamlines work unchanged.
+  - vcpkg builds Gmsh without meshing; `packaging/vcpkg/gmsh` is an overlay port with it.
+- Validation:
+  - `cases/cylinder/case_re20.cfg`, 8 332 triangles: 0.011140 N/m drag, reference 0.011159;
+    lift 0.0000188 N/m, reference 0.0000212.
+- Risks/TODOs:
+  - Export results writes the uniform grid, not the triangles. `lgflow` writes the triangles.
+  - The older `lgflow_ui` does not list cases with a shape.

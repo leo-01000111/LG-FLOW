@@ -258,6 +258,11 @@ void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& squa
             line(7, 3, 7, 13);
         }
     }
+    else if (name == "shape")
+    {
+        path.addRect(2.5, 2.5, 11, 11);
+        path.addEllipse(5, 5.5, 5, 5);
+    }
     else if (name == "fluid")
     {
         path.moveTo(8, 1.8);

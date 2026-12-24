@@ -29,6 +29,9 @@ public:
     /** @brief Domain to draw while there is no result. */
     void setGeometryPreview(double lx, double ly, int nx, int ny);
 
+    /** @brief Solid shape in the domain. @param outline Physical coordinates. */
+    void setShape(const QPolygonF& outline);
+
     /** @brief Highlights the selected boundary or domain. */
     void setSelection(const QString& side, const QString& label);
 

@@ -1,6 +1,7 @@
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include "io/GmshReader.hpp"
+#include "mesh/ShapeMesher.hpp"
 #include "utils/Logger.hpp"
 
 #include <Eigen/IterativeLinearSolvers>
@@ -91,6 +92,11 @@ UnstructuredNavierStokesSolver::UnstructuredNavierStokesSolver(const Config& con
 
 void UnstructuredNavierStokesSolver::initialize()
 {
+    if (ShapeMesher::hasShape(m_config))
+    {
+        initialize(ShapeMesher::mesh(m_config));
+        return;
+    }
     UnstructuredMesh mesh;
     GmshReader       reader;
     reader.read(m_meshFile, mesh);
@@ -193,11 +199,13 @@ void UnstructuredNavierStokesSolver::readBoundaries()
         const std::string key = "bc." + m_mesh.patchName(p);
         if (m_mesh.patchFaces(p).empty())
             continue;
-        if (!m_config.has(key + ".type"))
+        const bool isShape = m_mesh.patchName(p) == "shape";
+        if (!m_config.has(key + ".type") && !isShape)
             throw std::invalid_argument("UnstructuredNavierStokesSolver: the mesh has a patch '"
                                         + m_mesh.patchName(p) + "' but the case has no " + key
                                         + ".type");
-        const BoundaryType    type = parseBCType(m_config.get<std::string>(key + ".type"));
+        const BoundaryType    type = parseBCType(
+            m_config.get<std::string>(key + ".type", std::string("WALL")));
         const Eigen::Vector2d value(
             m_config.get<double>(key + ".value_x", m_config.get<double>(key + ".value", 0.0)),
             m_config.get<double>(key + ".value_y", 0.0));
@@ -623,6 +631,11 @@ bool UnstructuredNavierStokesSolver::isConverged() const
     return m_velResidual < m_tolerance && m_contResidual < m_toleranceContinuity;
 }
 
+bool UnstructuredNavierStokesSolver::isTransient() const
+{
+    return m_timeScheme == TimeScheme::BDF2;
+}
+
 double UnstructuredNavierStokesSolver::time() const { return m_timeStep * m_dt; }
 
 const UnstructuredField<double>& UnstructuredNavierStokesSolver::pressure() const
@@ -635,6 +648,19 @@ const UnstructuredField<Eigen::Vector2d>& UnstructuredNavierStokesSolver::veloci
 {
     checkInitialized("velocity");
     return *m_velocity;
+}
+
+Eigen::Vector2d UnstructuredNavierStokesSolver::velocityAt(CellId                 cell,
+                                                           const Eigen::Vector2d& point) const
+{
+    checkInitialized("velocityAt");
+    return (*m_velocity)[cell] + (*m_gradU)[cell] * (point - m_mesh.cell(cell).centre);
+}
+
+double UnstructuredNavierStokesSolver::pressureAt(CellId cell, const Eigen::Vector2d& point) const
+{
+    checkInitialized("pressureAt");
+    return (*m_pressure)[cell] + (*m_gradP)[cell].dot(point - m_mesh.cell(cell).centre);
 }
 
 const UnstructuredMesh& UnstructuredNavierStokesSolver::mesh() const

@@ -1,6 +1,10 @@
 #include "core/CaseDocument.hpp"
 
+#include "mesh/ShapeMesher.hpp"
+
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSaveFile>
 
 #include <algorithm>
@@ -132,6 +136,9 @@ std::string CaseDocument::fileKey(const std::string& key) const
 
 QString CaseDocument::defaultValue(const Setting& setting) const
 {
+    if (setting.key == "shape.x" || setting.key == "shape.y")
+        return QString::number(0.5 * number(setting.key == "shape.x" ? "mesh.Lx" : "mesh.Ly"),
+                               'g', 10);
     if (setting.key != "section.position")
         return setting.defaultValue;
     const double length = number(value("section.axis") == "horizontal" ? "mesh.Ly" : "mesh.Lx");
@@ -147,7 +154,7 @@ QString CaseDocument::loadedValue(const QString& key) const
     if (it != m_entries.end())
         return QString::fromStdString(it->second);
     const Setting* setting = SettingsTable::find(key);
-    return setting ? setting->defaultValue : QString();
+    return setting ? defaultValue(*setting) : QString();
 }
 
 QString CaseDocument::value(const QString& key) const
@@ -187,6 +194,26 @@ bool CaseDocument::isVisible(const Setting& setting) const
 {
     const bool vx = setting.key.endsWith(".value_x");
     const bool vy = setting.key.endsWith(".value_y");
+    const QString shape    = value("shape.type").toLower();
+    const bool    hasShape = shape != "none" && !shape.isEmpty();
+    if (setting.objectId == "shape" && setting.key != "shape.type")
+    {
+        if (setting.key == "shape.file" || setting.key == "shape.scale")
+            return shape == "outline";
+        if (setting.key == "shape.width")
+            return shape == "circle" || shape == "rectangle";
+        if (setting.key == "shape.height")
+            return shape == "rectangle";
+        return hasShape && !(setting.key == "shape.angle" && shape == "circle");
+    }
+    // The two solvers do not share these.
+    if (setting.key == "solver.time_scheme")
+        return hasShape;
+    if (setting.key == "solver.dt")
+        return !hasShape || value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) == 0;
+    if (setting.key.startsWith("solver.max_cfl")
+        || setting.key == "solver.pressure_corrections_per_step")
+        return !hasShape;
     if (!vx && !vy)
         return true;
     const auto type = parseType(value("bc." + setting.objectId + ".type"));
@@ -210,6 +237,29 @@ QString CaseDocument::problem(const Setting& setting) const
         const double at = current.toDouble();
         if (length > 0.0 && (at < 0.0 || at > length))
             return QString("Must lie inside the domain, 0 to %1 m.").arg(length);
+    }
+    const bool hasShape = ShapeMesher::hasShape(toConfig());
+    if (setting.key == "solver.convection_scheme")
+    {
+        const QString scheme = current.toLower();
+        if (hasShape && scheme != "upwind" && scheme != "linear_upwind")
+            return "With a shape, use Upwind or Linear upwind.";
+        if (!hasShape && scheme == "linear_upwind")
+            return "Linear upwind needs a shape. Use Van Leer for second order.";
+    }
+    if (setting.key == "shape.type" && hasShape)
+    {
+        if (!ShapeMesher::isAvailable())
+            return "This build has no mesh generator, so it cannot run cases with a shape.";
+        try
+        {
+            (void)ShapeMesher::outline(toConfig());
+        }
+        catch (const std::exception& e)
+        {
+            QString message = QString::fromStdString(e.what()).section(": ", 1);
+            return message.left(1).toUpper() + message.mid(1) + ".";
+        }
     }
     if (setting.key.endsWith(".type")
         && parseType(current) == BoundaryType::PARABOLIC_INLET
@@ -251,7 +301,9 @@ SectionSpec CaseDocument::section() const
     spec.quantity = quantity == "speed"      ? SectionQuantity::SPEED
                     : quantity == "pressure" ? SectionQuantity::PRESSURE
                                              : SectionQuantity::VELOCITY;
-    spec.reference = value("section.reference") != "none";
+    // The reference flows have no body in them.
+    spec.reference =
+        value("section.reference") != "none" && !ShapeMesher::hasShape(toConfig());
     return spec;
 }
 
@@ -350,7 +402,17 @@ QString CaseDocument::derived(const QString& key) const
     if (key == "=mu")
         return shortNumber(nu * number("solver.rho"));
     if (key == "=re")
-        return shortNumber(largestBoundarySpeed() * ly / nu);
+    {
+        // The size is the height of the shape, or of the domain without one.
+        const std::vector<Eigen::Vector2d> outline = shapeOutline();
+        double low = 0.0, high = ly;
+        for (std::size_t k = 0; k < outline.size(); ++k)
+        {
+            low  = k == 0 ? outline[k].y() : std::min(low, outline[k].y());
+            high = k == 0 ? outline[k].y() : std::max(high, outline[k].y());
+        }
+        return shortNumber(largestBoundarySpeed() * (high - low) / nu);
+    }
     return {};
 }
 
@@ -394,6 +456,21 @@ std::string CaseDocument::toText() const
     return text;
 }
 
+std::vector<Eigen::Vector2d> CaseDocument::shapeOutline() const
+{
+    const Config config = toConfig();
+    if (!ShapeMesher::hasShape(config))
+        return {};
+    try
+    {
+        return ShapeMesher::outline(config);
+    }
+    catch (const std::exception&)  // problem() tells the user why
+    {
+        return {};
+    }
+}
+
 Config CaseDocument::toConfig() const
 {
     Config config;
@@ -414,6 +491,11 @@ Config CaseDocument::toConfig() const
         else if (ignored && m_entries.contains(key.toStdString()))
             config.set<std::string>(key.toStdString(), m_entries.at(key.toStdString()));
     }
+    // An outline may lie beside its case file.
+    const QString outline = value("shape.file");
+    const QFileInfo beside(QFileInfo(m_path).dir(), outline);
+    if (!outline.isEmpty() && !QFileInfo::exists(outline) && beside.exists())
+        config.set<std::string>("shape.file", beside.absoluteFilePath().toStdString());
     return config;
 }
 

@@ -4,6 +4,7 @@
 
 #include <QImage>
 #include <QPixmap>
+#include <QPolygonF>
 #include <QWidget>
 
 #include <optional>
@@ -36,6 +37,8 @@ public:
      */
     void setSection(const SectionSpec& spec, bool selected);
 
+    /** @brief Solid shape to draw over the field. @param outline Physical coordinates. */
+    void setShape(const QPolygonF& outline);
     /** @brief Pixel of a physical point, for drawing tests and hit tests. */
     [[nodiscard]] QPointF pixelOf(const QPointF& physical) const;
 
@@ -107,6 +110,7 @@ private:
     bool                                m_sectionSelected{false};
     bool                                m_dragging{false};
     std::vector<QLineF>                 m_streams;  ///< Physical coordinates.
+    QPolygonF                           m_shape;    ///< Physical coordinates.
     QImage                              m_image;    ///< Cache of the coloured field.
     std::optional<QPointF>              m_probe;    ///< Physical coordinates.
     double    m_lx{1.0};

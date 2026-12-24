@@ -1,5 +1,6 @@
 #include "io/CaseCatalog.hpp"
 
+#include "mesh/ShapeMesher.hpp"
 #include "solver/Turbulence.hpp"
 #include "utils/Config.hpp"
 #include "utils/Logger.hpp"
@@ -16,7 +17,7 @@ namespace
 constexpr int DEFAULT_MAX_ITER = 3000;
 }  // namespace
 
-std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot)
+std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot, bool withShapes)
 {
     std::vector<CaseEntry> entries;
 
@@ -53,6 +54,12 @@ std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot)
             {
                 Logger::get().info("CaseCatalog: skipping '" + path +
                                    "' (unstructured mesh, mesh.file is set)");
+                continue;
+            }
+            if (!withShapes && ShapeMesher::hasShape(cfg))
+            {
+                Logger::get().info("CaseCatalog: skipping '" + path +
+                                   "' (shape in the domain)");
                 continue;
             }
 #ifndef LGFLOW_EXPERIMENTAL

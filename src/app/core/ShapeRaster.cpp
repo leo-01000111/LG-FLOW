@@ -1,0 +1,125 @@
+#include "core/ShapeRaster.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <deque>
+
+namespace
+{
+constexpr double POINTS_LONG_SIDE = 360.0;  ///< Finer grids look the same but cost time.
+
+bool contains(const UnstructuredMesh& mesh, const MeshCell& cell, const Eigen::Vector2d& x)
+{
+    bool left = true, right = true;
+    for (std::size_t k = 0; k < cell.nodes.size(); ++k)
+    {
+        const Eigen::Vector2d a = mesh.node(cell.nodes[k]).position;
+        const Eigen::Vector2d b = mesh.node(cell.nodes[(k + 1) % cell.nodes.size()]).position;
+        const double          side =
+            (b.x() - a.x()) * (x.y() - a.y()) - (b.y() - a.y()) * (x.x() - a.x());
+        const double margin = 1e-9 * (b - a).squaredNorm();  // points on an edge belong to both
+        left  = left && side >= -margin;
+        right = right && side <= margin;
+    }
+    return left || right;
+}
+}  // namespace
+
+ShapeRaster::ShapeRaster(const UnstructuredNavierStokesSolver& solver, double lx, double ly)
+    : m_lx(lx), m_ly(ly)
+{
+    const double step = std::max(lx, ly) / POINTS_LONG_SIDE;
+    m_nx              = std::max(static_cast<int>(std::lround(lx / step)), 8);
+    m_ny              = std::max(static_cast<int>(std::lround(ly / step)), 8);
+    m_cell.assign(static_cast<std::size_t>(m_nx) * static_cast<std::size_t>(m_ny), -1);
+
+    const double            dx = lx / m_nx, dy = ly / m_ny;
+    const UnstructuredMesh& mesh = solver.mesh();
+    for (int c = 0; c < mesh.numCells(); ++c)
+    {
+        const MeshCell& cell = mesh.cell(CellId{c});
+        Eigen::Vector2d low  = mesh.node(cell.nodes.front()).position;
+        Eigen::Vector2d high = low;
+        for (NodeId n : cell.nodes)
+        {
+            low  = low.cwiseMin(mesh.node(n).position);
+            high = high.cwiseMax(mesh.node(n).position);
+        }
+        const int i0 = std::max(static_cast<int>(low.x() / dx - 0.5), 0);
+        const int i1 = std::min(static_cast<int>(high.x() / dx + 0.5), m_nx - 1);
+        const int j0 = std::max(static_cast<int>(low.y() / dy - 0.5), 0);
+        const int j1 = std::min(static_cast<int>(high.y() / dy + 0.5), m_ny - 1);
+        for (int i = i0; i <= i1; ++i)
+            for (int j = j0; j <= j1; ++j)
+                if (contains(mesh, cell, {(i + 0.5) * dx, (j + 0.5) * dy}))
+                    m_cell[static_cast<std::size_t>(i * m_ny + j)] = c;
+    }
+
+    // Breadth-first from the fluid into the shape.
+    m_nearest.assign(m_cell.size(), -1);
+    std::deque<int> queue;
+    for (int k = 0; k < static_cast<int>(m_cell.size()); ++k)
+        if (m_cell[static_cast<std::size_t>(k)] >= 0)
+        {
+            m_nearest[static_cast<std::size_t>(k)] = k;
+            queue.push_back(k);
+        }
+    while (!queue.empty())
+    {
+        const int k = queue.front(), i = k / m_ny, j = k % m_ny;
+        queue.pop_front();
+        const auto visit = [&](int a, int b) {
+            if (a < 0 || a >= m_nx || b < 0 || b >= m_ny)
+                return;
+            const auto at = static_cast<std::size_t>(a * m_ny + b);
+            if (m_nearest[at] >= 0)
+                return;
+            m_nearest[at] = m_nearest[static_cast<std::size_t>(k)];
+            queue.push_back(static_cast<int>(at));
+        };
+        visit(i - 1, j);
+        visit(i + 1, j);
+        visit(i, j - 1);
+        visit(i, j + 1);
+    }
+}
+
+void ShapeRaster::fill(const UnstructuredNavierStokesSolver& solver, FlowSnapshot& snapshot) const
+{
+    snapshot.nx = m_nx;
+    snapshot.ny = m_ny;
+    snapshot.lx = m_lx;
+    snapshot.ly = m_ly;
+    snapshot.u.assign(m_cell.size(), 0.0);
+    snapshot.v.assign(m_cell.size(), 0.0);
+    snapshot.p.assign(m_cell.size(), 0.0);
+    for (int i = 0; i < m_nx; ++i)
+        for (int j = 0; j < m_ny; ++j)
+        {
+            const auto k = static_cast<std::size_t>(i * m_ny + j);
+            if (m_cell[k] < 0)
+                continue;
+            const Eigen::Vector2d x((i + 0.5) * m_lx / m_nx, (j + 0.5) * m_ly / m_ny);
+            const Eigen::Vector2d u = solver.velocityAt(CellId{m_cell[k]}, x);
+            snapshot.u[k]           = u.x();
+            snapshot.v[k]           = u.y();
+            snapshot.p[k]           = solver.pressureAt(CellId{m_cell[k]}, x);
+        }
+    for (std::size_t k = 0; k < m_cell.size(); ++k)
+        if (m_cell[k] < 0 && m_nearest[k] >= 0)
+            snapshot.p[k] = snapshot.p[static_cast<std::size_t>(m_nearest[k])];
+}
+
+std::vector<QLineF> ShapeRaster::edges(const UnstructuredMesh& mesh)
+{
+    std::vector<QLineF> lines;
+    lines.reserve(static_cast<std::size_t>(mesh.numFaces()));
+    for (int f = 0; f < mesh.numFaces(); ++f)
+    {
+        const MeshFace&       face = mesh.face(FaceId{f});
+        const Eigen::Vector2d a    = mesh.node(face.nodes[0]).position;
+        const Eigen::Vector2d b    = mesh.node(face.nodes[1]).position;
+        lines.emplace_back(a.x(), a.y(), b.x(), b.y());
+    }
+    return lines;
+}

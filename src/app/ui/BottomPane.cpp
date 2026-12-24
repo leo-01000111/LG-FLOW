@@ -42,6 +42,8 @@ QString wallName(const std::string& side, const BoundarySet& boundaries)
     if (side == "top")
         return std::abs(boundaries[static_cast<std::size_t>(Side::TOP)].u) > 0.0 ? "Lid"
                                                                                  : "Top wall";
+    if (side == "shape")
+        return "Shape";
     return side == "left" ? "Left wall" : "Right wall";
 }
 }

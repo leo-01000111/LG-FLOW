@@ -37,7 +37,7 @@
  * `solver.convection_scheme` (`linear_upwind` by default), `solver.tolerance`,
  * `solver.tolerance_continuity`, `solver.time_scheme` (`steady` or `bdf2`), `solver.dt` and
  * `solver.max_inner` (bdf2 only), `output.dir`, `output.vtk_interval`, and for every patch
- * of the mesh `bc.<patch>.type` with `.value_x` (or `.value`) and `.value_y`.
+ * of the mesh `bc.<patch>.type` (a wall if absent for the patch `shape`) with `.value_x` (or `.value`) and `.value_y`.
  *
  * References: Patankar (1980); Rhie & Chow (1983); Ferziger, Perić & Street (2020) Ch. 7-9.
  */
@@ -50,7 +50,10 @@ public:
      */
     explicit UnstructuredNavierStokesSolver(const Config& config);
 
-    /** @brief Loads the mesh from `mesh.file`, then does the same as initialize(mesh). */
+    /**
+     * @brief Meshes the domain around `shape.type` or loads `mesh.file`, then does the same as
+     * initialize(mesh).
+     */
     void initialize();
 
     /**
@@ -89,6 +92,8 @@ public:
     [[nodiscard]] double continuityResidual() const;
     /** @brief Both residuals are below their tolerances. */
     [[nodiscard]] bool isConverged() const;
+    /** @brief True for a time-accurate (bdf2) run. */
+    [[nodiscard]] bool isTransient() const;
     /** @brief Physical time reached by a bdf2 run [s]. */
     [[nodiscard]] double time() const;
 
@@ -96,6 +101,10 @@ public:
     [[nodiscard]] const UnstructuredField<double>& pressure() const;
     /** @brief Velocity [m/s]. */
     [[nodiscard]] const UnstructuredField<Eigen::Vector2d>& velocity() const;
+    /** @brief Velocity at a point of a cell, from the cell value and its gradient. */
+    [[nodiscard]] Eigen::Vector2d velocityAt(CellId cell, const Eigen::Vector2d& point) const;
+    /** @brief Pressure at a point of a cell, from the cell value and its gradient. */
+    [[nodiscard]] double pressureAt(CellId cell, const Eigen::Vector2d& point) const;
     /** @brief The mesh in use. */
     [[nodiscard]] const UnstructuredMesh& mesh() const;
     /** @brief Volume flux of every face, from owner to neighbour or outwards [m²/s]. */

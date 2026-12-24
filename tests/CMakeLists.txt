@@ -19,6 +19,7 @@ add_executable(lgflow_tests
     test_unstructured_mesh.cpp
     test_unstructured_field.cpp
     test_unstructured_solver.cpp
+    test_shape_mesher.cpp
     test_case_catalog.cpp
     test_cavity_centrelines.cpp
     test_self_check.cpp

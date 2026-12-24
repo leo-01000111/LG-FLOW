@@ -473,7 +473,7 @@ TEST(AppWindow, Console_KeyValue_SetsAndEchoes)
     typeLine(*window, "solver.alpha_u = 2");
     EXPECT_TRUE(dock->consoleText().contains("solver.convection_scheme = van_leer"));
     EXPECT_TRUE(dock->consoleText().contains("No setting called solver.nothing."));
-    EXPECT_TRUE(dock->consoleText().contains("Choose one of: upwind, van_leer, central."));
+    EXPECT_TRUE(dock->consoleText().contains("Choose one of: upwind, van_leer, central, linear_upwind."));
     EXPECT_TRUE(dock->consoleText().contains("Must be at most 1."));
 
     auto* input = window->findChild<QLineEdit*>("command");

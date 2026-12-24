@@ -2,16 +2,23 @@
 #include "core/SettingsTable.hpp"
 #include "io/VTKWriter.hpp"
 #include "solver/NavierStokesSolver.hpp"
+#include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include <gtest/gtest.h>
 
 namespace
 {
+/// Keys of the unstructured solver, which runs the cases with a shape.
+bool onlyWithShape(const Setting& s)
+{
+    return s.objectId == "shape" || s.key == "solver.time_scheme";
+}
+
 /// Keys read by the NavierStokesSolver constructor or initialize().
 bool readBySolver(const Setting& s)
 {
     return !s.view && s.type != SettingType::DERIVED && s.key != "case.title"
-           && s.key != "output.dir" && s.key != "solver.max_iter";
+           && s.key != "output.dir" && s.key != "solver.max_iter" && !onlyWithShape(s);
 }
 
 /// A config that reaches every key: a wall on each side.
@@ -45,6 +52,12 @@ TEST(SettingsTable, Settings_EveryDefaultAndChoice_IsAcceptedByTheSolver)
                 continue;  // an empty value means the key is left out
             Config config = walls();
             config.set<std::string>(s.key.toStdString(), value.toStdString());
+            if (onlyWithShape(s) || value == "linear_upwind")
+            {
+                EXPECT_NO_THROW(UnstructuredNavierStokesSolver{config}) << s.key.toStdString();
+                EXPECT_TRUE(SettingsTable::validate(s, value).isEmpty()) << s.key.toStdString();
+                continue;
+            }
             // A parabolic inlet is only allowed on the left and right.
             if (value == "PARABOLIC_INLET" && (s.objectId == "top" || s.objectId == "bottom"))
                 EXPECT_THROW(construct(config), std::invalid_argument);

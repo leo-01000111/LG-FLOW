@@ -83,6 +83,14 @@ void FlowView::setSnapshot(std::shared_ptr<const FlowSnapshot> snapshot,
     invalidate();
 }
 
+void FlowView::setShape(const QPolygonF& outline)
+{
+    if (outline == m_shape)
+        return;
+    m_shape = outline;
+    invalidate();
+}
+
 void FlowView::invalidate()
 {
     m_base = QPixmap();
@@ -239,17 +247,25 @@ void FlowView::drawBase(QPainter& painter) const
         painter.setPen(QPen(!m_grid ? theme.soft
                             : dim   ? QColor(0, 0, 0, 64)
                                     : QColor(255, 255, 255, 72), 0.8));
-        const int stepX = std::max(1, static_cast<int>(std::ceil(4.0 * m_nx / domain.width())));
-        const int stepY = std::max(1, static_cast<int>(std::ceil(4.0 * m_ny / domain.height())));
-        for (int i = 0; i <= m_nx; i += stepX)
+        if (m_snapshot && m_snapshot->meshEdges)
         {
-            const double x = domain.left() + domain.width() * i / m_nx;
-            painter.drawLine(QPointF(x, domain.top()), QPointF(x, domain.bottom()));
+            for (const QLineF& edge : *m_snapshot->meshEdges)
+                painter.drawLine(view.toPixel(edge.p1()), view.toPixel(edge.p2()));
         }
-        for (int j = 0; j <= m_ny; j += stepY)
+        else
         {
-            const double y = domain.bottom() - domain.height() * j / m_ny;
-            painter.drawLine(QPointF(domain.left(), y), QPointF(domain.right(), y));
+            const int stepX = std::max(1, static_cast<int>(std::ceil(4.0 * m_nx / domain.width())));
+            const int stepY = std::max(1, static_cast<int>(std::ceil(4.0 * m_ny / domain.height())));
+            for (int i = 0; i <= m_nx; i += stepX)
+            {
+                const double x = domain.left() + domain.width() * i / m_nx;
+                painter.drawLine(QPointF(x, domain.top()), QPointF(x, domain.bottom()));
+            }
+            for (int j = 0; j <= m_ny; j += stepY)
+            {
+                const double y = domain.bottom() - domain.height() * j / m_ny;
+                painter.drawLine(QPointF(domain.left(), y), QPointF(domain.right(), y));
+            }
         }
     }
 
@@ -269,6 +285,14 @@ void FlowView::drawBase(QPainter& painter) const
         drawVectors(painter, view);
 
     painter.setPen(QPen(theme.ink, 1.5));
+    if (!m_shape.isEmpty())
+    {
+        QPolygonF pixels;
+        for (const QPointF& p : m_shape)
+            pixels << view.toPixel(p);
+        painter.setBrush(theme.field);
+        painter.drawPolygon(pixels);
+    }
     painter.setBrush(Qt::NoBrush);
     painter.drawRect(domain);
 }

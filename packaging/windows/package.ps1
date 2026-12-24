@@ -53,6 +53,11 @@ foreach ($exe in 'lgflow', 'lgflow_app', 'lgflow_validate_lid') {
     if (-not (Test-Path $source)) { throw "missing $source (is Qt found?)" }
     Copy-Item $source $stage
 }
+# The mesh generator, with its licence.
+$gmsh = "$BuildDir/Release/gmsh.dll"
+if (-not (Test-Path $gmsh)) { throw 'missing gmsh.dll (is Gmsh found?)' }
+Copy-Item $gmsh $stage
+
 # Qt's DLLs and the plugins, which are loaded by name and live in subfolders.
 & $windeployqt --no-translations --no-compiler-runtime --no-system-d3d-compiler `
     --no-opengl-sw --verbose 0 "$stage/lgflow_app.exe" | Out-Null
@@ -71,6 +76,7 @@ Remove-Item -Recurse "$stage/cases/flat_plate", "$stage/cases/channel_unstruct"
 Copy-Item LICENSE, README.md, CHANGELOG.md, THIRD-PARTY.md $stage
 New-Item -ItemType Directory "$stage/licenses" | Out-Null
 Copy-Item src/app/fonts/OFL-*.txt "$stage/licenses"
+Copy-Item packaging/windows/gmsh-licence.txt "$stage/licenses/gmsh.txt"
 
 & $iscc /Qp "/DAppVersion=$Version" "/DAppNumber=$number" "/DStage=$stage" "/O$OutDir" `
     packaging/windows/lgflow.iss

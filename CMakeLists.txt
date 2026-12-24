@@ -66,6 +66,7 @@ set(FLOWCORE_SOURCES
     src/solver/Discretization.cpp
     src/solver/WallForces.cpp
     src/mesh/UnstructuredMesh.cpp
+    src/mesh/ShapeMesher.cpp
     src/io/GmshReader.cpp
     src/solver/LeastSquaresGradient.cpp
     src/solver/UnstructuredNavierStokesSolver.cpp
@@ -105,6 +106,29 @@ target_include_directories(flowcore_lib PRIVATE
 )
 
 target_link_libraries(flowcore_lib PUBLIC Eigen3::Eigen)
+
+# Gmsh is optional: without it, cases with a shape cannot be meshed.
+# vcpkg provides CMake targets, Debian and Ubuntu (libgmsh-dev) only the library.
+find_package(gmsh CONFIG QUIET)
+if(TARGET gmsh::shared)
+    set(LGFLOW_GMSH gmsh::shared)
+elseif(TARGET gmsh::lib)
+    set(LGFLOW_GMSH gmsh::lib)
+else()
+    find_library(GMSH_LIBRARY NAMES gmsh)
+    find_path(GMSH_INCLUDE_DIR gmsh.h)
+    if(GMSH_LIBRARY AND GMSH_INCLUDE_DIR)
+        set(LGFLOW_GMSH ${GMSH_LIBRARY})
+        target_include_directories(flowcore_lib SYSTEM PRIVATE ${GMSH_INCLUDE_DIR})
+    endif()
+endif()
+if(LGFLOW_GMSH)
+    message(STATUS "Gmsh found: ${LGFLOW_GMSH}")
+    target_link_libraries(flowcore_lib PRIVATE ${LGFLOW_GMSH})
+    target_compile_definitions(flowcore_lib PRIVATE LGFLOW_HAS_GMSH=1)
+else()
+    message(STATUS "Gmsh not found - cases with a shape cannot be meshed.")
+endif()
 
 # PUBLIC so every target sees the same class layouts as the library.
 if(LGFLOW_EXPERIMENTAL)

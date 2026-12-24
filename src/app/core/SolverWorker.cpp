@@ -2,10 +2,15 @@
 
 #include "core/LogTap.hpp"
 
+#include "core/ShapeRaster.hpp"
+#include "mesh/ShapeMesher.hpp"
 #include "solver/NavierStokesSolver.hpp"
+#include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include <QElapsedTimer>
 
+#include <algorithm>
+#include <array>
 #include <exception>
 #include <new>
 #include <string>
@@ -25,6 +30,71 @@ QString explain(const std::string& what, int step)
                    "again. Solver message: %1")
         .arg(QString::fromStdString(what));
 }
+
+/**
+ * Steps a solver to the end of the run and sends snapshots.
+ * @param step       Counts the steps, also for the caller if a step throws.
+ * @param fillFields Writes size, u, v and p into a snapshot.
+ * @param advance    Takes one step and returns the three residuals.
+ * @param finished   Whether the run has converged.
+ */
+template <typename Solver, typename Fill, typename Advance, typename Finished>
+void runLoop(SolverWorker& worker, const RunRequest& request, const Solver& solver, int& step,
+             LogTap& log, const Fill& fillFields, const Advance& advance,
+             const Finished& finished)
+{
+    StreamFunction stream;
+    const double nu = request.config.get<double>("solver.nu", 0.01);
+    std::vector<std::array<double, 3>> residuals;
+    const auto send = [&] {
+        auto snapshot = std::make_shared<FlowSnapshot>();
+        snapshot->run                = request.run;
+        snapshot->step               = step;
+        snapshot->velocityResidual   = solver.velocityResidual();
+        snapshot->continuityResidual = solver.continuityResidual();
+        snapshot->boundaries         = request.boundaries;
+        fillFields(*snapshot);
+        snapshot->newResiduals = std::move(residuals);
+        residuals.clear();
+        snapshot->warnings = log.take();
+        snapshot->nu     = nu;
+        snapshot->forces = solver.wallForces();
+        snapshot->grid = std::make_shared<const FlowGrid>(*snapshot);
+        if (step > 0)
+            snapshot->streamlines =
+                streamlines(stream, *snapshot->grid, snapshot->boundaries);
+        emit worker.snapshotReady(std::move(snapshot));
+    };
+
+    send();
+    QElapsedTimer sinceSnapshot;
+    sinceSnapshot.start();
+
+    RunOutcome outcome = RunOutcome::STEP_LIMIT;
+    while (step < request.maxIterations)
+    {
+        if (request.cancel && request.cancel->load())
+        {
+            outcome = RunOutcome::STOPPED;
+            break;
+        }
+        const std::array<double, 3> now = advance();
+        ++step;
+        residuals.push_back(now);
+        if (finished())
+        {
+            outcome = RunOutcome::CONVERGED;
+            break;
+        }
+        if (sinceSnapshot.elapsed() >= SNAPSHOT_INTERVAL_MS && step < request.maxIterations)
+        {
+            send();
+            sinceSnapshot.restart();
+        }
+    }
+    send();
+    emit worker.finished(request.run, outcome, step, {});
+}
 }  // namespace
 
 SolverWorker::SolverWorker(QObject* parent) : QObject(parent)
@@ -40,74 +110,66 @@ void SolverWorker::run(const RunRequest& request)
     LogTap log;
     try
     {
+        if (ShapeMesher::hasShape(request.config))
+        {
+            UnstructuredNavierStokesSolver solver(request.config);
+            solver.initialize();
+            const ShapeRaster raster(solver, request.lx, request.ly);
+            const auto        edges =
+                std::make_shared<const std::vector<QLineF>>(ShapeRaster::edges(solver.mesh()));
+            const bool transient = solver.isTransient();
+            double     low = request.ly, high = 0.0;
+            for (const Eigen::Vector2d& p : ShapeMesher::outline(request.config))
+            {
+                low  = std::min(low, p.y());
+                high = std::max(high, p.y());
+            }
+            const double size = high - low;
+            runLoop(
+                *this, request, solver, step, log,
+                [&](FlowSnapshot& snapshot) {
+                    raster.fill(solver, snapshot);
+                    snapshot.meshEdges = edges;
+                    snapshot.size      = size;
+                },
+                [&] {
+                    if (transient)
+                        solver.advance();
+                    else
+                        solver.iterate();
+                    // The pressure is solved directly, so it has no residual of its own.
+                    return std::array{solver.velocityResidual(), solver.continuityResidual(), 0.0};
+                },
+                [&] { return !transient && solver.isConverged(); });
+            return;
+        }
         NavierStokesSolver solver(request.config);
         solver.initialize();
-
-        StreamFunction stream;
-        const double nu = request.config.get<double>("solver.nu", 0.01);
-        std::vector<std::array<double, 3>> residuals;
-        const auto send = [&] {
-            auto snapshot = std::make_shared<FlowSnapshot>();
-            snapshot->run                = request.run;
-            snapshot->step               = step;
-            snapshot->velocityResidual   = solver.velocityResidual();
-            snapshot->continuityResidual = solver.continuityResidual();
-            snapshot->nx                 = request.nx;
-            snapshot->ny                 = request.ny;
-            snapshot->lx                 = request.lx;
-            snapshot->ly                 = request.ly;
-            snapshot->boundaries         = request.boundaries;
-            const int cells = request.nx * request.ny;
-            snapshot->u.reserve(static_cast<std::size_t>(cells));
-            snapshot->v.reserve(static_cast<std::size_t>(cells));
-            snapshot->p.reserve(static_cast<std::size_t>(cells));
-            for (int c = 0; c < cells; ++c)
-            {
-                snapshot->u.push_back(solver.velocity()[c].x());
-                snapshot->v.push_back(solver.velocity()[c].y());
-                snapshot->p.push_back(solver.pressure()[c]);
-            }
-            snapshot->newResiduals = std::move(residuals);
-            residuals.clear();
-            snapshot->warnings = log.take();
-            snapshot->nu     = nu;
-            snapshot->forces = solver.wallForces();
-            snapshot->grid = std::make_shared<const FlowGrid>(*snapshot);
-            if (step > 0)
-                snapshot->streamlines =
-                    streamlines(stream, *snapshot->grid, snapshot->boundaries);
-            emit snapshotReady(std::move(snapshot));
-        };
-
-        send();
-        QElapsedTimer sinceSnapshot;
-        sinceSnapshot.start();
-
-        RunOutcome outcome = RunOutcome::STEP_LIMIT;
-        while (step < request.maxIterations)
-        {
-            if (request.cancel && request.cancel->load())
-            {
-                outcome = RunOutcome::STOPPED;
-                break;
-            }
-            solver.step(request.timeStep);
-            ++step;
-            residuals.push_back({solver.velocityResidual(), solver.continuityResidual(),
-                                 solver.pressureResidual()});
-            if (solver.isConverged())
-            {
-                outcome = RunOutcome::CONVERGED;
-                break;
-            }
-            if (sinceSnapshot.elapsed() >= SNAPSHOT_INTERVAL_MS && step < request.maxIterations)
-            {
-                send();
-                sinceSnapshot.restart();
-            }
-        }
-        send();
-        emit finished(request.run, outcome, step, {});
+        runLoop(
+            *this, request, solver, step, log,
+            [&](FlowSnapshot& snapshot) {
+                snapshot.nx     = request.nx;
+                snapshot.ny     = request.ny;
+                snapshot.lx     = request.lx;
+                snapshot.ly     = request.ly;
+                snapshot.size   = request.ly;
+                const int cells = request.nx * request.ny;
+                snapshot.u.reserve(static_cast<std::size_t>(cells));
+                snapshot.v.reserve(static_cast<std::size_t>(cells));
+                snapshot.p.reserve(static_cast<std::size_t>(cells));
+                for (int c = 0; c < cells; ++c)
+                {
+                    snapshot.u.push_back(solver.velocity()[c].x());
+                    snapshot.v.push_back(solver.velocity()[c].y());
+                    snapshot.p.push_back(solver.pressure()[c]);
+                }
+            },
+            [&] {
+                solver.step(request.timeStep);
+                return std::array{solver.velocityResidual(), solver.continuityResidual(),
+                                  solver.pressureResidual()};
+            },
+            [&] { return solver.isConverged(); });
     }
     catch (const std::bad_alloc&)
     {

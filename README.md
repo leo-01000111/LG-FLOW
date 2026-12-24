@@ -22,6 +22,7 @@ turbulence model is not validated and is only built with `-DLGFLOW_EXPERIMENTAL=
 | CMake | 3.20 or newer | Build system |
 | C++ compiler | GCC 11 / Clang 14 / MSVC 19.29 or newer | C++20 support |
 | [Eigen3](https://eigen.tuxfamily.org) | no minimum set in `find_package` | Linear algebra: sparse LU, conjugate gradient |
+| [Gmsh](https://gmsh.info) | 4.x | Meshes around shapes (optional) |
 | [GoogleTest](https://github.com/google/googletest) | no minimum set in `find_package` | Unit tests (required by the build) |
 | [Qt](https://www.qt.io) | 6.8 or newer, Widgets only | Desktop app (`lgflow_app`), optional |
 | [SFML](https://www.sfml-dev.org) | 3.x | Older GUI (`lgflow_ui`), optional |
@@ -36,12 +37,12 @@ its folder to the configure command, for example
 
 ### Installing dependencies (Ubuntu/Debian)
 ```bash
-sudo apt install cmake libeigen3-dev libgtest-dev
+sudo apt install cmake libeigen3-dev libgtest-dev libgmsh-dev
 ```
 
 ### Installing dependencies (macOS via Homebrew)
 ```bash
-brew install cmake eigen googletest
+brew install cmake eigen googletest gmsh
 ```
 
 ### Installing dependencies (Windows, MSVC + vcpkg)
@@ -54,6 +55,8 @@ winget install --id Microsoft.VisualStudio.2022.BuildTools -e
 git clone https://github.com/microsoft/vcpkg C:\vcpkg
 C:\vcpkg\bootstrap-vcpkg.bat
 C:\vcpkg\vcpkg.exe install eigen3:x64-windows gtest:x64-windows
+# Optional, for cases with a shape (run from FlowCore; the port of vcpkg cannot mesh)
+C:\vcpkg\vcpkg.exe install gmsh:x64-windows --overlay-ports=packaging/vcpkg
 ```
 
 <!-- TODO: author to confirm the SFML 3 install route (vcpkg port name and version, Linux and macOS packages). -->
@@ -291,6 +294,22 @@ Every patch of the mesh needs a condition. A run writes `result.vtk`, `history.c
 `forces.csv`, and with `bdf2` also the wall forces of every time step in
 `forces_history.csv`.
 
+Instead of a mesh file, a case can describe a shape in the rectangular domain
+(`mesh.Lx`, `mesh.Ly`), and Gmsh makes a triangle mesh around it:
+
+| Key | Default | Description |
+|---|---|---|
+| `shape.type` | `none` | `none`, `circle`, `rectangle` or `outline` |
+| `shape.x`, `shape.y` | middle of the domain | Centre of the shape, or where the origin of an outline goes [m] |
+| `shape.width`, `shape.height` | `0.2` | Diameter of a circle (width only), or sides of a rectangle [m] |
+| `shape.angle` | `0` | Counter-clockwise rotation [degrees] |
+| `shape.file`, `shape.scale` | none, `1` | Outline: a text file with one `x y` point per line, and a scale factor |
+| `shape.refinement` | `4` | How many times smaller the cells at the shape are than `mesh.Lx / mesh.Nx` |
+
+The patches are `left`, `right`, `bottom`, `top` and `shape`, which is a wall unless
+`bc.shape.type` says otherwise. `cases/cylinder` has two examples. The desktop app runs
+these cases too; it draws the result on a uniform grid, and Export results writes that grid.
+
 Diffusion is corrected for non-orthogonal faces and interpolation for skewed ones; the
 gradients are weighted least squares. The keys of the structured solver that are not listed
 here, such as `solver.cfl_max`, are not read.
@@ -520,6 +539,7 @@ of 0.005 s:
 | 2 400 | 3.160 | -0.833 to 0.780 | 0.272 |
 | 5 400 | 3.214 | -0.993 to 0.949 | 0.289 |
 | 9 600 | 3.225 | -1.018 to 0.977 | 0.294 |
+| 21 600 (0.0025 s) | 3.229 | -1.026 to 0.988 | 0.299 |
 | Reference | 3.220 | -1.021 to 0.986 | 0.302 |
 
 With `bdf2`, a pressure relaxation (`solver.alpha_p`) of 0.6 diverged on the finer meshes;
@@ -588,6 +608,8 @@ unstructured solver or the turbulence cases.
 | `cases/lid_driven_cavity/case_validate.cfg` | structured | 32 x 32 cavity with validation thresholds |
 | `cases/channel_flow/case.cfg` | structured | 64 x 16 plane channel, Re = 100 (based on mean velocity and height), `PARABOLIC_INLET` on the left, `OUTLET` on the right |
 | `cases/flat_plate/case.cfg` | experimental, `solver.turbulence = SA` | 64 x 32 cells over 1.0 by 0.2, `INLET` left, `OUTLET` right, `WALL` bottom, `SYMMETRY` top |
+| `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
+| `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |
 | `cases/channel_unstruct/case.cfg` | unstructured | Channel on the Gmsh mesh `cases/channel_unstruct/channel.msh`, patches `inlet`, `outlet`, `wall_bottom`, `wall_top` |
 
 `case.cfg` starts from the analytical Poiseuille profile at the inlet. The
@@ -639,7 +661,7 @@ generated from the `mesh.*` keys instead.
 | INLET, OUTLET, PARABOLIC_INLET with pressure reference cells; `channel_flow` case | Implemented. Developed profile vs analytical Poiseuille, second-order grid convergence enforced by `PoiseuilleChannel` |
 | Desktop app (`lgflow_app`) | Implemented for structured cases, with window tests (`LgflowAppWindow`) |
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
-| Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, from `lgflow` only (not in the desktop app). Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
+| Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Spalart-Allmaras model with wall distance | Experimental, off by default. Implemented in the structured solver only. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 

@@ -1,4 +1,5 @@
 #include "core/CaseDocument.hpp"
+#include "mesh/ShapeMesher.hpp"
 
 #include <QFile>
 #include <QTemporaryDir>
@@ -25,7 +26,7 @@ TEST(CaseDocument, Value_ShippedCavity_ReadsFileAliasAndDefaults)
     EXPECT_EQ(document.maxIterations(), 5000);
     EXPECT_EQ(document.value("=re"), "100");
     EXPECT_TRUE(document.problems().empty());
-    EXPECT_EQ(document.objectName(SettingsTable::objects()[3]), "Lid");
+    EXPECT_EQ(document.objectName(SettingsTable::objects()[4]), "Lid");
 }
 
 TEST(CaseDocument, SetValue_BackToLoaded_RemovesTheEdit)
@@ -112,4 +113,35 @@ TEST(CaseDocument, Load_MalformedOrMissingFile_Throws)
 {
     CaseDocument document;
     EXPECT_THROW(document.load("no/such/file.cfg"), std::runtime_error);
+}
+
+TEST(CaseDocument, Problem_ShapeSettings_AreCheckedTogether)
+{
+    CaseDocument document;
+    EXPECT_TRUE(document.shapeOutline().empty());
+    EXPECT_FALSE(document.isVisible(*SettingsTable::find("shape.width")));
+    EXPECT_FALSE(document.isVisible(*SettingsTable::find("solver.time_scheme")));
+
+    document.setValue("shape.type", "circle");
+    EXPECT_EQ(document.value("shape.x"), "0.5");  // middle of the 1 m domain
+    EXPECT_TRUE(document.isVisible(*SettingsTable::find("shape.width")));
+    EXPECT_FALSE(document.isVisible(*SettingsTable::find("shape.height")));
+    EXPECT_FALSE(document.isVisible(*SettingsTable::find("solver.max_cfl_conv")));
+    EXPECT_EQ(document.shapeOutline().size(), 96u);
+    EXPECT_EQ(document.problem(*SettingsTable::find("shape.type")).isEmpty(),
+              ShapeMesher::isAvailable());
+
+    document.setValue("solver.convection_scheme", "van_leer");
+    EXPECT_FALSE(document.problem(*SettingsTable::find("solver.convection_scheme")).isEmpty());
+    document.setValue("solver.convection_scheme", "linear_upwind");
+    EXPECT_TRUE(document.problem(*SettingsTable::find("solver.convection_scheme")).isEmpty());
+
+    document.setValue("bc.left.type", "INLET");
+    document.setValue("bc.left.value_x", "1");
+    EXPECT_EQ(document.value("=re"), "20");  // 1 m/s, 0.2 m, 0.01 m2/s
+    EXPECT_FALSE(document.section().reference);
+
+    document.setValue("shape.x", "0.05");  // sticks out of the domain
+    EXPECT_FALSE(document.problem(*SettingsTable::find("shape.type")).isEmpty());
+    EXPECT_TRUE(document.shapeOutline().empty());
 }

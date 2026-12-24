@@ -1,4 +1,5 @@
 #include "core/SolverWorker.hpp"
+#include "mesh/ShapeMesher.hpp"
 #include "solver/NavierStokesSolver.hpp"
 
 #include <QEventLoop>
@@ -137,4 +138,32 @@ TEST(SolverWorker, Run_InvalidParameter_ReportsTheSolverError)
     EXPECT_EQ(result.outcome, RunOutcome::FAILED);
     EXPECT_TRUE(result.message.contains("solver.alpha_u"));
     EXPECT_TRUE(result.snapshots.empty());
+}
+
+TEST(SolverWorker, Run_CircleInTheFlow_ShowsItOnAUniformGrid)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    RunRequest r = smallCavity(1000);
+    r.config.set("mesh.Nx", 12);
+    r.config.set("mesh.Ny", 12);
+    r.config.set<std::string>("shape.type", "circle");
+    r.config.set("shape.width", 0.3);
+    for (const std::string side : {"left", "right", "bottom"})
+        r.config.set<std::string>("bc." + side + ".type", "WALL");
+    const Result result = runOnThread(r);
+    EXPECT_EQ(result.outcome, RunOutcome::CONVERGED) << result.message.toStdString();
+    ASSERT_FALSE(result.snapshots.empty());
+    const FlowSnapshot& last = *result.snapshots.back();
+    EXPECT_EQ(last.forces.size(), 5u);
+    ASSERT_TRUE(last.meshEdges);
+    EXPECT_NEAR(last.size, 0.3, 1e-9);
+    EXPECT_GT(last.meshEdges->size(), 100u);
+    const auto at = [&](double x, double y) {
+        return static_cast<std::size_t>(static_cast<int>(x * last.nx) * last.ny
+                                        + static_cast<int>(y * last.ny));
+    };
+    EXPECT_NEAR(last.u.at(at(0.5, 0.5)), 0.0, 1e-12);  // inside the circle
+    EXPECT_GT(last.u.at(at(0.5, 0.97)), 0.3);          // under the lid
+    EXPECT_LT(last.u.at(at(0.5, 0.2)), -0.01);         // the flow returns below
 }

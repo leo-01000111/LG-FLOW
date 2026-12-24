@@ -168,8 +168,8 @@ are not planned.
 - [x] **Time-accurate mode:** done 2026-12-24 for the unstructured solver (`bdf2`), second
       order on a Taylor-Green vortex. Cylinder at Re = 100 on 9 600 cells: largest drag within
       0.2 %, lift within 1 %, Strouhal number 2.5 % low and converging (`CylinderRe100`).
-- [ ] **Shapes in the app:** place a circle, a rectangle or an imported outline in the domain
-      and mesh it. **L**
+- [x] **Shapes in the app:** done 2026-12-24. A circle, a rectangle or an outline from a file,
+      meshed with Gmsh. Placing the shape with the mouse is still open.
 
 ### To decide
 

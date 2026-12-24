@@ -158,6 +158,7 @@ TEST(CaseCatalog, Scan_RealCasesDirectory_FindsRunnableCases)
 #else
     ASSERT_EQ(entries.size(), 5u);  // the SA flat plate is not offered
 #endif
+    EXPECT_EQ(CaseCatalog::scan("cases", true).size(), entries.size() + 2);  // cylinders
 
     std::vector<std::string> titles;
     for (const auto& e : entries)

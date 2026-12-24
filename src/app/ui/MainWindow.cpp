@@ -360,9 +360,10 @@ void MainWindow::scanCases()
     m_cases->clear();
     QString preferred;
     std::vector<CaseEntry> entries =
-        CaseCatalog::scan(std::filesystem::path(m_casesRoot.toStdWString()));
+        CaseCatalog::scan(std::filesystem::path(m_casesRoot.toStdWString()), true);
     if (const QString own = userFolder(); !own.isEmpty() && QFileInfo(own).isDir())
-        for (CaseEntry& entry : CaseCatalog::scan(std::filesystem::path(own.toStdWString())))
+        for (CaseEntry& entry :
+             CaseCatalog::scan(std::filesystem::path(own.toStdWString()), true))
             entries.push_back(std::move(entry));
     for (const CaseEntry& entry : entries)
     {
@@ -448,6 +449,10 @@ void MainWindow::documentChanged()
                                  m_document.value("mesh.Ly").toDouble(),
                                  m_document.value("mesh.Nx").toInt(),
                                  m_document.value("mesh.Ny").toInt());
+    QPolygonF outline;
+    for (const Eigen::Vector2d& p : m_document.shapeOutline())
+        outline << QPointF(p.x(), p.y());
+    m_centre->setShape(outline);
     m_dock->residuals()->setTolerances(m_document.value("solver.tolerance").toDouble(),
                           m_document.value("solver.tolerance_continuity").toDouble());
     updateSelection();
@@ -535,7 +540,7 @@ void MainWindow::updateStatus()
                 speed = std::max(speed, std::hypot(c.u, c.v));
             else if (c.type == BoundaryType::PARABOLIC_INLET)
                 speed = std::max(speed, std::abs(c.u));
-        reynolds = QString("Re %1 shown").arg(speed * m_snapshot->ly / m_snapshot->nu, 0, 'g', 4);
+        reynolds = QString("Re %1 shown").arg(speed * m_snapshot->size / m_snapshot->nu, 0, 'g', 4);
     }
     m_reLabel->setText(reynolds);
 

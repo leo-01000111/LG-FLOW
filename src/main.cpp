@@ -1,4 +1,5 @@
 #include "io/VTKWriter.hpp"
+#include "mesh/ShapeMesher.hpp"
 #include "solver/NavierStokesSolver.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 #include "utils/Config.hpp"
@@ -26,7 +27,7 @@ void reportForces(const std::string& outDir, const std::vector<WallForce>& force
     log.info("Wall forces written to " + outDir + "/forces.csv");
 }
 
-/** @brief Runs a case whose mesh comes from the Gmsh file `mesh.file`. */
+/** @brief Runs a case with a mesh file (`mesh.file`) or a shape in the domain (`shape.type`). */
 void runUnstructured(const Config& config)
 {
     UnstructuredNavierStokesSolver solver(config);
@@ -90,7 +91,7 @@ int main(int argc, char* argv[])
         config.load(configPath);
         log.info("Config loaded from: " + configPath);
 
-        if (config.has("mesh.file"))
+        if (config.has("mesh.file") || ShapeMesher::hasShape(config))
         {
             runUnstructured(config);
             return 0;

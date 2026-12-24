@@ -55,10 +55,13 @@ struct FlowSnapshot
     std::vector<std::array<double, 3>> newResiduals;
     std::vector<std::string>           warnings;  ///< Logged by the solver since then.
     double nu{0.0};  ///< Kinematic viscosity of the run.
+    double size{1.0};  ///< Length of the Reynolds number: height of the shape or domain [m].
     std::vector<WallForce> forces;  ///< One entry per wall [N/m].
     /** @brief Prepared on the solver thread so that the window does not have to. */
     std::shared_ptr<const FlowGrid> grid;
     std::vector<QLineF>             streamlines;  ///< Physical coordinates.
+    /** @brief Edges of a mesh around a shape; null for the structured mesh. */
+    std::shared_ptr<const std::vector<QLineF>> meshEdges;
 };
 
 /** @brief Quantity shown in the flow view. */

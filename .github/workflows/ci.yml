@@ -34,7 +34,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build libeigen3-dev libgtest-dev \
+          sudo apt-get install -y cmake ninja-build libeigen3-dev libgtest-dev libgmsh-dev \
             libgl1-mesa-dev libegl1 libxkbcommon0 libdbus-1-3 libfontconfig1
       - name: Install Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
@@ -71,10 +71,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: vcpkg-cache
-          key: vcpkg-x64-windows-eigen3-gtest-${{ runner.os }}
+          key: vcpkg-x64-windows-eigen3-gtest-gmsh-${{ hashFiles('packaging/vcpkg/**') }}
       - name: Install dependencies with vcpkg
         shell: pwsh
-        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install eigen3:x64-windows gtest:x64-windows'
+        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install eigen3:x64-windows gtest:x64-windows gmsh:x64-windows --overlay-ports=packaging/vcpkg'
       - name: Install Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
         with:
@@ -129,7 +129,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build libeigen3-dev libgtest-dev
+          sudo apt-get install -y cmake ninja-build libeigen3-dev libgtest-dev libgmsh-dev
       - name: Configure (Release)
         run: >
           cmake -S . -B build -G Ninja

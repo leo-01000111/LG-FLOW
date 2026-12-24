@@ -14,6 +14,10 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.2.0.
   order in space on triangles and quadrilaterals, steady or time-accurate
   (`solver.time_scheme = bdf2`), with wall forces. Drag of the DFG cylinder at Re = 20 is
   within 0.02 % of the reference, and vortex shedding at Re = 100 is compared as well.
+- Shapes in the flow: a circle, a rectangle or an outline from a text file (`shape.*` keys, and
+  the Shape entry in the app). Gmsh, a new optional dependency, meshes the domain around it.
+- Two cylinder cases in `cases/cylinder`: steady flow at Re = 20 and vortex shedding at
+  Re = 100.
 
 ### Changed
 

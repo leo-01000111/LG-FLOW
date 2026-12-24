@@ -73,13 +73,35 @@ std::vector<Setting> buildSettings()
                 "Largest boundary speed times cell width over viscosity. Central convection "
                 "tends to be unstable above 2."),
 
+        choice("shape.type", "shape", "Shape", "Type", "none",
+               {{"none", "None"}, {"circle", "Circle"}, {"rectangle", "Rectangle"},
+                {"outline", "Outline from a file"}},
+               "A solid body in the flow. The domain is then meshed with triangles around it."),
+        text("shape.file", "shape", "Shape", "File", "",
+             "Text file with one point of the outline per line, x and y."),
+        positive("shape.scale", "shape", "Shape", "Scale", "", "1",
+                 "Multiplies the coordinates of the outline."),
+        positive("shape.width", "shape", "Size", "Width", "m", "0.2",
+                 "Width of the rectangle, or diameter of the circle."),
+        positive("shape.height", "shape", "Size", "Height", "m", "0.2",
+                 "Height of the rectangle before it is turned."),
+        real("shape.x", "shape", "Position", "Centre x", "m", "", -UNBOUNDED, UNBOUNDED, false,
+             "Distance from the left edge. For an outline, where its origin goes."),
+        real("shape.y", "shape", "Position", "Centre y", "m", "", -UNBOUNDED, UNBOUNDED, false,
+             "Height above the bottom edge."),
+        real("shape.angle", "shape", "Position", "Angle", "°", "0", -360.0, 360.0, false,
+             "Counter-clockwise rotation."),
+        real("shape.refinement", "shape", "Mesh", "Refinement", "", "4", 1.0, 50.0, false,
+             "How many times smaller the cells at the shape are than those far away."),
+
         positive("solver.rho", "fluid", "Properties", "Density", "kg/m³", "1", "Fluid density."),
         real("solver.nu", "fluid", "Properties", "Kinematic viscosity", "m²/s", "0.01", 0.0,
              UNBOUNDED, false, "Viscosity divided by density. Zero means inviscid."),
         derived("=mu", "fluid", "Properties", "Dynamic viscosity", "Pa·s",
                 "Density times kinematic viscosity."),
         derived("=re", "fluid", "Flow", "Reynolds number", "",
-                "Largest boundary speed times domain height over kinematic viscosity."),
+                "Largest boundary speed times the height of the domain, or of the shape if there "
+                "is one, over kinematic viscosity."),
     };
 
     const std::vector<Choice> types{{"WALL", "Wall"},
@@ -103,9 +125,11 @@ std::vector<Setting> buildSettings()
 
     const std::vector<Setting> solution{
         choice("solver.convection_scheme", "schemes", "Convection", "Velocity", "upwind",
-               {{"upwind", "Upwind"}, {"van_leer", "Van Leer"}, {"central", "Central"}},
+               {{"upwind", "Upwind"}, {"van_leer", "Van Leer"}, {"central", "Central"},
+                {"linear_upwind", "Linear upwind"}},
                "Upwind is robust but smears the flow. Van Leer is second order and bounded. "
-               "Central can diverge on coarse meshes."),
+               "Central can diverge on coarse meshes. With a shape, use Upwind or Linear upwind "
+               "(second order)."),
         integer("solver.pressure_corrections_per_step", "schemes", "Coupling",
                 "Pressure corrections", "", "1", 1, 100,
                 "Pressure-correction passes in each SIMPLE step."),
@@ -115,6 +139,10 @@ std::vector<Setting> buildSettings()
         real("solver.alpha_p", "relaxation", "Factors", "Pressure", "", "0.3", 0.0, 1.0, true,
              "Lower is steadier, higher is faster."),
 
+        choice("solver.time_scheme", "timestep", "Step", "Run", "steady",
+               {{"steady", "Steady"}, {"bdf2", "Time-accurate"}},
+               "A steady run goes straight to the final flow. A time-accurate run follows it in "
+               "time, for example vortex shedding."),
         positive("solver.dt", "timestep", "Step", "Time step", "s", "0.01",
                  "Largest time step. The CFL limits can shorten it."),
         positive("solver.max_cfl_conv", "timestep", "Limits", "Convective CFL", "", "0.5",
@@ -164,6 +192,7 @@ const std::vector<SettingObject>& SettingsTable::objects()
     static const std::vector<SettingObject> table{
         {"domain", "Geometry and mesh", "Domain", "A rectangle filled with fluid.", "", "domain"},
         {"mesh", "Geometry and mesh", "Structured mesh", "Uniform rectangular cells.", "", "mesh"},
+        {"shape", "Geometry and mesh", "Shape", "A solid body in the domain.", "", "shape"},
         {"fluid", "Physics", "Fluid", "Incompressible, laminar, constant properties.", "",
          "fluid"},
         {"top", "Boundaries", "Top", "The upper edge of the domain.", "top", "top"},
@@ -174,7 +203,7 @@ const std::vector<SettingObject>& SettingsTable::objects()
          "schemes"},
         {"relaxation", "Solution", "Relaxation", "How much of each update is kept.", "",
          "relaxation"},
-        {"timestep", "Solution", "Time step", "Pseudo-time marching towards the steady state.", "",
+        {"timestep", "Solution", "Time step", "How the solution moves on from step to step.", "",
          "timestep"},
         {"stopping", "Solution", "Stopping", "The run ends at whichever comes first.", "",
          "stopping"},
