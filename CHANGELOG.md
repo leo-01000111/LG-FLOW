@@ -2,9 +2,11 @@
 
 All notable changes to LG-Flow are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The version has a
-single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.3.0.
+single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.4.0.
 
 ## [Unreleased]
+
+## [0.4.0] - 2026-12-24
 
 ### Added
 
