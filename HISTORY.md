@@ -928,3 +928,28 @@ Rules:
   - Not yet run on GCC, Clang or in the release workflow. `lgflow_app` is not in CI or the zip.
   - No VTK reader has opened a binary `.vtu` yet.
   - The app writes no result files yet (stage 2).
+
+## 2026-12-24 (Europe/Warsaw) - Qt App: Section, Search, Console, Runs, Export; CI and Release
+- Author: Claude Code
+- Status: committed on `feature/roadmap-0.2`
+- Summary:
+  - `lgflow_app` reaches the approved prototype: draggable section with reference data and
+    RMS, Ctrl+K search, undo and redo, console, runs, problems, vorticity, vectors, export.
+  - The stream function is computed on the solver thread (about 15 ms at 256 x 256).
+  - Closing the window while a field had the focus wrote to members that were already
+    destroyed. The form is now disconnected first in `~MainWindow`.
+  - CI builds and tests the app on Linux (GCC, Clang, with sanitizers) and Windows. The
+    release zip carries the app, and its smoke test runs it without Qt on the PATH.
+  - Qt 6.8 is the minimum, because of `QStyleHints::setColorScheme`.
+- Files changed:
+  - `src/app/`, `tests/test_app_*.cpp`, `.github/workflows/`, `CMakeLists.txt`,
+    `THIRD-PARTY.md`
+- Validation:
+  - Release, MSVC: 270 quick tests, 0 failures, 1 skipped.
+  - The window tests ran 2671 times in random order on an overloaded machine, 0 failures.
+  - In the app, 64 x 64 cavity at Re = 100, converged: RMS against Ghia et al. u/v
+    0.0053/0.0034 with upwind. The points are interpolated, unlike in
+    `lgflow_validate_lid`, which takes the nearest cell.
+- Risks/TODOs:
+  - Not yet used on a high-DPI screen, and the file dialogs are untested.
+  - No VTK reader has opened a binary `.vtu` yet.

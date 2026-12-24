@@ -24,12 +24,12 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 
 | Section | Open | Next |
 |---|---|---|
-| 1. Project basics | 2 | release `lgflow_app` |
+| 1. Project basics | 1 | README notes |
 | 2. Speed | 2 | profile again (the main solver change is done) |
 | 3. Verification | 1 | open a binary `.vtu` in ParaView |
 | 4. Accuracy | 0 | |
 | 5. Experimental code (Milestones 5 and 6) | 5 | not extended without being asked |
-| 6. Desktop app | 5 | stage 2 |
+| 6. Desktop app | 3 | use it on a real screen |
 | 7. Site | 1 | later |
 
 ---
@@ -54,8 +54,6 @@ Done 2026-11-28: GPL licence, CI (green on GCC, Clang and MSVC on its first run)
 this roadmap, the changelog, tag `v0.1.0`, and the release workflow
 (`.github/workflows/release.yml`) that attaches a Windows x64 zip to each tag's release.
 
-- [ ] **Release `lgflow_app`:** install Qt in the release and CI workflows, build and test
-      the app there, and add it with its DLLs, plugins and font licences to the zip. **S–M**
 - [ ] The README's two `TODO` notes: the SFML 3 install route (vcpkg port, Linux and
       macOS packages) and measured results for `channel_unstruct` and `flat_plate` (the
       second waits on section 5). **S**
@@ -111,18 +109,14 @@ leaves the option once it is validated.
 
 ## 6. Desktop app
 
-Done 2026-12-24: stage 1 of `lgflow_app` (open, edit, run and view a case, preferences).
-The design reference is the prototype in `design/lgflow-ui/`, outside this repository.
+Done 2026-12-24: `lgflow_app` with the features of the approved prototype
+(`design/lgflow-ui/`, outside this repository), in CI and in the release zip.
 
-- [ ] **Stage 2, results:** write `.vtu` and `history.csv` from the app, and show the Ghia
-      points and the Poiseuille profile over a section of the flow, so ParaView is not
-      needed to see whether a run is right. **M**
-- [ ] **Stage 3, large cases:** search over settings and commands, a console with the same
-      keys as the `.cfg` file, undo. **M**
-- [ ] **Stage 4, comparison:** keep past runs and compare them. **M**
-- [ ] **Speed on large meshes.** The stream function is computed on the UI thread and has
-      not been timed on fine meshes. **S**
-- [ ] **Remove `lgflow_ui` and SFML** once the app covers it. **S**
+- [ ] **Use it on a real screen for a while** (high-DPI, the Open, Save and Export
+      dialogs) and collect what is awkward. **S**
+- [ ] **Drag report:** the force on a wall, from the pressure and shear on its faces. The
+      prototype shows it, the solver does not compute it yet (*new physics: ask first*). **M**
+- [ ] **Remove `lgflow_ui` and SFML** once Leon is happy with the app. **S**
 
 ## 7. Site
 

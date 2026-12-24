@@ -11,8 +11,9 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.1.0.
 - GUI case browser: `lgflow_ui` lists every structured `*.cfg` under `cases/`
   (unstructured `mesh.file` configs and ones without `mesh.Nx`/`mesh.Ny` are
   skipped), titled by the new optional `case.title` key, in a scrollable list.
-- Desktop app `lgflow_app` (Qt 6, optional), first stage: open, edit, run and view
-  structured cases, with light and dark appearance and two colour sets.
+- Desktop app `lgflow_app` (Qt 6.8, optional): edit, run and view structured cases,
+  with a draggable section compared with Ghia et al. or Poiseuille, search, console,
+  undo, run comparison, export, light and dark appearance and two colour sets.
 - `van_leer` convection scheme, a bounded second-order TVD scheme.
 - `lgflow --check` self-test and `lgflow --help`.
 - `output.vtk_format = binary` for smaller, full-precision `.vtu` files.

@@ -21,7 +21,7 @@ turbulence model are not validated and are only built with
 | C++ compiler | GCC 11 / Clang 14 / MSVC 19.29 or newer | C++20 support |
 | [Eigen3](https://eigen.tuxfamily.org) | no minimum set in `find_package` | Linear algebra: sparse LU, conjugate gradient |
 | [GoogleTest](https://github.com/google/googletest) | no minimum set in `find_package` | Unit tests (required by the build) |
-| [Qt](https://www.qt.io) | 6.5 or newer, Widgets only | Desktop app (`lgflow_app`), optional |
+| [Qt](https://www.qt.io) | 6.8 or newer, Widgets only | Desktop app (`lgflow_app`), optional |
 | [SFML](https://www.sfml-dev.org) | 3.x | Older GUI (`lgflow_ui`), optional |
 
 The compiler versions in the table are the ones the project was developed
@@ -468,8 +468,8 @@ wall distance and the Spalart-Allmaras closure functions. When Qt is found,
 its window with clicks and key presses, without needing a screen.
 
 A Release `ctest` run on 2026-12-24 (Windows, MSVC, default options, with Qt)
-passed all 262 tests, one of them skipped. The four `slow` validation cases took
-269 s and the rest 18 s. `ctest -LE slow` skips the slow cases, and
+passed all 274 tests, one of them skipped. The four `slow` validation cases took
+269 s and the rest about 30 s. `ctest -LE slow` skips the slow cases, and
 `ctest -LE validation` skips every validation case, which is what the Debug CI jobs
 do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
@@ -478,16 +478,26 @@ case.
 
 ## Desktop app (`lgflow_app`)
 
-`lgflow_app` is the new Qt 6 app and is still being built up. It opens the
-structured cases under `cases/` or any other `.cfg` file, shows every setting in a
-tree with its config key, and runs the solver on a worker thread with a live flow
-view and residual plot. Invalid settings are explained next to the field and have
-to be fixed before a run. Edited cases can be saved as new `.cfg` files.
-Preferences has a light and a dark appearance and two colour sets, Cool and Warm.
+`lgflow_app` is the Qt 6 app. It opens the structured cases under `cases/` or any
+other `.cfg` file, and runs the solver on a worker thread with a live flow view and
+residual plot.
 
-It does not write result files yet; use `lgflow` for `.vtu` and `history.csv`.
-F5 starts a run and Shift+F5 stops it. The fonts are Atkinson Hyperlegible Next and
-Mono, under the SIL Open Font License (`src/app/fonts/`).
+- **Settings:** a tree and a form with the config key of every setting. Invalid values
+  are explained next to the field and have to be fixed before a run. Changes can be
+  undone, and the case saved as a new `.cfg` file.
+- **Flow:** speed, u, v, pressure or vorticity, with streamlines, mesh and vectors.
+- **Section:** a line that can be dragged through the flow, with the profile along it.
+  Where they apply, the Ghia et al. (1982) points or the plane Poiseuille profile are
+  drawn over it with the RMS difference.
+- **Search** (Ctrl+K) for settings, cases and commands, and a **console** that takes
+  the same `key = value` lines as the case file.
+- **Runs** of the session, which can be shown again and compared on the section plot.
+- **Export results** writes `result.vtu` and `history.csv` to a chosen folder. Nothing is
+  written during a run, so use `lgflow` for snapshots.
+
+F5 starts a run and Shift+F5 stops it. Preferences has a light and a dark appearance and
+two colour sets, Cool and Warm. The fonts are Atkinson Hyperlegible Next and Mono, under
+the SIL Open Font License (`src/app/fonts/`).
 
 ## Older GUI (`lgflow_ui`)
 
@@ -559,7 +569,7 @@ generated from the `mesh.*` keys instead.
 | SIMPLE loop with implicit viscous term, Rhie-Chow, CFL clamp, upwind, central and van Leer convection | Implemented and unit tested. Order of accuracy checked with a manufactured solution (`ManufacturedSolution`) |
 | Lid-driven cavity vs Ghia et al. (1982), Re = 100 and Re = 1000 | Implemented, with thresholds on the L2 errors enforced by `lgflow_validate_lid`, `GhiaRe100`, `GhiaRe1000` and `GhiaRe1000VanLeer` |
 | INLET, OUTLET, PARABOLIC_INLET with pressure reference cells; `channel_flow` case | Implemented. Developed profile vs analytical Poiseuille, second-order grid convergence enforced by `PoiseuilleChannel` |
-| Desktop app (`lgflow_app`) | First stage: open, edit, run and view structured cases |
+| Desktop app (`lgflow_app`) | Implemented for structured cases, with window tests (`LgflowAppWindow`) |
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
 | Unstructured-mesh solver and Gmsh reader | Experimental, off by default. Mesh and field containers have unit tests. The solver has no tests and no validation case. |
 | Spalart-Allmaras model with wall distance | Experimental, off by default. Implemented in the structured solver only. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
@@ -576,6 +586,7 @@ decisions are in [ROADMAP.md](ROADMAP.md); released versions are listed in
 Copyright © 2026 Leon Górecki
 
 LG-Flow is free software under the GNU General Public License, version 3 or
-later (GPL-3.0-or-later). See [LICENSE](LICENSE). You may use, study, share and
+later (GPL-3.0-or-later). See [LICENSE](LICENSE), and
+[THIRD-PARTY.md](THIRD-PARTY.md) for the software it uses. You may use, study, share and
 change it, but if you distribute a modified or derived version it must stay
 open under the same licence, with its source code.
