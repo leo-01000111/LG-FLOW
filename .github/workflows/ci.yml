@@ -55,7 +55,7 @@ jobs:
         # Windows Release job and the nightly job run them.
         env:
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/lsan.supp
-        run: ctest --test-dir build --output-on-failure -LE validation
+        run: ctest -j4 --test-dir build --output-on-failure -LE validation
 
   windows:
     if: github.event_name != 'schedule'
@@ -100,9 +100,9 @@ jobs:
           "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake"
           -DVCPKG_TARGET_TRIPLET=x64-windows
       - name: Build
-        run: cmake --build build --config Release
+        run: cmake --build build --config Release --parallel 4
       - name: Test
-        run: ctest --test-dir build -C Release -LE slow --output-on-failure --timeout 300
+        run: ctest -j4 --test-dir build -C Release -LE slow --output-on-failure --timeout 300
       # Runs started by hand also leave an installer to try the branch with.
       - name: Package
         if: github.event_name == 'workflow_dispatch'
@@ -149,4 +149,4 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Run validation tests
-        run: ctest --test-dir build -L validation --output-on-failure
+        run: ctest -j2 --test-dir build -L validation --output-on-failure
