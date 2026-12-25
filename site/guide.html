@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en" data-pal="cool">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your first run: LG-Flow</title>
+<meta name="description" content="Install LG-Flow, cool a hot block with air, blow harder and compare the two results. About ten minutes.">
+<link rel="canonical" href="https://lgflow.leongorecki.eu/guide.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Your first run with LG-Flow">
+<meta property="og:description" content="Install LG-Flow, cool a hot block with air, blow harder and compare the two results. About ten minutes.">
+<meta property="og:url" content="https://lgflow.leongorecki.eu/guide.html">
+<meta property="og:image" content="https://lgflow.leongorecki.eu/assets/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script>
+(function(){var r=document.documentElement;try{var p=localStorage.pal,m=localStorage.mode;if(p)r.dataset.pal=p;if(m)r.dataset.mode=m}catch(e){}})();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/" aria-label="LG-Flow home">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 2h5v1.75H2zM2 4.5h9v1.75H2zM2 9.5h9v1.75H2zM2 12h5v1.75H2z"/><path class="mid" d="M2 7h12v1.75H2z"/></svg>
+    LG-Flow</a>
+  <nav aria-label="Main">
+    <a href="/#cases">Examples</a>
+    <a href="guide.html" aria-current="page">First run</a>
+    <a href="/#accuracy">Accuracy</a>
+    <a href="/#limits">Limits</a>
+    <a href="https://github.com/leo-01000111/LG-FLOW">GitHub</a>
+  </nav>
+  <div class="look">
+    <fieldset class="seg"><legend class="sr">Colours</legend>
+      <label><input type="radio" name="pal" value="cool" checked><span>Cool</span></label>
+      <label><input type="radio" name="pal" value="warm"><span>Warm</span></label>
+    </fieldset>
+    <button class="btn" id="mode" type="button">Dark</button>
+  </div>
+</header>
+
+<main id="main" class="guide">
+<section>
+  <div class="head">
+    <h1>Your first run, with a hot brick</h1>
+    <p>The brick is aluminium, it makes 5 watts per metre, and air blows past it. You will find out how hot it gets, then blow twice as hard. It takes about ten minutes, and most of that is the computer’s.</p>
+  </div>
+  <ol class="steps">
+    <li><h2>Install it</h2>
+      <p>Get the setup file from the <a href="https://github.com/leo-01000111/LG-FLOW/releases/latest">latest release</a> and open it. The file isn’t signed, so Windows may warn you about it. If it does, choose More info and then Run anyway. You don’t need to be an administrator.</p>
+      <p>On Linux you have to <a href="https://github.com/leo-01000111/LG-FLOW#build-instructions">build it from source</a>.</p></li>
+    <li><h2>Open the case</h2>
+      <p>The list at the top left has the examples. Pick “Cooling a hot block”. You see an empty channel with the block in it. Air comes in on the left and leaves on the right.</p>
+      <div class="shot"><img data-look="guide-ready" src="assets/guide-ready-cool-light.webp" width="1440" height="900" loading="lazy" alt="The app before the run: a channel with a small block in it, and the left side marked as the inlet"></div>
+      <p>The tree on the left holds everything about the case. Click Fluid or Heat, for example, and its settings open on the right.</p></li>
+    <li><h2>Press Run</h2>
+      <p>F5 does the same. The curves at the bottom are the residuals, which say how much the answer still changes from one step to the next. When both are low enough it stops and says Converged. That takes about 700 steps, so a minute or two.</p></li>
+    <li><h2>Look at the temperature</h2>
+      <p>Press Temperature above the flow. The air comes in at 293 K, which is 20 °C, and the block ends up at 300 K. Behind it there is a warm patch where the air turns back and stays a while.</p>
+      <div class="shot"><img data-look="guide-hot" src="assets/guide-hot-cool-light.webp" width="1440" height="900" loading="lazy" alt="The app after the run, showing temperature: the block is hottest and a warm wake trails behind it"></div>
+      <p>Point at the flow to read a value. The dashed line can be dragged, and the plot next to it shows the speed along the line.</p></li>
+    <li><h2>Blow harder</h2>
+      <p>Click Left inlet in the tree. Change Mean speed from 0.1516 to 0.3 m/s and press Run again. This one needs about three times as many steps.</p></li>
+    <li><h2>Compare the two</h2>
+      <p>Open the Runs tab at the bottom and tick run 1. Its profile appears as a dashed curve over the new one.</p>
+      <div class="shot"><img data-look="guide-compare" src="assets/guide-compare-cool-light.webp" width="1440" height="900" loading="lazy" alt="Both runs in the app: the profile of the first run is dashed over the second, and the Runs tab lists both"></div>
+      <p>The block was 7.2 degrees warmer than the incoming air. With twice the air it is still 5.9 degrees warmer. So the fan got a lot louder and the block barely noticed.</p>
+      <p>You can ignore the Reference RMS column in this case. It compares with an empty channel, and this one has a block in it.</p></li>
+    <li><h2>Keep it</h2>
+      <p>Save as writes the case to a text file with your changes. Export, at the bottom of the tree, writes the results for ParaView and as CSV.</p></li>
+  </ol>
+</section>
+<section class="after">
+  <div class="head">
+    <h2>Now break something</h2>
+    <div><p>Make the block taller, move it closer to the floor (it can’t touch), or give the metal the conductivity of wood (about 0.15 W/(m K)). If a value makes no sense, the app tells you before it runs.</p>
+    <p>All the settings are explained in the <a href="https://github.com/leo-01000111/LG-FLOW#readme">README</a>. If the app does something strange, please <a href="https://github.com/leo-01000111/LG-FLOW/issues">report it</a>.</p></div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>GPL 3 or later. Made by <a href="https://www.leongorecki.eu/">Leon Górecki</a>.</p>
+  <p><a href="https://github.com/leo-01000111/LG-FLOW">Source code</a> <a href="https://github.com/leo-01000111/LG-FLOW/issues">Report a problem</a> <a href="https://github.com/leo-01000111/LG-FLOW/blob/main/CHANGELOG.md">Changes</a></p>
+</footer>
+<script src="assets/look.js" defer></script>
+</body>
+</html>

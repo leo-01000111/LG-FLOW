@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LG-Flow: an open-source flow simulator</title>
-<meta name="description" content="A free desktop app that simulates flow in 2D and simple 3D, written in C++. Windows installer, or build it yourself on Linux.">
+<meta name="description" content="A free desktop app that simulates how air and water move around things, with heat, turbulence and 3D. Windows installer, or build it yourself on Linux.">
 <link rel="canonical" href="https://lgflow.leongorecki.eu/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="LG-Flow: an open-source flow simulator">
-<meta property="og:description" content="A free desktop app that simulates flow in 2D and simple 3D, tested against results from 1982.">
+<meta property="og:description" content="A free desktop app that simulates how air and water move around things. Tested against published results.">
 <meta property="og:url" content="https://lgflow.leongorecki.eu/">
 <meta property="og:image" content="https://lgflow.leongorecki.eu/assets/card.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -27,9 +27,10 @@
     <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 2h5v1.75H2zM2 4.5h9v1.75H2zM2 9.5h9v1.75H2zM2 12h5v1.75H2z"/><path class="mid" d="M2 7h12v1.75H2z"/></svg>
     LG-Flow</a>
   <nav aria-label="Main">
-    <a href="#app">App</a>
+    <a href="#cases">Examples</a>
+    <a href="guide.html">First run</a>
     <a href="#accuracy">Accuracy</a>
-    <a href="#roadmap">Roadmap</a>
+    <a href="#limits">Limits</a>
     <a href="https://github.com/leo-01000111/LG-FLOW">GitHub</a>
   </nav>
   <div class="look">
@@ -44,10 +45,11 @@
 <main id="main">
 <section class="hero">
   <div class="pitch">
-    <h1><span class="sr">LG-Flow, a 2D flow simulator</span>
+    <h1><span class="sr">LG-Flow, a flow simulator</span>
       <button type="button" id="title" title="Another one"><span aria-hidden="true">*water sounds*</span><span class="sr">Show another title</span></button></h1>
-    <p>LG-Flow is a free program for simulating how a fluid moves, in 2D and in simple 3D boxes. For two classic cases, a box with a sliding lid and a straight channel, it also plots the known answer on top of yours.</p>
+    <p>LG-Flow is a free program that computes how air or water moves around something you put in its way, how hot the thing gets, and how hard it is pushed. It works in 2D, and in 3D boxes. The picture is a real result, so go on, drag the line.</p>
     <p class="acts"><a class="btn solid" href="https://github.com/leo-01000111/LG-FLOW/releases/latest">Download for Windows</a>
+    <a class="btn" href="guide.html">Your first run</a>
     <a class="btn" href="https://github.com/leo-01000111/LG-FLOW#build-instructions">Build from source</a></p>
   </div>
   <figure class="rig">
@@ -69,7 +71,50 @@
       <svg id="plot" viewBox="0 0 300 400" preserveAspectRatio="none" role="img" aria-label="Horizontal velocity along the section line"></svg>
       <p class="axis"><span>Horizontal velocity, m/s</span></p>
     </div>
-    <figcaption><span id="note">&nbsp;</span> This is an LG-Flow result on 128 × 128 cells at Re = 1000. The line can be dragged.</figcaption>
+    <figcaption><span id="note">&nbsp;</span> This is an LG-Flow result on 128 × 128 cells at Re = 1000.</figcaption>
+  </figure>
+</section>
+
+<section id="cases">
+  <div class="head">
+    <h2>Things we put in the way</h2>
+    <p>These come with the app as example cases. Open one, press Run, then change something and see if it gets worse.</p>
+  </div>
+  <div class="cases">
+    <figure style="--r:5.37">
+      <img data-pal="case-cyl" src="assets/case-cyl-cool.webp" width="2200" height="409" loading="lazy" alt="Swirls of alternating direction leaving a cylinder and moving down a channel">
+      <figcaption><h3>A cylinder that won’t settle down</h3><p>The flow leaves it in swirls, one from the top and one from the bottom. The colours show which way each one spins. <a href="https://github.com/leo-01000111/LG-FLOW/blob/main/cases/cylinder/case_re100.cfg">Case file</a></p></figcaption>
+    </figure>
+    <figure style="--r:1">
+      <img data-pal="case-cavity" src="assets/case-cavity-cool.webp" width="1000" height="1000" loading="lazy" alt="Temperature in a square box, warm on the left and cold on the right, with the air circling">
+      <figcaption><h3>Air with one warm wall</h3><p>The left wall is 10 degrees warmer than the right one. That is enough to keep the air going round. <a href="https://github.com/leo-01000111/LG-FLOW/blob/main/cases/heated_cavity/case_ra1e5.cfg">Case file</a></p></figcaption>
+    </figure>
+    <figure style="--r:2">
+      <img data-pal="case-foil" src="assets/case-foil-cool.webp" width="1600" height="800" loading="lazy" alt="Speed of the air around an aerofoil tilted four degrees, fastest over the nose">
+      <figcaption><h3>A slice of wing</h3><p>A NACA 0012 aerofoil at a Reynolds number of a million, with a turbulence model. The file has it level and here it is tilted by 4 degrees, so there is some lift. <a href="https://github.com/leo-01000111/LG-FLOW/blob/main/cases/airfoil/case.cfg">Case file</a></p></figcaption>
+    </figure>
+    <figure style="--r:4">
+      <img data-pal="case-block" src="assets/case-block-cool.webp" width="2000" height="500" loading="lazy" alt="Temperature around a warm block in a channel, with a warm wake behind it">
+      <figcaption><h3>A hot block of aluminium</h3><p>It makes 5 watts per metre and the air carries them away. The metal conducts so well that all of it has nearly the same temperature. The <a href="guide.html">first run</a> uses this one. <a href="https://github.com/leo-01000111/LG-FLOW/blob/main/cases/heated_block/case.cfg">Case file</a></p></figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="cube">
+  <div class="head">
+    <h2>The box has a back now</h2>
+    <p>This is the sliding lid from the top of the page with a third dimension. Drag it to turn it. The slider moves the slice.</p>
+  </div>
+  <figure class="glass">
+    <canvas tabindex="0" role="img" aria-label="A glass cube with streamlines and a coloured slice through the flow. Turn it with the arrow keys."></canvas>
+    <div class="knobs">
+      <span class="seg" role="group" aria-label="Slice across">
+        <button type="button" data-axis="0" aria-pressed="false">x</button><button type="button" data-axis="1" aria-pressed="false">y</button><button type="button" data-axis="2" aria-pressed="true">z</button>
+      </span>
+      <input id="cut3" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Position of the slice, in metres">
+      <output id="where3" for="cut3">z = 0.50 m</output>
+    </div>
+    <figcaption>Speed, from 0 to 0.8 m/s. The pink or blue face is the lid, sliding along x at 1 m/s. LG-Flow computed this on 40 × 40 × 40 cells at Re = 400.</figcaption>
   </figure>
 </section>
 
@@ -78,13 +123,16 @@
     <h2>The buttons, since you asked</h2>
     <p>The tree on the left has every setting of the case. While the solver runs you can watch the flow and the residuals change.</p>
   </div>
-  <picture class="shot">
-    <img id="shot" src="assets/app-cool-light.webp" width="1440" height="900" loading="lazy" alt="The LG-Flow window: case tree on the left, flow and section plot in the middle, residuals below, settings on the right">
-  </picture>
+  <div class="seg pick" role="group" aria-label="Case shown">
+    <button type="button" data-shot="app-heat" aria-pressed="true">Warm wall, 2D</button><button type="button" data-shot="app-cube" aria-pressed="false">Cube, 3D</button>
+  </div>
+  <div class="shot">
+    <img id="shot" data-look="app-heat" src="assets/app-heat-cool-light.webp" width="1440" height="900" loading="lazy" alt="The LG-Flow window: case tree on the left, the result in the middle, residuals below, settings on the right">
+  </div>
   <div class="text">
-    <p>You can put a circle, a rectangle or your own outline in the flow, and it meshes around it and reports the drag and lift. You give it a mesh, a fluid and what happens at each edge (a wall, an inlet or an outlet). If a value makes no sense, the app says why next to the field and won't run until it's fixed.</p>
+    <p>You can put a circle, a rectangle or your own outline in the flow, and the app meshes around it and reports the drag and lift. You give it a mesh, a fluid and what happens at each edge (a wall, an inlet or an outlet). If a value makes no sense, the app says why next to the field and won't run until it's fixed.</p>
     <p>Older runs stay in a list for the session, and any of them can be drawn over the current one. Cases are text files, so they also run from the command line. Results can be exported for ParaView or as CSV.</p>
-    <p>A case can also be a 3D box. You can turn it around, slide a slice through it and follow the streamlines. On Windows the app updates itself, and you can switch that off.</p>
+    <p>On Windows the app updates itself, and you can switch that off.</p>
   </div>
 </section>
 
@@ -119,14 +167,46 @@
   </table></div>
   <div class="text">
     <p>u is the horizontal velocity and v the vertical one. Upwind and van Leer are two ways of computing how the flow carries itself along. Upwind is the simpler of the two, and it blurs the vortex.</p>
-    <p>There is also a channel flow test against the exact Poiseuille profile, where halving the cell size cuts the error to about a quarter. And there is a cylinder in a channel, where the drag at Re = 20 comes out within 0.02 % of the published value on 9 600 cells. For heat there is a box of air with one warm side, where the heat that crosses it is within 0.6 % of a 1983 reference, or 2 % for the strongest heating. For turbulence there are three of NASA's cases: the friction on a flat plate is within 1 % of theirs, the lift and drag of a NACA 0012 aerofoil are up to 2 % outside the range of their codes, and on a bump in a channel floor lift and drag are within 2 %. In 3D there is a cube with a moving lid, within 2.5 % of numbers published in 2011. All of these run on GitHub every night. The <a href="https://github.com/leo-01000111/LG-FLOW#validation-lid-driven-cavity-at-re--100-and-re--1000">README</a> has the settings and the limits they have to stay under.</p>
+    <p>The rest of the tests are in the next table. The difference is from the published number, on the finest mesh we ran.</p>
   </div>
+  <div class="scroll"><table class="tests">
+    <thead><tr><th scope="col">Test</th><th scope="col">What is compared</th><th scope="col">Difference</th><th scope="col">Published by</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Straight channel</th><td>Velocity profile</td><td>Quarters when the cells halve</td><td>Exact solution</td></tr>
+      <tr><th scope="row">Cylinder, steady</th><td>Drag at Re = 20</td><td>0.02 %</td><td>Schäfer and Turek, 1996</td></tr>
+      <tr><th scope="row">Cylinder, shedding</th><td>Largest drag at Re = 100</td><td>0.3 %</td><td>Schäfer and Turek, 1996</td></tr>
+      <tr><th scope="row">Air with one warm wall</th><td>Heat that crosses the box</td><td>0.6 %, or 2 % for the strongest heating</td><td>de Vahl Davis, 1983</td></tr>
+      <tr><th scope="row">Flat plate, turbulent</th><td>Friction</td><td>Up to 1 %</td><td>NASA</td></tr>
+      <tr><th scope="row">NACA 0012, turbulent</th><td>Lift and drag, 0 and 10 degrees</td><td>Up to 2 % outside the range of the codes</td><td>NASA</td></tr>
+      <tr><th scope="row">Bump, turbulent</th><td>Lift and drag</td><td>Up to 2 %</td><td>NASA</td></tr>
+      <tr class="worst"><th scope="row">Bump, turbulent</th><td>Friction on top of the bump</td><td>4 to 5 %</td><td>NASA</td></tr>
+      <tr><th scope="row">Cube with a sliding lid, 3D</th><td>Smallest velocities</td><td>Up to 2.5 %</td><td>Oueslati and others, 2011</td></tr>
+    </tbody>
+  </table></div>
+  <div class="text">
+    <p>GitHub runs these every night, some of them on a smaller mesh. The coloured row is the worst one. The <a href="https://github.com/leo-01000111/LG-FLOW#validation-lid-driven-cavity-at-re--100-and-re--1000">README</a> has the settings and the limits they have to stay under.</p>
+  </div>
+</section>
+
+<section id="limits">
+  <div class="head">
+    <h2>Please don’t ask it to</h2>
+    <p>Version 0.7.0 can’t do these. The first two and the CAD files are on their way.</p>
+  </div>
+  <dl class="cant">
+    <div><dt>Heat or turbulence in 3D</dt><dd>3D is for smooth flow without heat, for now.</dd></div>
+    <div><dt>Shapes in 3D inside the app</dt><dd>The app does boxes. The command line takes other shapes if you bring a Gmsh mesh.</dd></div>
+    <div><dt>Heat and turbulence together</dt><dd>Pick one.</dd></div>
+    <div><dt>CAD files</dt><dd>You can load an outline as a list of points, in 2D.</dd></div>
+    <div><dt>Fast air</dt><dd>It treats air as if it can’t be squeezed, which holds up to about 100 m/s.</dd></div>
+    <div><dt>Turbulent flow that changes in time</dt><dd>Turbulence works for steady flow only. Smooth flow can change as it likes.</dd></div>
+  </dl>
 </section>
 
 <section id="roadmap">
   <div class="head">
     <h2>Can it do a whole plane (no)</h2>
-    <p>In 2D it does incompressible flow, with or without something in the way. Laminar flow can have heat: warm fluid rises, and solid shapes conduct. Steady flow can be turbulent, but not with heat yet. Laminar flow in 3D works in the app for a plain box, and other shapes run from the command line if you bring a mesh. This is the order for the rest. Almost every step has a published test case it has to match before the next one starts.</p>
+    <p>This is the order for the rest. Almost every step has a published test case it has to match before the next one starts.</p>
   </div>
   <ol class="stages">
     <li><h3>The third dimension</h3><p>Laminar flow is in, and you can look at it in the app. Next are heat and turbulence, and a solver that finishes before you graduate.</p></li>
@@ -136,12 +216,27 @@
   </ol>
   <p class="text"><a href="https://github.com/leo-01000111/LG-FLOW/blob/main/ROADMAP.md">The long version, with sources</a></p>
 </section>
+<section id="news">
+  <div class="head">
+    <h2>Since you last looked</h2>
+    <p>From 0.7.0 on, the installed app finds new versions by itself. Older ones have to be updated by hand once.</p>
+  </div>
+  <dl class="news">
+    <div><dt>0.7.0 <span>25 December 2026</span></dt><dd>3D boxes in the app, with a slice you can move. Updates by itself on Windows.</dd></div>
+    <div><dt>0.6.0 <span>25 December 2026</span></dt><dd>A second turbulence model, SST. 3D from the command line. Large meshes got their own pressure solver.</dd></div>
+    <div><dt>0.5.0 <span>25 December 2026</span></dt><dd>Turbulence, tested on NASA’s cases. Thin cells along walls, which it needs.</dd></div>
+    <div><dt>0.4.0 <span>24 December 2026</span></dt><dd>Heat: warm walls, rising air, and solid shapes that conduct.</dd></div>
+  </dl>
+  <p class="text"><a href="https://github.com/leo-01000111/LG-FLOW/blob/main/CHANGELOG.md">Every version</a></p>
+</section>
 </main>
 
 <footer>
   <p>GPL 3 or later. Made by <a href="https://www.leongorecki.eu/">Leon Górecki</a>.</p>
   <p><a href="https://github.com/leo-01000111/LG-FLOW">Source code</a> <a href="https://github.com/leo-01000111/LG-FLOW/issues">Report a problem</a> <a href="https://github.com/leo-01000111/LG-FLOW/blob/main/CHANGELOG.md">Changes</a></p>
 </footer>
+<script src="assets/look.js" defer></script>
 <script src="assets/flow.js" defer></script>
+<script src="assets/cube.js" defer></script>
 </body>
 </html>

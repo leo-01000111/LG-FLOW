@@ -1397,3 +1397,14 @@ Rules:
 - Risks/TODOs:
   - Still on one core: assembly, sorting the matrix entries, multigrid and the incomplete LU factors.
     A turbulent run gains little until those follow.
+
+## 2026-12-26 (Europe/Warsaw) - More on the Website
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - Gallery of four example cases, a cube that can be turned, new app pictures, a table of all
+    comparisons, the limits of the current version, the last releases, and a guide for a first run.
+  - `site/make_gallery.py` draws the pictures and packs the cube from results of `lgflow`. The app
+    pictures come from `lgflow_app --screenshot`, version 0.7.0.
+- Risks/TODOs:
+  - The limits, the list of releases and the guide name what 0.7.0 does. Update them at a release.
