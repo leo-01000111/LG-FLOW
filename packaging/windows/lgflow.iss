@@ -5,7 +5,10 @@
 
 [Setup]
 ; Never change the AppId: it is how a new version finds the installed one.
-AppId={{6C0E3C1B-6C5E-4E0B-9D0C-3F5B0C7A41D2}
+#ifndef AppGuid
+  #define AppGuid "6C0E3C1B-6C5E-4E0B-9D0C-3F5B0C7A41D2"
+#endif
+AppId={{{#AppGuid}}
 AppName=LG-Flow
 AppVersion={#AppVersion}
 AppVerName=LG-Flow {#AppVersion}
@@ -29,6 +32,7 @@ WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=yes
+RestartApplications=no
 
 [Tasks]
 Name: desktopicon; Description: "Create a &desktop shortcut"; Flags: unchecked
@@ -42,3 +46,11 @@ Name: "{autodesktop}\LG-Flow"; Filename: "{app}\lgflow_app.exe"; Tasks: desktopi
 
 [Run]
 Filename: "{app}\lgflow_app.exe"; Description: "Start LG-Flow"; Flags: nowait postinstall skipifsilent
+; "Update now" in the app runs this installer silently with /relaunch=1.
+Filename: "{app}\lgflow_app.exe"; Flags: nowait runasoriginaluser; Check: RelaunchRequested
+
+[Code]
+function RelaunchRequested: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;

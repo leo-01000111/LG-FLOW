@@ -188,7 +188,7 @@ endif()
 
 # ── Desktop app (Qt 6 Widgets) ───────────────────────────────────────────────
 # Point CMake at Qt with -DCMAKE_PREFIX_PATH=<Qt>/6.x/<compiler>.
-find_package(Qt6 6.8 COMPONENTS Widgets Test QUIET)
+find_package(Qt6 6.8 COMPONENTS Widgets Network Test QUIET)
 if(Qt6_FOUND)
     add_subdirectory(src/app)
     message(STATUS "LG-Flow: Qt app target enabled (lgflow_app)")

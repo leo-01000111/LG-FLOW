@@ -12,6 +12,8 @@ add_library(lgflow_app_core STATIC
     core/LogTap.hpp
     core/ResultExport.cpp
     core/ResultExport.hpp
+    core/Release.cpp
+    core/Release.hpp
     core/RunRecord.hpp
     core/EditHistory.cpp
     core/EditHistory.hpp
@@ -69,10 +71,12 @@ add_library(lgflow_app_ui STATIC
     ui/SettingsForm.hpp
     ui/Style.cpp
     ui/Style.hpp
+    ui/Updater.cpp
+    ui/Updater.hpp
     ui/WindowFrame.cpp
     ui/WindowFrame.hpp
 )
-target_link_libraries(lgflow_app_ui PUBLIC lgflow_app_core Qt6::Widgets)
+target_link_libraries(lgflow_app_ui PUBLIC lgflow_app_core Qt6::Widgets Qt6::Network)
 if(WIN32)
     target_link_libraries(lgflow_app_ui PRIVATE dwmapi shell32 user32)
 endif()
@@ -86,7 +90,8 @@ endif()
 # Beside lgflow and lgflow_ui.
 set_target_properties(lgflow_app PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${PROJECT_BINARY_DIR})
 # Lets the exe find cases/ when started from another directory.
-target_compile_definitions(lgflow_app PRIVATE LGFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+target_compile_definitions(lgflow_app PRIVATE LGFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+                           LGFLOW_VERSION="${PROJECT_VERSION}")
 target_link_libraries(lgflow_app PRIVATE lgflow_app_ui)
 
 qt_add_resources(lgflow_app lgflow_fonts

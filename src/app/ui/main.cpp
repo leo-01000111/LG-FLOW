@@ -22,6 +22,7 @@
 #include "ui/CentrePane.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/Style.hpp"
+#include "ui/Updater.hpp"
 
 #include <QApplication>
 #include <QCommandLineParser>
@@ -29,7 +30,9 @@
 #include <QEventLoop>
 #include <QFileInfo>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPainter>
+#include <QProcess>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTreeWidget>
@@ -184,9 +187,11 @@ int main(int argc, char* argv[])
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName("LG-Flow");
     QCoreApplication::setApplicationName("LG-Flow App");
+    QCoreApplication::setApplicationVersion(LGFLOW_VERSION);
 
     QCommandLineParser options;
     options.addHelpOption();
+    options.addVersionOption();
     options.addOption({"screenshot", "Developer: render the window to a PNG and exit.", "file"});
     options.addOption({"case", "Case file to open.", "cfg"});
     options.addOption({"run", "With --screenshot: run up to this many steps.", "steps"});
@@ -212,9 +217,24 @@ int main(int argc, char* argv[])
     if (options.isSet("screenshot"))
         return screenshot(options);
 
-    MainWindow window(findCasesRoot(), true);
-    window.show();
-    if (options.isSet("case"))
-        window.openCase(options.value("case"));
-    return app.exec();
+    Updater::runsTwice();  // from now on other windows know of this one
+    QString installer;
+    bool    reopen = false;
+    int     code   = 0;
+    {
+        MainWindow window(findCasesRoot(), true);
+        window.show();
+        if (options.isSet("case"))
+            window.openCase(options.value("case"));
+        code      = app.exec();
+        installer = window.updater().installOnExit();
+        reopen    = window.updater().reopens();
+    }
+    // The solver has stopped as well by now, so no file is in use. With another window still
+    // open the update waits for the next time.
+    if (!installer.isEmpty() && !Updater::runsTwice()
+        && !QProcess::startDetached(installer, installerArguments(reopen)))
+        QMessageBox::warning(nullptr, "Update",
+                             "The installer could not be started. It is in " + installer);
+    return code;
 }

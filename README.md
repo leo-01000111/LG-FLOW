@@ -24,7 +24,7 @@ laminar flow in 3D.
 | [Eigen3](https://eigen.tuxfamily.org) | no minimum set in `find_package` | Linear algebra: sparse LU, conjugate gradient |
 | [Gmsh](https://gmsh.info) | 4.x | Meshes around shapes (optional) |
 | [GoogleTest](https://github.com/google/googletest) | no minimum set in `find_package` | Unit tests (required by the build) |
-| [Qt](https://www.qt.io) | 6.8 or newer, Widgets only | Desktop app (`lgflow_app`), optional |
+| [Qt](https://www.qt.io) | 6.8 or newer, Widgets and Network | Desktop app (`lgflow_app`), optional |
 | [SFML](https://www.sfml-dev.org) | 3.x | Older GUI (`lgflow_ui`), optional |
 
 The compiler versions in the table are the ones the project was developed
@@ -704,6 +704,14 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\package.ps1
 ```
 
 The installer and a zip are written to `build\package`.
+
+### Updates
+
+Once a day an installed copy asks GitHub for the newest release, and offers to install it now, when
+the app closes, or not at all. The download is checked against the checksum GitHub lists before it
+runs. GitHub sees the version of LG-Flow and nothing else about the app. The daily check can be
+turned off in Preferences, which also has "Look now". The zip cannot update itself and opens the
+download page instead. Versions up to 0.6.0 have to be updated by hand once.
 
 ## Older GUI (`lgflow_ui`)
 

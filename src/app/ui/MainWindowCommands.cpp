@@ -5,6 +5,7 @@
 #include "ui/CommandPalette.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/SettingsForm.hpp"
+#include "ui/Updater.hpp"
 
 #include <QAbstractButton>
 #include <QComboBox>
@@ -134,6 +135,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     command("Show or hide the case tree", [this] { m_treeToggle->toggle(); }, "panel left");
     command("Show or hide the lower pane", [this] { m_dockToggle->toggle(); }, "panel bottom");
     command("Show or hide the settings pane", [this] { m_formToggle->toggle(); }, "panel right");
+    command("Look for a new version", [this] { m_updater->check(true); }, "update upgrade");
     command("Open preferences", [this] { choosePreferences(); }, "settings appearance");
 
     for (int k = 0; k < m_cases->count(); ++k)

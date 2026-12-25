@@ -6,6 +6,11 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.6.0.
 
 ## [Unreleased]
 
+### Added
+
+- The app looks for a new version once a day and can install it, on Windows, right away or when it
+  closes. Can be turned off in Preferences.
+
 ## [0.6.0] - 2026-12-25
 
 ### Added

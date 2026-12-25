@@ -12,16 +12,21 @@ enum class Appearance
     DARK
 };
 
-/** @brief Appearance and colour set, applied as soon as they are picked. */
+/** @brief Appearance, colour set and updates, applied as soon as they are picked. */
 class PreferencesDialog : public QDialog
 {
     Q_OBJECT
 
 public:
     /** @brief Shows the current choices. */
-    PreferencesDialog(Appearance appearance, PaletteId palette, QWidget* parent = nullptr);
+    PreferencesDialog(Appearance appearance, PaletteId palette, bool findUpdates,
+                      QWidget* parent = nullptr);
 
 signals:
     void appearanceChosen(Appearance appearance);
     void paletteChosen(PaletteId palette);
+    /** @brief Whether to look for a new version every day. */
+    void findUpdatesChosen(bool on);
+    /** @brief Look for a new version now. */
+    void updateWanted();
 };

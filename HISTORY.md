@@ -1310,3 +1310,15 @@ Rules:
 - Summary:
   - `mesh.dimensions = 3` runs `VolumeNavierStokesSolver` on a mesh file or a box (`BoxMesher`).
     `result.vtk` opens in ParaView; `forces.csv` gets z columns. The app refuses these cases.
+
+## 2026-12-25 (Europe/Warsaw) - Updates in the App
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `Updater` reads the newest GitHub release, downloads the installer and checks size and SHA-256.
+    main() starts it only after the window and the solver thread are gone, and not while the same
+    copy is open in another window (`Updater::runsTwice`).
+  - The installer takes `/relaunch=1` to open the app again after a silent run.
+  - Tried on Windows with test installers 9.0.0 and 9.1.0 from a local server: update now, update on
+    close, and a second open window. Not tried: a copy installed for all users.
+  - The 3D view will use VTK.

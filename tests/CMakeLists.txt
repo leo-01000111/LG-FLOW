@@ -80,7 +80,7 @@ if(TARGET lgflow_app_core)
     gtest_discover_tests(lgflow_app_tests)
 
     # Clicks and key presses on the real window, without a screen.
-    add_executable(lgflow_app_ui_tests test_app_window.cpp)
+    add_executable(lgflow_app_ui_tests test_app_window.cpp test_app_updater.cpp)
     target_compile_definitions(lgflow_app_ui_tests PRIVATE
         LGFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
     target_link_libraries(lgflow_app_ui_tests PRIVATE

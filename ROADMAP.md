@@ -105,6 +105,7 @@ integrated title bar and a Windows installer (`packaging/windows/`) followed the
 
 - [ ] **Use it on a real screen for a while** (high-DPI, the Open, Save and Export
       dialogs) and collect what is awkward. **S**
+- [x] **Updates:** done 2026-12-25. The app finds new releases and runs their installer.
 - [ ] **Sign the installer**, so that Windows does not warn about it. Needs a certificate,
       which costs money (*ask first*). **S**
 - [ ] **Remove `lgflow_ui` and SFML** once Leon is happy with the app. **S**
@@ -200,11 +201,10 @@ are not planned.
       and forces.
 - [ ] **Heat, turbulence and wall layers in 3D**, with the benchmarks of stages 1 to 3. **L**
 - [ ] **Several cores** for assembly, gradients and the linear solvers. **M**
-- [ ] **3D view** in the app (see below). **L**
+- [ ] **3D view** in the app, with VTK (BSD licence [8], chosen 2026-12-25). **L**
 
 ### To decide
 
-- **3D view** (stage 4). VTK (BSD licence [8]) or own OpenGL code.
 - **Structures** (stage 6). Own finite elements, or CalculiX run in the background.
 
 ### Sources

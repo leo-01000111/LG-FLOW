@@ -3,6 +3,8 @@
 #include "ui/Style.hpp"
 
 #include <QButtonGroup>
+#include <QCheckBox>
+#include <QCoreApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -57,7 +59,8 @@ private:
 };
 }  // namespace
 
-PreferencesDialog::PreferencesDialog(Appearance appearance, PaletteId palette, QWidget* parent)
+PreferencesDialog::PreferencesDialog(Appearance appearance, PaletteId palette, bool findUpdates,
+                                     QWidget* parent)
     : QDialog(parent)
 {
     setWindowTitle("Preferences");
@@ -103,6 +106,25 @@ PreferencesDialog::PreferencesDialog(Appearance appearance, PaletteId palette, Q
         connect(card, &QPushButton::clicked, this, [this, id] { emit paletteChosen(id); });
     }
     layout->addLayout(cards);
+
+    auto* updates = makeOwned<QLabel>("Updates");
+    updates->setProperty("role", "title");
+    layout->addWidget(updates);
+    auto* find = makeOwned<QHBoxLayout>();
+    auto* daily = makeOwned<QCheckBox>("Look for a new version once a day");
+    daily->setObjectName("findUpdates");
+    daily->setChecked(findUpdates);
+    connect(daily, &QCheckBox::toggled, this, &PreferencesDialog::findUpdatesChosen);
+    find->addWidget(daily);
+    find->addStretch(1);
+    auto* version = makeOwned<QLabel>("Version " + QCoreApplication::applicationVersion());
+    version->setProperty("role", "secondary");
+    find->addWidget(version);
+    auto* look = makeOwned<QPushButton>("Look now");
+    look->setAutoDefault(false);
+    connect(look, &QPushButton::clicked, this, &PreferencesDialog::updateWanted);
+    find->addWidget(look);
+    layout->addLayout(find);
 
     auto* bottom = makeOwned<QHBoxLayout>();
     bottom->addStretch(1);

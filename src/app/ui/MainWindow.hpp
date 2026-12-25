@@ -26,6 +26,7 @@ class QProgressBar;
 class QPushButton;
 class QSplitter;
 class SettingsForm;
+class Updater;
 
 /** @brief The workbench: case tree, flow view, settings, residuals and status. */
 class MainWindow : public QMainWindow
@@ -74,6 +75,9 @@ public:
 
     /** @brief Shows every so many steps of a run instead of what time allows; 0 undoes it. */
     void showEvery(int steps);
+
+    /** @brief Looks for new versions of the app. */
+    [[nodiscard]] Updater& updater() const { return *m_updater; }
 
     void setAppearance(Appearance appearance);
     void setColours(PaletteId palette);
@@ -196,6 +200,8 @@ private:
     RunRecord     m_pending;         ///< The active run.
     int           m_runNumber{0};
     int           m_shownRun{0};
+    Updater*      m_updater{nullptr};
+    QLabel*       m_updateLabel{nullptr};
     QLabel*       m_stateLabel{nullptr};
     QLabel*       m_stepLabel{nullptr};
     QLabel*       m_residualLabel{nullptr};

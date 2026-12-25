@@ -8,6 +8,7 @@
 #include "ui/ResidualPlot.hpp"
 #include "ui/SettingsForm.hpp"
 #include "ui/Style.hpp"
+#include "ui/Updater.hpp"
 #include "ui/Widgets.hpp"
 
 #include <QApplication>
@@ -103,6 +104,10 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
     layout->addWidget(buildFooter());
     setCentralWidget(root);
     m_search = makeOwned<CommandPalette>(root);
+    m_updater = makeOwned<Updater>(Updater::Source::github(), this);
+    connect(m_updater, &Updater::status, m_updateLabel, &QLabel::setText);
+    if (m_persistent)
+        m_updater->checkIfDue();
     buildShortcuts();
     restoreLayout();
 
@@ -328,9 +333,12 @@ QWidget* MainWindow::buildFooter()
     layout->addWidget(m_residualLabel);
     layout->addWidget(m_timeLabel);
     layout->addStretch(1);
+    m_updateLabel = label(QString(), "secondary");
+    layout->addWidget(m_updateLabel);
     layout->addWidget(m_meshLabel);
     layout->addWidget(m_reLabel);
-    for (QLabel* l : {m_stateLabel, m_stepLabel, m_residualLabel, m_timeLabel, m_meshLabel, m_reLabel})
+    for (QLabel* l : {m_stateLabel, m_stepLabel, m_residualLabel, m_timeLabel, m_meshLabel, m_reLabel,
+                      m_updateLabel})
         l->setStyleSheet("font-size: 13px;");
     return bar;
 }
@@ -773,9 +781,18 @@ QString MainWindow::userFolder() const
 
 PreferencesDialog* MainWindow::createPreferences()
 {
-    auto* dialog = makeOwned<PreferencesDialog>(m_appearance, m_palette, this);
+    auto* dialog = makeOwned<PreferencesDialog>(
+        m_appearance, m_palette, !m_persistent || m_updater->automatic(), this);
     connect(dialog, &PreferencesDialog::appearanceChosen, this, &MainWindow::setAppearance);
     connect(dialog, &PreferencesDialog::paletteChosen, this, &MainWindow::setColours);
+    connect(dialog, &PreferencesDialog::findUpdatesChosen, this, [this](bool on) {
+        if (m_persistent)
+            m_updater->setAutomatic(on);
+    });
+    connect(dialog, &PreferencesDialog::updateWanted, this, [this, dialog] {
+        dialog->accept();
+        m_updater->check(true);
+    });
     return dialog;
 }
 
