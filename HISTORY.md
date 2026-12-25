@@ -1357,4 +1357,11 @@ Rules:
   - Gradients are summed in local numbers. The results are identical bit for bit.
   - The coarse multigrid levels are kept between iterations until a solve needs 3 iterations more
     than with new ones (`AlgebraicMultigrid::update`).
-  - Eigen's own OpenMP support gave nothing, so several cores need loops of our own.
+  - After that, solving the temperature takes 40 % of a run with 110 592 cells, about 70 BiCGSTAB
+    steps each time. Tried without a gain worth having: an incomplete LU preconditioner (slower),
+    `solver.alpha_t` 0.95 and looser inner solves (about 10 % each).
+  - Eigen's own OpenMP support made that solve about 1.5 times faster with 4 to 8 threads on a
+    Ryzen 7 7730U, which is limited by its memory, and the whole run hardly at all.
+- Risks/TODOs:
+  - Several cores: the loops over faces and cells need threads of our own to gain more. Multigrid for
+    the temperature could gain more than threads.
