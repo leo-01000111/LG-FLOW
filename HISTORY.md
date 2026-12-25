@@ -1243,3 +1243,26 @@ Rules:
     time they needed that option. The 0.5.0 downloads lack them.
 - Risks/TODOs:
   - `BoundaryCondition::collectCellsOfType` is now only used by its tests.
+
+## 2026-12-25 (Europe/Warsaw) - Limited Extrapolation at Curved Walls
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - Linear upwind diverged on NASA's bump: in thin cells on a curved wall the step from a cell
+    centre to a face centre crosses several layers. `LeastSquaresGradient::safeShare` now cuts
+    the step there. The flat plate and the NACA 0012 are unchanged to the printed digits, or to
+    1e-5 in drag and 1e-4 in lift.
+
+## 2026-12-25 (Europe/Warsaw) - Multigrid
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `AlgebraicMultigrid`: smoothed aggregation as the preconditioner of conjugate gradients.
+    `solver.pressure_solver = auto` uses it above 40 000 cells.
+  - Pressure matrix alone, measured with other programs running: 2D, 160 000 cells 0.3 s
+    against 0.82 s; 3D, 91 000 cells 0.25 s against 68 s with the direct solver.
+  - Whole iteration in 2D: 145 ms against 188 ms on 62 500 cells, 349 ms against 500 ms on
+    122 500 cells.
+- Risks/TODOs:
+  - Each pressure solve leaves 1e-4 of the mass imbalance, where the direct solver leaves
+    round-off.

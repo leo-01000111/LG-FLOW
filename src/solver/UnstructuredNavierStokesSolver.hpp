@@ -4,6 +4,7 @@
 #include "io/VTKWriter.hpp"
 #include "mesh/UnstructuredField.hpp"
 #include "mesh/UnstructuredMesh.hpp"
+#include "solver/AlgebraicMultigrid.hpp"
 #include "solver/TurbulenceModel.hpp"
 #include "solver/FaceGeometry.hpp"
 #include "solver/HeatTransfer.hpp"
@@ -28,7 +29,8 @@
  *   2. pressure correction from the Rhie-Chow face fluxes;
  *   3. correction of fluxes, velocity and pressure.
  *
- * The face fluxes are stored, and conserve mass to round-off after step 3. The converged
+ * The face fluxes are stored. After step 3 they conserve mass to round-off with the direct
+ * pressure solver, and to 1e-4 of the imbalance before it with multigrid. The converged
  * solution does not depend on the relaxation factors or, in a steady run, on any time step.
  *
  * - Diffusion: over-relaxed non-orthogonal correction (Jasak 1996, PhD thesis, sec. 3.3.1.3).
@@ -42,7 +44,8 @@
  * Config keys: `mesh.file` (Gmsh 2.x ASCII), or a shape (see ShapeMesher), or `mesh.Nx`,
  * `mesh.Ny`, `mesh.Lx` and `mesh.Ly` for a plain rectangle; `solver.{rho,nu,alpha_u,alpha_p}`,
  * `solver.convection_scheme` (`linear_upwind` by default), `solver.tolerance`,
- * `solver.tolerance_continuity`, `solver.time_scheme` (`steady` or `bdf2`), `solver.dt` and
+ * `solver.tolerance_continuity`, `solver.pressure_solver` (`direct`, `multigrid`, or `auto`:
+ * multigrid above 40 000 cells), `solver.time_scheme` (`steady` or `bdf2`), `solver.dt` and
  * `solver.max_inner` (bdf2 only), `output.dir`, `output.vtk_interval`, and for every patch
  * of the mesh `bc.<patch>.type` (a wall if absent for the patch `shape`) with `.value_x` (or `.value`) and `.value_y`.
  *
@@ -211,6 +214,20 @@ private:
 
     bool      m_hasOutlet{false};
     VTKWriter m_vtkWriter;
+
+    enum class PressureMethod
+    {
+        AUTO,
+        DIRECT,
+        MULTIGRID
+    };
+
+    /// Solution of the pressure correction equation with the chosen method.
+    [[nodiscard]] Eigen::VectorXd solvePressure(const AlgebraicMultigrid::Matrix& matrix,
+                                                const Eigen::VectorXd&            imbalance);
+
+    PressureMethod     m_pressureMethod{PressureMethod::AUTO};
+    AlgebraicMultigrid m_multigrid;
 
     /// The pattern of the pressure matrix never changes, so it is analysed once.
     Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> m_pressureSolver;

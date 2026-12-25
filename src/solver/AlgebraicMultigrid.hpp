@@ -1,0 +1,76 @@
+#pragma once
+
+#include <Eigen/Dense>
+#include <Eigen/Sparse>
+#include <memory>
+#include <optional>
+#include <vector>
+
+/**
+ * @brief Conjugate gradients with an algebraic multigrid preconditioner.
+ *
+ * For the symmetric positive definite matrices of a pressure correction, on any mesh and in
+ * any number of dimensions: only the matrix is used. Smoothed aggregation, Vanek, Mandel and
+ * Brezina (1996), Computing 56, 179-196: cells that are strongly coupled are grouped, each
+ * group becomes one unknown of the next level, and the interpolation back is smoothed once.
+ * One V-cycle with a Gauss-Seidel sweep before and after is the preconditioner.
+ */
+class AlgebraicMultigrid
+{
+public:
+    using Matrix = Eigen::SparseMatrix<double, Eigen::RowMajor>;
+
+    /** @brief Solution and the number of iterations it took. */
+    struct Result
+    {
+        Eigen::VectorXd x;
+        int             iterations{0};
+    };
+
+    /**
+     * @brief Prepares the levels for a matrix.
+     *
+     * The groups are kept from the call before while the size is the same, so a matrix whose
+     * coefficients changed is prepared faster; regroup() drops them.
+     * @param matrix Symmetric positive definite, both triangles stored.
+     * @throws std::invalid_argument if it is not square, or has a diagonal entry that is not
+     *         positive and finite.
+     */
+    void compute(const Matrix& matrix);
+
+    /** @brief Makes the next compute() choose its groups again. */
+    void regroup();
+
+    /**
+     * @brief Solves A x = b from x = 0.
+     * @param rhs           Right-hand side.
+     * @param reduction     Stops once |b − A x| is below this times |b|.
+     * @param maxIterations Largest number of iterations.
+     * @return Nothing if the reduction was not reached.
+     * @throws std::logic_error before compute(), std::invalid_argument for a wrong size.
+     */
+    [[nodiscard]] std::optional<Result> solve(const Eigen::VectorXd& rhs, double reduction,
+                                              int maxIterations) const;
+
+    /** @brief Number of levels, the given matrix included. */
+    [[nodiscard]] int numLevels() const;
+
+private:
+    using Direct = Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>>;
+
+    struct Level
+    {
+        Matrix           matrix;
+        Eigen::VectorXd  diagonal;
+        Matrix           prolongation;  ///< From the next level; empty on the last.
+        Matrix           restriction;   ///< Its transpose.
+        std::vector<int> group;         ///< Unknown of the next level for each row.
+        int              numGroups{0};
+    };
+
+    /// One V-cycle for A x = b, from x = 0.
+    void cycle(std::size_t level, const Eigen::VectorXd& rhs, Eigen::VectorXd& x) const;
+
+    std::vector<Level>      m_levels;
+    std::unique_ptr<Direct> m_coarsest;
+};

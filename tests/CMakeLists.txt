@@ -21,6 +21,7 @@ add_executable(lgflow_tests
     test_unstructured_solver.cpp
     test_eddy_viscosity.cpp
     test_k_omega_sst.cpp
+    test_algebraic_multigrid.cpp
     test_least_squares_gradient.cpp
     test_heat_transfer.cpp
     test_shape_mesher.cpp

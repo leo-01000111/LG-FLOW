@@ -186,6 +186,16 @@ are not planned.
 - [x] **k-omega SST:** done 2026-12-25, on the flat plate and the NACA 0012.
 - [x] **Remove the experimental model** of the structured solver: done 2026-12-25.
 
+### Stage 4 in detail
+
+- [x] **Multigrid:** done 2026-12-25 for the pressure of the unstructured solver
+      (`solver.pressure_solver`). One solve for 91 000 cells in three dimensions takes 0.25 s;
+      factorising that matrix takes 68 s.
+- [ ] **3D meshes:** tetrahedra, hexahedra and wedges, read from Gmsh. **M**
+- [ ] **The solver in three dimensions**, checked on a 3D lid-driven cavity. **L**
+- [ ] **Several cores** for assembly, gradients and the linear solvers. **M**
+- [ ] **3D view** in the app (see below). **L**
+
 ### To decide
 
 - **3D view** (stage 4). VTK (BSD licence [8]) or own OpenGL code.

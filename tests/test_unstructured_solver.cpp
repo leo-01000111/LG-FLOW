@@ -158,6 +158,24 @@ TEST(UnstructuredSolver, Cavity_Steady_ForcesBalanceAndIgnoreRelaxation)
     EXPECT_NEAR(lids[0] / lids[1], 1.0, 1e-6);
 }
 
+TEST(UnstructuredSolver, Cavity_Multigrid_MatchesTheDirectSolver)
+{
+    std::vector<double> lids;
+    for (const std::string method : {"direct", "multigrid"})
+    {
+        Config config = steadyConfig(0.01);
+        config.set("solver.pressure_solver", method);
+        for (const std::string side : {"left", "right", "bottom"})
+            setPatch(config, side, "WALL");
+        setPatch(config, "top", "WALL", 1.0);
+        UnstructuredNavierStokesSolver solver(config);
+        solver.initialize(testmesh::rectangle(16, 16, 1.0, 1.0, Cells::TRIANGLES, 0.2));
+        converge(solver);
+        lids.push_back(named(solver.wallForces(), "top").viscous.x());
+    }
+    EXPECT_NEAR(lids[0] / lids[1], 1.0, 1e-6);
+}
+
 // Decaying Taylor-Green vortex with free-slip walls: u = sin x cos y e^(-2 nu t). The time
 // error is the difference from a run with a much smaller step on the same mesh.
 TEST(UnstructuredSolver, TaylorGreen_SmallerStep_IsSecondOrderInTime)
@@ -217,6 +235,7 @@ TEST(UnstructuredSolver, Constructor_BadSettings_Throw)
     EXPECT_THROW(with("solver.alpha_u", "1.5"), std::invalid_argument);
     EXPECT_THROW(with("solver.convection_scheme", "central"), std::invalid_argument);
     EXPECT_THROW(with("solver.time_scheme", "rk4"), std::invalid_argument);
+    EXPECT_THROW(with("solver.pressure_solver", "magic"), std::invalid_argument);
 }
 
 TEST(GmshReader, Read_TwoCellFile_KeepsCellsAndPatches)

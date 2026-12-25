@@ -277,6 +277,7 @@ conflicts.
 | `mesh.file` | none | Path to a Gmsh `.msh` file (format 2, ASCII) of triangles and quadrilaterals |
 | `solver.rho`, `solver.nu`, `solver.tolerance`, `solver.tolerance_continuity`, `solver.alpha_u`, `solver.alpha_p` | as above | Same meaning as in the structured solver |
 | `solver.convection_scheme` | `linear_upwind` | `linear_upwind` (second order) or `upwind` (first order) |
+| `solver.pressure_solver` | `auto` | Unstructured solver: `direct`, `multigrid`, or `auto` (multigrid above 40 000 cells) |
 | `solver.time_scheme` | `steady` | `steady`, or `bdf2` for a time-accurate run (second-order backward differences) |
 | `solver.dt` | `0.01` | Time step, `bdf2` only |
 | `solver.max_inner` | `50` | Most iterations per time step, `bdf2` only |

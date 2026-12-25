@@ -69,6 +69,7 @@ set(FLOWCORE_SOURCES
     src/io/GmshReader.cpp
     src/solver/LeastSquaresGradient.cpp
     src/solver/EddyViscosity.cpp
+    src/solver/AlgebraicMultigrid.cpp
     src/solver/KOmegaSst.cpp
     src/solver/TurbulenceModel.cpp
     src/solver/FaceGeometry.cpp

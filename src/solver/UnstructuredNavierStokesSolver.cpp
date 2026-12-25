@@ -55,6 +55,13 @@ void require(bool ok, const char* message)
         throw std::invalid_argument(std::string("UnstructuredNavierStokesSolver: ") + message);
 }
 
+/// Up to this size `auto` factorises the pressure matrix, which is faster there.
+constexpr Eigen::Index DIRECT_MAX_CELLS = 40000;
+
+/// Multigrid leaves this share of the mass imbalance; the next iteration sees the rest.
+constexpr double PRESSURE_REDUCTION = 1e-4;
+constexpr int    PRESSURE_MAX_STEPS = 60;
+
 std::size_t at(int index) { return static_cast<std::size_t>(index); }
 }  // namespace
 
@@ -93,6 +100,15 @@ UnstructuredNavierStokesSolver::UnstructuredNavierStokesSolver(const Config& con
         toUpper(config.get<std::string>("solver.time_scheme", std::string("steady")));
     require(time == "STEADY" || time == "BDF2", "solver.time_scheme must be steady or bdf2");
     m_timeScheme = time == "BDF2" ? TimeScheme::BDF2 : TimeScheme::STEADY;
+
+    const std::string pressure =
+        toUpper(config.get<std::string>("solver.pressure_solver", std::string("auto")));
+    require(pressure == "AUTO" || pressure == "DIRECT" || pressure == "MULTIGRID",
+            "solver.pressure_solver must be auto, direct or multigrid");
+    m_pressureMethod = pressure == "DIRECT"      ? PressureMethod::DIRECT
+                       : pressure == "MULTIGRID" ? PressureMethod::MULTIGRID
+                                                 : PressureMethod::AUTO;
+
     if (HeatTransfer::isEnabled(config))
         m_heat.emplace(config, m_convection == Convection::LINEAR_UPWIND);
     m_turbulence = TurbulenceModel::create(config, m_convection == Convection::LINEAR_UPWIND);
@@ -178,6 +194,7 @@ void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh,
     m_oldVelocity.clear();
     m_oldFluxExcess.clear();
     m_patternKnown  = false;
+    m_multigrid.regroup();
     m_iteration     = 0;
     m_timeStep      = 0;
     m_velResidual   = 1.0;
@@ -467,6 +484,33 @@ void UnstructuredNavierStokesSolver::solveMomentum()
         (*m_velocity)[CellId{c}] += Eigen::Vector2d(dx[c], dy[c]);
 }
 
+Eigen::VectorXd
+UnstructuredNavierStokesSolver::solvePressure(const AlgebraicMultigrid::Matrix& matrix,
+                                              const Eigen::VectorXd&            imbalance)
+{
+    if (m_pressureMethod == PressureMethod::MULTIGRID
+        || (m_pressureMethod == PressureMethod::AUTO && matrix.rows() > DIRECT_MAX_CELLS))
+    {
+        m_multigrid.compute(matrix);
+        if (auto found = m_multigrid.solve(imbalance, PRESSURE_REDUCTION, PRESSURE_MAX_STEPS))
+            return std::move(found->x);
+        // The coefficients may have moved too far from those the groups were chosen for.
+        m_multigrid.regroup();
+        m_multigrid.compute(matrix);
+        if (auto found = m_multigrid.solve(imbalance, PRESSURE_REDUCTION, PRESSURE_MAX_STEPS))
+            return std::move(found->x);
+        Logger::get().warn("Multigrid did not converge, solving the pressure directly");
+    }
+    const Eigen::SparseMatrix<double> byColumn = matrix;
+    if (!m_patternKnown)
+        m_pressureSolver.analyzePattern(byColumn);
+    m_patternKnown = true;
+    m_pressureSolver.factorize(byColumn);
+    if (m_pressureSolver.info() != Eigen::Success)
+        throw std::runtime_error("UnstructuredNavierStokesSolver: pressure matrix is singular");
+    return m_pressureSolver.solve(imbalance);
+}
+
 void UnstructuredNavierStokesSolver::correctPressure()
 {
     const int N = m_mesh.numCells();
@@ -496,8 +540,8 @@ void UnstructuredNavierStokesSolver::correctPressure()
             conductance[at(f)] = k;
             diagonal[at(P)] += k;
             diagonal[at(Q)] += k;
-            // LDLT reads the lower triangle.
-            entries.emplace_back(std::max(P, Q), std::min(P, Q), -k);
+            entries.emplace_back(P, Q, -k);
+            entries.emplace_back(Q, P, -k);
             imbalance[Q] += m_flux[at(f)];
         }
         else if (m_faceType[at(f)] == BoundaryType::OUTLET)
@@ -526,15 +570,9 @@ void UnstructuredNavierStokesSolver::correctPressure()
         diagonal[0] *= 2.0;
     for (int c = 0; c < N; ++c)
         entries.emplace_back(c, c, diagonal[at(c)]);
-    Eigen::SparseMatrix<double> matrix(N, N);
+    AlgebraicMultigrid::Matrix matrix(N, N);
     matrix.setFromTriplets(entries.begin(), entries.end());
-    if (!m_patternKnown)
-        m_pressureSolver.analyzePattern(matrix);
-    m_patternKnown = true;
-    m_pressureSolver.factorize(matrix);
-    if (m_pressureSolver.info() != Eigen::Success)
-        throw std::runtime_error("UnstructuredNavierStokesSolver: pressure matrix is singular");
-    const Eigen::VectorXd correction = m_pressureSolver.solve(imbalance);
+    const Eigen::VectorXd correction = solvePressure(matrix, imbalance);
     if (!correction.allFinite())
         throw std::runtime_error("UnstructuredNavierStokesSolver: non-finite pressure correction");
 

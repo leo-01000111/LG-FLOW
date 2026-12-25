@@ -10,6 +10,7 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.5.0.
 
 - The k-omega SST turbulence model (`solver.turbulence = SST`, `turbulence.intensity`), compared
   with NASA's flat plate and NACA 0012.
+- A multigrid pressure solver for meshes above 40 000 cells (`solver.pressure_solver`).
 
 ### Removed
 
