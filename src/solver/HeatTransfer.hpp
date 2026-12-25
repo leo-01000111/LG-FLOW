@@ -1,8 +1,7 @@
 #pragma once
 
 #include "core/BoundaryCondition.hpp"
-#include "mesh/UnstructuredField.hpp"
-#include "mesh/UnstructuredMesh.hpp"
+#include "mesh/MeshTraits.hpp"
 #include "solver/FaceGeometry.hpp"
 #include "solver/LeastSquaresGradient.hpp"
 #include "utils/Config.hpp"
@@ -19,7 +18,7 @@
 struct WallHeat
 {
     std::string wall;        ///< Patch name.
-    double      heat{0.0};   ///< Per metre of depth [W/m], positive into the fluid.
+    double      heat{0.0};   ///< Positive into the fluid: [W] in 3D, [W/m] of depth in 2D.
 };
 
 /**
@@ -35,7 +34,7 @@ struct WallHeat
  *
  * Config keys: `heat.enabled`, `heat.conductivity` [W/(m K)], `heat.specific_heat`
  * [J/(kg K)], `heat.expansion` β [1/K], `heat.reference_temperature` T₀ [K] (also the initial
- * temperature), `heat.gravity_x` and `heat.gravity_y` [m/s²], `solver.alpha_t`, and per patch
+ * temperature), `heat.gravity_x`, `heat.gravity_y` and in 3D `heat.gravity_z` [m/s²], `solver.alpha_t`, and per patch
  * `bc.<patch>.temperature` [K] or, on a wall, `bc.<patch>.heat_flux` [W/m²] into the fluid. A
  * wall with neither is insulated, and an inlet brings fluid at T₀ by default. Optionally
  * `bc.<patch>.thermal` (insulated, temperature, heat_flux or solid) names the condition of a
@@ -45,13 +44,20 @@ struct WallHeat
  * whose boundary faces match those of the fluid. Both sides share the temperature of these
  * faces, which follows from equal heat flux, and are solved in one matrix. Its keys are
  * `solid.conductivity` [W/(m K)], `solid.density` [kg/m³], `solid.specific_heat` [J/(kg K)]
- * and `solid.heat_source` [W/m³].
+ * and `solid.heat_source` [W/m³]. The solver has such a body in 2D only.
  *
  * Reference: Ferziger, Perić & Street (2020) sec. 1.7.5 and 10.
  */
-class HeatTransfer
+template <int Dim>
+class HeatTransferIn
 {
 public:
+    using Mesh   = typename MeshTraits<Dim>::Mesh;
+    using Face   = typename MeshTraits<Dim>::Face;
+    using Vector = typename MeshTraits<Dim>::Vector;
+    template <typename T>
+    using CellField = typename MeshTraits<Dim>::template Field<T>;
+
     /** @brief True if the case has `heat.enabled = true`. */
     [[nodiscard]] static bool isEnabled(const Config& config);
 
@@ -60,7 +66,7 @@ public:
      * @param linearUpwind Second-order convection instead of plain upwind.
      * @throws std::invalid_argument on invalid values.
      */
-    HeatTransfer(const Config& config, bool linearUpwind);
+    HeatTransferIn(const Config& config, bool linearUpwind);
 
     /**
      * @brief Reads the conditions of the patches and sets T₀ everywhere.
@@ -71,15 +77,15 @@ public:
      * @param solid     Mesh of the solid body; needed if a patch is `solid`. Copied.
      * @throws std::invalid_argument on contradicting or missing conditions.
      */
-    void initialize(const UnstructuredMesh& mesh, std::span<const FaceGeometry> geometry,
+    void initialize(const Mesh& mesh, std::span<const FaceGeometryIn<Dim>> geometry,
                     std::span<const BoundaryType> faceTypes, bool steady,
-                    const UnstructuredMesh* solid = nullptr);
+                    const Mesh* solid = nullptr);
 
     /** @brief True if `bc.shape.thermal = solid`, so that the shape needs a mesh inside. */
     [[nodiscard]] static bool hasSolid(const Config& config);
 
     /** @brief Sets the temperature, for example as the initial state of a transient run. */
-    void setTemperature(const UnstructuredField<double>& temperature);
+    void setTemperature(const CellField<double>& temperature);
 
     /**
      * @brief Solves the equation once with the given flow.
@@ -92,25 +98,25 @@ public:
     void storeOldState();
 
     /** @brief Buoyant acceleration in a cell [m/s²]. */
-    [[nodiscard]] Eigen::Vector2d buoyancy(CellId cell) const;
+    [[nodiscard]] Vector buoyancy(CellId cell) const;
 
     /** @brief Change of the last solve() relative to T − T₀. */
     [[nodiscard]] double residual() const;
 
     /** @brief Temperature [K]. */
-    [[nodiscard]] const UnstructuredField<double>& temperature() const;
+    [[nodiscard]] const CellField<double>& temperature() const;
 
     /** @brief Temperature at a point of a cell, from the cell value and its gradient. */
-    [[nodiscard]] double temperatureAt(CellId cell, const Eigen::Vector2d& point) const;
+    [[nodiscard]] double temperatureAt(CellId cell, const Vector& point) const;
 
     /** @brief Mesh of the solid body; null without one. */
-    [[nodiscard]] const UnstructuredMesh* solidMesh() const;
+    [[nodiscard]] const Mesh* solidMesh() const;
 
     /** @brief Temperature of the solid body [K]. @throws std::logic_error without one. */
-    [[nodiscard]] const UnstructuredField<double>& solidTemperature() const;
+    [[nodiscard]] const CellField<double>& solidTemperature() const;
 
     /** @brief Temperature at a point of a cell of the solid body. */
-    [[nodiscard]] double solidTemperatureAt(CellId cell, const Eigen::Vector2d& point) const;
+    [[nodiscard]] double solidTemperatureAt(CellId cell, const Vector& point) const;
 
     /** @brief Heat through every WALL patch of the fluid. */
     [[nodiscard]] std::vector<WallHeat> wallHeat() const;
@@ -122,8 +128,8 @@ private:
     /// The fluid, or the solid body.
     struct Region
     {
-        const UnstructuredMesh*       mesh{nullptr};
-        std::span<const FaceGeometry> geometry;
+        const Mesh*       mesh{nullptr};
+        std::span<const FaceGeometryIn<Dim>> geometry;
         double conductivity{0.0};  ///< [W/(m K)].
         double capacity{0.0};      ///< ρ c_p [J/(m³ K)].
         double source{0.0};        ///< [W/m³].
@@ -132,10 +138,10 @@ private:
         std::vector<Condition> condition;
         std::vector<double>    faceTemperature;  ///< Where it is given or shared [K].
         std::vector<double>    faceFlux;         ///< Inwards [W/m²].
-        std::optional<LeastSquaresGradient>               gradientOf;
-        std::optional<UnstructuredField<double>>          temperature;
-        std::optional<UnstructuredField<Eigen::Vector2d>> gradient;
-        std::vector<UnstructuredField<double>>            old;  ///< Newest first, at most two.
+        std::optional<LeastSquaresGradientIn<Dim>>               gradientOf;
+        std::optional<CellField<double>>          temperature;
+        std::optional<CellField<Vector>> gradient;
+        std::vector<CellField<double>>            old;  ///< Newest first, at most two.
     };
 
     /// Reads the patches of one region. Returns whether a temperature is given somewhere.
@@ -152,20 +158,24 @@ private:
     double          m_expansion{0.0034};
     double          m_reference{293.15};
     double          m_alpha{1.0};
-    Eigen::Vector2d m_gravity{0.0, -9.81};
+    Vector          m_gravity{Vector::Zero()};
     double          m_residual{1.0};
 
     Region                           m_fluid;
     Region                           m_solidSettings;  ///< Only the material.
     std::optional<Region>            m_solid;
-    std::optional<UnstructuredMesh>  m_solidMesh;
-    std::vector<FaceGeometry>        m_solidGeometry;
+    std::optional<Mesh>  m_solidMesh;
+    std::vector<FaceGeometryIn<Dim>>        m_solidGeometry;
     std::vector<std::pair<int, int>> m_shared;  ///< Fluid face and solid face.
     std::vector<BoundaryType>        m_faceType;
 };
 
+using HeatTransfer = HeatTransferIn<2>;
+
 /**
- * @brief Writes the wall heat as CSV: wall, heat_w_per_m.
+ * @brief Writes the wall heat as CSV: wall and heat_w_per_m, or heat_w in 3D.
+ * @param dimensions 2 or 3; only changes the heading.
  * @throws std::runtime_error if the file cannot be written.
  */
-void writeWallHeat(const std::filesystem::path& path, std::span<const WallHeat> heat);
+void writeWallHeat(const std::filesystem::path& path, std::span<const WallHeat> heat,
+                   int dimensions = 2);

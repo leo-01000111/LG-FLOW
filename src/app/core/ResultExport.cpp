@@ -31,6 +31,11 @@ std::filesystem::path forcesFile(const QString& folder)
 {
     return QDir(folder).filePath("forces.csv").toStdWString();
 }
+
+std::filesystem::path heatFile(const QString& folder)
+{
+    return QDir(folder).filePath("heat.csv").toStdWString();
+}
 }  // namespace
 
 void exportResults(const QString& folder, const FlowSnapshot& snapshot,
@@ -46,17 +51,23 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
         const VolumeMesh&   mesh   = *result.mesh;
         UnstructuredField<double, VolumeMesh>          pressure(mesh, 0.0);
         UnstructuredField<Eigen::Vector3d, VolumeMesh> velocity(mesh, Eigen::Vector3d::Zero());
+        UnstructuredField<double, VolumeMesh>          temperature(mesh, 0.0);
+        const bool                                     heated = !result.temperature.empty();
         for (int c = 0; c < mesh.numCells(); ++c)
         {
             const auto k        = static_cast<std::size_t>(c);
             pressure[CellId{c}] = result.pressure.at(k);
             velocity[CellId{c}] = {result.velocity[0].at(k), result.velocity[1].at(k),
                                    result.velocity[2].at(k)};
+            if (heated)
+                temperature[CellId{c}] = result.temperature.at(k);
         }
         writer.write(QDir(folder).filePath("result.vtk").toLocal8Bit().toStdString(), mesh,
-                     pressure, velocity);
+                     pressure, velocity, heated ? &temperature : nullptr);
         writeHistory(folder, residuals);
         writeWallForces(forcesFile(folder), result.forces);
+        if (!snapshot.heat.empty())
+            writeWallHeat(heatFile(folder), snapshot.heat, 3);
         return;
     }
 
@@ -79,6 +90,5 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
     writeHistory(folder, residuals);
     writeWallForces(forcesFile(folder), snapshot.forces);
     if (!snapshot.heat.empty())
-        writeWallHeat(std::filesystem::path(QDir(folder).filePath("heat.csv").toStdWString()),
-                      snapshot.heat);
+        writeWallHeat(heatFile(folder), snapshot.heat);
 }

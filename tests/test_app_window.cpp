@@ -629,6 +629,29 @@ TEST(AppWindow, CubeCase_AfterARun_ShowsTheVolumeAndItsForces)
     EXPECT_FALSE(window->findChild<QPushButton*>("field:w")->isVisible());
 }
 
+TEST(AppWindow, HeatedCube_AfterARun_OffersTheTemperatureAndTheHeat)
+{
+    const auto window = openWindow();
+    ASSERT_TRUE(window->openCase(casesRoot() + "/heated_cube/case_ra1e5.cfg"));
+    for (const char* n : {"mesh.Nx", "mesh.Ny", "mesh.Nz"})
+        window->setSetting(n, "6");
+    runSteps(*window, 5);
+    auto* temperature = window->findChild<QPushButton*>("field:temperature");
+    ASSERT_TRUE(temperature->isVisible());
+    temperature->click();
+    auto* forces = window->findChild<QTreeWidget*>("forces");
+    EXPECT_EQ(forces->headerItem()->text(7), "Heat, W");
+    EXPECT_FALSE(forces->isColumnHidden(7));
+    QTemporaryDir dir;
+    ASSERT_TRUE(window->exportTo(dir.filePath("out")));
+    QFile heat(dir.filePath("out/heat.csv"));
+    ASSERT_TRUE(heat.open(QIODevice::ReadOnly | QIODevice::Text));
+    EXPECT_TRUE(heat.readLine().startsWith("wall,heat_w\n"));
+    QFile fields(dir.filePath("out/result.vtk"));
+    ASSERT_TRUE(fields.open(QIODevice::ReadOnly | QIODevice::Text));
+    EXPECT_TRUE(fields.readAll().contains("SCALARS temperature"));
+}
+
 TEST(VolumeScene, Render_BoxAlone_IsDrawnAndTurns)
 {
     if (!VolumeScene::isAvailable())

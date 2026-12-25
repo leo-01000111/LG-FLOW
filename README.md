@@ -13,7 +13,7 @@ The structured-grid solver is the main code path. It has unit tests, a
 manufactured-solution order test, and validation against Ghia et al. (1982) and
 plane Poiseuille flow. A second solver runs on unstructured meshes of triangles and
 quadrilaterals and is checked against the DFG cylinder benchmark. It also has heat and turbulence, and
-laminar flow in 3D.
+laminar flow with heat in 3D.
 
 ## Dependencies
 
@@ -287,7 +287,7 @@ conflicts.
 | `solver.max_inner` | `50` | Most iterations per time step, `bdf2` only |
 | `solver.max_iter` | `1000` | Iterations, or time steps with `bdf2` |
 | `output.dir`, `output.vtk_interval` | as above | Same meaning as above |
-| `mesh.dimensions` | `2` | `3` for a 3D case: `mesh.file` with tetrahedra, pyramids, prisms or hexahedra, or a box of `mesh.Nx`, `mesh.Ny`, `mesh.Nz` cells and size `mesh.Lx`, `mesh.Ly`, `mesh.Lz` with the patches `left`, `right`, `bottom`, `top`, `back` and `front`. Laminar flow only, without heat or `PARABOLIC_INLET`; velocities also have `.value_z` |
+| `mesh.dimensions` | `2` | `3` for a 3D case: `mesh.file` with tetrahedra, pyramids, prisms or hexahedra, or a box of `mesh.Nx`, `mesh.Ny`, `mesh.Nz` cells and size `mesh.Lx`, `mesh.Ly`, `mesh.Lz` with the patches `left`, `right`, `bottom`, `top`, `back` and `front`. Laminar flow only, with or without heat, and no `PARABOLIC_INLET`; velocities also have `.value_z` |
 | `bc.<patch>.type`, `.value` or `.value_x`, `.value_y` | none | `<patch>` is the Gmsh physical group name (for example `inlet`, `wall_top`). Types: `WALL`, `INLET`, `PARABOLIC_INLET` (the value is the mean velocity), `OUTLET` (pressure 0), `SYMMETRY` |
 
 Every patch of the mesh needs a condition. A run writes `result.vtk`, `history.csv` and
@@ -334,7 +334,7 @@ With `heat.enabled = true` the solver also computes the temperature, and warm fl
 | `heat.specific_heat` | `1` | Specific heat at constant pressure [J/(kg K)] |
 | `heat.expansion` | `0.0034` | Thermal expansion coefficient [1/K] |
 | `heat.reference_temperature` | `293.15` | Temperature at the start, at which there is no buoyancy [K] |
-| `heat.gravity_x`, `heat.gravity_y` | `0`, `-9.81` | Gravity [m/s²] |
+| `heat.gravity_x`, `heat.gravity_y`, `heat.gravity_z` | `0`, `-9.81`, `0` | Gravity [m/s²]; z in 3D only |
 | `solver.alpha_t` | `1` | Temperature under-relaxation, in (0, 1] |
 | `bc.<patch>.temperature` | none | Temperature of a wall or of the fluid at an inlet [K] |
 | `bc.<patch>.heat_flux` | none | Heat through a wall into the fluid [W/m²] |
@@ -345,7 +345,7 @@ With `heat.enabled = true` the solver also computes the temperature, and warm fl
 | `solid.heat_source` | `0` | Heat made inside the solid [W/m³] |
 
 A wall with no thermal key is insulated, and an inlet brings fluid at the reference
-temperature. `lgflow` writes the heat through every wall to `heat.csv` [W per metre of depth].
+temperature. `lgflow` writes the heat through every wall to `heat.csv` [W per metre of depth, in 3D W].
 The pressure is then relative to the hydrostatic pressure at the reference temperature.
 Viscous heating is neglected.
 
@@ -666,6 +666,23 @@ CTest `CubeCavity`, slow. LG-Flow solves half the cube with symmetry in the midd
 | 400 | 16 384 | -0.2302 | -0.2298 | -0.3855 | -0.3769 |
 | 1000 | 55 296 | -0.2763 | -0.2745 | -0.4385 | -0.4295 |
 
+### Heated cube, 3D
+
+Air (Pr = 0.71) in a cube with a warm and a cold side wall and four insulated sides, compared
+with the average Nusselt numbers of Tric, Labrosse and Betrouni (2000), Int. J. Heat Mass
+Transfer 43, 4043-4056, as quoted by
+[Wang, Sadat and Prax (2012)](https://arxiv.org/abs/1809.02502). CTest `HeatedCube`, slow. The
+cells are thinner at the walls, and LG-Flow solves half the cube with symmetry in the middle.
+
+| Ra | Cells per side | LG-Flow | Reference |
+|---|---|---|---|
+| 10³ | 20 | 1.0697 | 1.0700 |
+| 10⁴ | 40 | 2.0526 | 2.0542 |
+| 10⁵ | 40 | 4.3371 | 4.3371 |
+| 10⁶ | 48 | 8.6682 | 8.6407 |
+
+At Ra = 10⁶ the solution did not settle with 20 or 40 cells per side. With 56 it gives 8.6607.
+
 ## Desktop app (`lgflow_app`)
 
 `lgflow_app` is the Qt 6 app. It opens the structured cases under `cases/` or any
@@ -738,6 +755,7 @@ unstructured solver or the turbulence cases.
 | `cases/channel_flow/case.cfg` | structured | 64 x 16 plane channel, Re = 100 (based on mean velocity and height), `PARABOLIC_INLET` on the left, `OUTLET` on the right |
 | `cases/flat_plate/case.cfg` | unstructured | Turbulent boundary layer, 5 million per metre |
 | `cases/cube_cavity/case.cfg` | unstructured, 3D | Cube with a moving lid, Re = 100, 24 cells per side |
+| `cases/heated_cube/case_ra1e5.cfg` | unstructured, 3D | Air in a cube with a warm and a cold side wall, Ra = 10⁵, 32 cells per side |
 | `cases/airfoil/case.cfg` | unstructured | Turbulent flow around a NACA 0012 at Re = 1 million |
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |
@@ -797,7 +815,7 @@ generated from the `mesh.*` keys instead.
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
 | Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`), lift and drag over a bump within 2 % (`Bump`) |
-| Three dimensions | Laminar flow on tetrahedra, pyramids, prisms and hexahedra, in `lgflow`; the desktop app does not offer it yet. Cube with a moving lid within 2.5 % of published values (`CubeCavity`) |
+| Three dimensions | Laminar flow and heat on tetrahedra, pyramids, prisms and hexahedra. The desktop app runs boxes; mesh files need `lgflow`. Cube with a moving lid within 2.5 % of published values (`CubeCavity`), heated cube within 0.4 % (`HeatedCube`) |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 
 `HISTORY.md` is the engineering log, with one entry per change. Open work and

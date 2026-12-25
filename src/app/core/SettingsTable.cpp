@@ -140,6 +140,8 @@ std::vector<Setting> buildSettings()
              UNBOUNDED, false, "Acceleration of gravity to the right."),
         real("heat.gravity_y", "heat", "Buoyancy", "Gravity y", "m/s²", "-9.81", -UNBOUNDED,
              UNBOUNDED, false, "Acceleration of gravity upwards, so it is normally negative."),
+        real("heat.gravity_z", "heat", "Buoyancy", "Gravity z", "m/s²", "0", -UNBOUNDED,
+             UNBOUNDED, false, "Acceleration of gravity to the front."),
         derived("=ra", "heat", "Buoyancy", "Rayleigh number", "",
                 "Strength of buoyancy against viscosity and conduction, from the largest "
                 "temperature difference and the height of the domain, or of the shape if there is "
@@ -195,8 +197,7 @@ std::vector<Setting> buildSettings()
                             -UNBOUNDED, UNBOUNDED, false, "Velocity in y on this boundary."));
         rows.push_back(real(prefix + "value_z", side, "Condition", "Speed to the front", "m/s", "0",
                             -UNBOUNDED, UNBOUNDED, false, "Velocity in z on this boundary."));
-        if (side != "back" && side != "front")
-            addThermal(side);
+        addThermal(side);
     }
 
     const std::vector<Setting> solution{

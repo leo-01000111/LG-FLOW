@@ -200,14 +200,14 @@ TEST(CaseDocument, Dimensions_3D_ShowsTheThirdDirectionAndHidesWhatIsMissing)
     EXPECT_FALSE(visible("mesh.Nz"));
     EXPECT_FALSE(visible("bc.back.type"));
     EXPECT_FALSE(visible("bc.top.value_z"));
-    EXPECT_TRUE(visible("heat.enabled"));
+    EXPECT_FALSE(visible("bc.back.thermal"));
 
     document.setValue("mesh.dimensions", "3");
     EXPECT_TRUE(document.is3D());
     EXPECT_TRUE(visible("mesh.Nz"));
     EXPECT_TRUE(visible("bc.back.type"));
     EXPECT_TRUE(visible("bc.top.value_z"));
-    EXPECT_FALSE(visible("heat.enabled"));
+    EXPECT_TRUE(visible("heat.enabled"));
     EXPECT_FALSE(visible("shape.type"));
     EXPECT_FALSE(visible("solver.turbulence"));
 
@@ -219,6 +219,27 @@ TEST(CaseDocument, Dimensions_3D_ShowsTheThirdDirectionAndHidesWhatIsMissing)
     EXPECT_TRUE(document.problem(*SettingsTable::find("bc.back.type")).isEmpty());
     document.setValue("bc.top.value_z", "1");
     EXPECT_NEAR(document.largestBoundarySpeed(), std::sqrt(2.0), 1e-12);
+}
+
+TEST(CaseDocument, Heat_In3D_ReachesEverySideAndTheThirdDirection)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/heated_cube/case_ra1e5.cfg");
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_NEAR(document.value("=ra").toDouble() / 1e5, 1.0, 0.01);
+    EXPECT_TRUE(document.isVisible(*SettingsTable::find("heat.gravity_z")));
+    // The same temperatures on the back and the front.
+    for (const char* side : {"left", "right"})
+        document.setValue(QString("bc.%1.thermal").arg(side), "insulated");
+    EXPECT_FALSE(document.problems().empty());
+    document.setValue("bc.back.thermal", "temperature");
+    document.setValue("bc.back.temperature", "298.15");
+    document.setValue("bc.front.thermal", "temperature");
+    document.setValue("bc.front.temperature", "288.15");
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_NEAR(document.value("=ra").toDouble() / 1e5, 1.0, 0.01);
+    document.setValue("mesh.dimensions", "2");
+    EXPECT_FALSE(document.isVisible(*SettingsTable::find("heat.gravity_z")));
 }
 
 TEST(CaseDocument, Load_ShippedCube_HasNoProblems)

@@ -66,13 +66,20 @@ void runVolume(const Config& config)
     solver.run(config.get<int>("solver.max_iter", 1000));
 
     const std::string outDir = config.get<std::string>("output.dir", "output");
-    VTKWriter().write(outDir + "/result.vtk", solver.mesh(), solver.pressure(),
-                      solver.velocity());
+    const HeatTransferIn<3>* heat = solver.heat();
+    VTKWriter().write(outDir + "/result.vtk", solver.mesh(), solver.pressure(), solver.velocity(),
+                      heat ? &heat->temperature() : nullptr);
     const std::vector<WallForceIn<3>> forces = solver.wallForces();
     for (const WallForceIn<3>& f : forces)
         Logger::get().info(std::format("Force on the {} wall [N]: x {:.6g}, y {:.6g}, z {:.6g}",
                                        f.wall, f.total().x(), f.total().y(), f.total().z()));
     writeWallForces(outDir + "/forces.csv", forces);
+    if (heat)
+    {
+        for (const WallHeat& w : heat->wallHeat())
+            Logger::get().info(std::format("Heat from the {} wall [W]: {:.6g}", w.wall, w.heat));
+        writeWallHeat(outDir + "/heat.csv", heat->wallHeat(), 3);
+    }
     Logger::get().info("Results written to " + outDir + "/result.vtk and forces.csv");
 }
 }  // namespace

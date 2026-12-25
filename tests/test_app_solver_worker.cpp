@@ -214,3 +214,26 @@ TEST(SolverWorker, Run_Cube_SendsTheFieldsOfTheVolume)
     EXPECT_GT(*std::max_element(last.volume->velocity[0].begin(), last.volume->velocity[0].end()),
               0.1);
 }
+
+TEST(SolverWorker, Run_HeatedCube_SendsTemperatureAndHeat)
+{
+    RunRequest r = smallCavity(20);
+    r.config.set("mesh.dimensions", 3);
+    for (const char* side : {"left", "right", "bottom", "back", "front"})
+        r.config.set<std::string>(std::string("bc.") + side + ".type", "WALL");
+    for (const char* n : {"mesh.Nx", "mesh.Ny", "mesh.Nz"})
+        r.config.set(n, 5);
+    r.config.set<std::string>("heat.enabled", "true");
+    r.config.set("bc.back.temperature", 303.15);
+    r.config.set("bc.front.temperature", 283.15);
+    const Result result = runOnThread(r);
+    EXPECT_EQ(result.outcome, RunOutcome::STEP_LIMIT) << result.message.toStdString();
+    ASSERT_FALSE(result.snapshots.empty());
+    const FlowSnapshot& last = *result.snapshots.back();
+    ASSERT_TRUE(last.volume);
+    ASSERT_EQ(last.volume->temperature.size(), 125u);
+    EXPECT_GT(last.volume->temperature.front(), last.volume->temperature.back());  // back to front
+    ASSERT_EQ(last.heat.size(), 6u);
+    for (std::size_t k = 0; k < 6; ++k)
+        EXPECT_EQ(last.heat[k].wall, last.volume->forces[k].wall);  // the table relies on it
+}

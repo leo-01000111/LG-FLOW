@@ -332,9 +332,6 @@ TEST(VolumeSolver, Cavity_SymmetrySides_ApproachesTheFlatSolver)
 
 TEST(VolumeSolver, UnsupportedPhysics_Throws)
 {
-    Config heat = steadyConfig(0.01);
-    heat.set("heat.enabled", std::string("true"));
-    EXPECT_THROW(VolumeNavierStokesSolver{heat}, std::invalid_argument);
     Config turbulent = steadyConfig(0.01);
     turbulent.set("solver.turbulence", std::string("SA"));
     EXPECT_THROW(VolumeNavierStokesSolver{turbulent}, std::invalid_argument);

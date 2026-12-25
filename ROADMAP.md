@@ -199,7 +199,9 @@ are not planned.
       lid at Re = 100, 400 and 1000 within 2.5 % of Oueslati et al. (2011) (`CubeCavity`).
 - [x] **3D cases in `lgflow`:** done 2026-12-25 (`mesh.dimensions = 3`), with mesh files, boxes
       and forces.
-- [ ] **Heat, turbulence and wall layers in 3D**, with the benchmarks of stages 1 to 3. **L**
+- [x] **Heat in 3D:** done 2026-12-25. Heated cube at Ra = 10³ to 10⁶ within 0.4 % of Tric et al.
+      (2000) (`HeatedCube`). Solid bodies in 3D wait for 3D shapes.
+- [ ] **Turbulence and wall layers in 3D**, with the benchmarks of stage 2. **L**
 - [ ] **Several cores** for assembly, gradients and the linear solvers. **M**
 - [ ] **3D view** in the app, with VTK (BSD licence [8]). Boxes since 2026-12-25: slice,
       streamlines, mesh, selected side. Open: 3D mesh files, picking sides in the view. **M**

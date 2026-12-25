@@ -374,10 +374,12 @@ void VTKWriter::write(const std::string&                        filename,
 
 void VTKWriter::write(const std::string& filename, const VolumeMesh& mesh,
                       const UnstructuredField<double, VolumeMesh>&          pressureField,
-                      const UnstructuredField<Eigen::Vector3d, VolumeMesh>& velocityField)
+                      const UnstructuredField<Eigen::Vector3d, VolumeMesh>& velocityField,
+                      const UnstructuredField<double, VolumeMesh>* temperatureField)
 {
     const int cells = mesh.numCells();
-    if (pressureField.size() != cells || velocityField.size() != cells)
+    if (pressureField.size() != cells || velocityField.size() != cells
+        || (temperatureField && temperatureField->size() != cells))
         throw std::invalid_argument("VTKWriter::write(3D): field and mesh sizes differ");
     std::ofstream out(filename);
     if (!out)
@@ -422,6 +424,12 @@ void VTKWriter::write(const std::string& filename, const VolumeMesh& mesh,
     {
         const Eigen::Vector3d& u = velocityField[CellId{c}];
         out << u.x() << ' ' << u.y() << ' ' << u.z() << '\n';
+    }
+    if (temperatureField)
+    {
+        out << "SCALARS temperature double 1\nLOOKUP_TABLE default\n";
+        for (int c = 0; c < cells; ++c)
+            out << (*temperatureField)[CellId{c}] << '\n';
     }
     out.close();
     if (!out)

@@ -116,7 +116,7 @@ SimpleSolver<Dim>::SimpleSolver(const Config& config)
     if (HeatTransfer::isEnabled(config))
         m_heat.emplace(config, m_convection == Convection::LINEAR_UPWIND);
     m_turbulence = TurbulenceModel::create(config, m_convection == Convection::LINEAR_UPWIND);
-    require(Dim == 2 || (!m_heat && !m_turbulence), "heat and turbulence only work in 2D");
+    require(Dim == 2 || !m_turbulence, "turbulence only works in 2D");
     if (m_turbulence)
     {
         require(m_timeScheme == TimeScheme::STEADY,
@@ -197,11 +197,12 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
         };
         m_reach.push_back({from(face.owner), from(face.neighbour)});
     }
+    require(Dim == 2 || !solid, "a solid body only works in 2D");
+    if (m_heat)
+        m_heat->initialize(m_mesh, m_geometry, m_faceType, m_timeScheme == TimeScheme::STEADY,
+                           solid);
     if constexpr (Dim == 2)
     {
-        if (m_heat)
-            m_heat->initialize(m_mesh, m_geometry, m_faceType, m_timeScheme == TimeScheme::STEADY,
-                               solid);
         if (m_turbulence)
         {
             double speed = 0.0;
@@ -210,8 +211,6 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
             m_turbulence->initialize(m_mesh, m_geometry, m_faceType, speed);
         }
     }
-    else
-        require(!solid, "a solid body only works in 2D");
 
     m_pressure.emplace(m_mesh, 0.0);
     m_velocity.emplace(m_mesh, Vector::Zero());
@@ -257,8 +256,7 @@ void SimpleSolver<Dim>::setTemperature(const CellField<double>& temperature)
     checkInitialized("setTemperature");
     if (!m_heat)
         throw std::logic_error("UnstructuredNavierStokesSolver::setTemperature: no heat");
-    if constexpr (Dim == 2)
-        m_heat->setTemperature(temperature);
+    m_heat->setTemperature(temperature);
 }
 
 template <int Dim>
@@ -481,9 +479,8 @@ void SimpleSolver<Dim>::solveMomentum()
             diagonal[at(P)] += diffusion + std::max(-flux, 0.0);
     }
 
-    if constexpr (Dim == 2)
-        for (int c = 0; m_heat && c < N; ++c)
-            residual[at(c)] += m_mesh.cell(CellId{c}).volume * m_heat->buoyancy(CellId{c});
+    for (int c = 0; m_heat && c < N; ++c)
+        residual[at(c)] += m_mesh.cell(CellId{c}).volume * m_heat->buoyancy(CellId{c});
 
     if (m_timeScheme == TimeScheme::BDF2)
     {
@@ -686,11 +683,11 @@ void SimpleSolver<Dim>::iterate()
         m_flux[at(f)] = flux;
     }
     correctPressure();
+    if (m_heat)  // last, because it needs fluxes that conserve mass
+        m_heat->solve(m_flux,
+                      m_timeScheme == TimeScheme::BDF2 ? std::optional(m_dt) : std::nullopt);
     if constexpr (Dim == 2)
     {
-        if (m_heat)  // last, because it needs fluxes that conserve mass
-            m_heat->solve(m_flux, m_timeScheme == TimeScheme::BDF2 ? std::optional(m_dt)
-                                                                   : std::nullopt);
         if (m_turbulence)
             m_turbulence->solve(m_flux, m_velocityGradient->compute(*m_velocity, m_faceVelocity));
     }
@@ -778,11 +775,8 @@ void SimpleSolver<Dim>::run(int maxIter)
         if (k % m_vtkInterval == 0)
         {
             const std::string file = m_outputDir + "/iter_" + std::to_string(k) + ".vtk";
-            if constexpr (Dim == 2)
-                m_vtkWriter.write(file, m_mesh, *m_pressure, *m_velocity,
-                                  m_heat ? &m_heat->temperature() : nullptr);
-            else
-                m_vtkWriter.write(file, m_mesh, *m_pressure, *m_velocity);
+            m_vtkWriter.write(file, m_mesh, *m_pressure, *m_velocity,
+                              m_heat ? &m_heat->temperature() : nullptr);
         }
         if (steady && isConverged())
         {
@@ -817,7 +811,7 @@ double SimpleSolver<Dim>::temperatureResidual() const
 }
 
 template <int Dim>
-const HeatTransfer* SimpleSolver<Dim>::heat() const
+const HeatTransferIn<Dim>* SimpleSolver<Dim>::heat() const
 {
     checkInitialized("heat");
     return m_heat ? &*m_heat : nullptr;

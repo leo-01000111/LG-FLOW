@@ -8,11 +8,15 @@
 #include <QSaveFile>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
 namespace
 {
+/// Everything that can have a temperature. What a case does not have counts as hidden.
+constexpr std::array THERMAL_OBJECTS{"left", "right", "bottom", "top", "back", "front", "shape"};
+
 std::string trimmed(const std::string& s)
 {
     const auto first = s.find_first_not_of(" \t\r\n");
@@ -207,8 +211,8 @@ bool CaseDocument::isShown(const SettingObject& object) const
 {
     if (object.id == "back" || object.id == "front")
         return is3D();
-    // The 3D solver has no heat and no shapes yet, and a section is a line in a plane.
-    return !is3D() || (object.id != "shape" && object.id != "heat" && object.id != "section");
+    // The 3D solver has no shapes yet, and a section is a line in a plane.
+    return !is3D() || (object.id != "shape" && object.id != "section");
 }
 
 bool CaseDocument::isVisible(const Setting& setting) const
@@ -223,7 +227,7 @@ bool CaseDocument::isVisible(const Setting& setting) const
     const bool vx = setting.key.endsWith(".value_x");
     const bool vy = setting.key.endsWith(".value_y");
     const bool vz = setting.key.endsWith(".value_z");
-    if (vz && !is3D())
+    if ((vz || setting.key == "heat.gravity_z") && !is3D())
         return false;
     const QString shape    = value("shape.type").toLower();
     const bool    hasShape = shape != "none" && !shape.isEmpty();
@@ -324,7 +328,7 @@ QString CaseDocument::problem(const Setting& setting) const
         && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) != 0)
     {
         bool given = false;
-        for (const char* object : {"left", "right", "bottom", "top", "shape"})
+        for (const char* object : THERMAL_OBJECTS)
             given = given || givenTemperature(object).has_value();
         if (!given)
             return "Give at least one wall or inlet a temperature. Otherwise a steady run has "
@@ -514,14 +518,15 @@ QString CaseDocument::derived(const QString& key) const
     {
         double low = number("heat.reference_temperature"), high = low;
         bool   first = true;
-        for (const char* object : {"left", "right", "bottom", "top", "shape"})
+        for (const char* object : THERMAL_OBJECTS)
             if (const auto given = givenTemperature(object))
             {
                 low   = first ? *given : std::min(low, *given);
                 high  = first ? *given : std::max(high, *given);
                 first = false;
             }
-        const double gravity = std::hypot(number("heat.gravity_x"), number("heat.gravity_y"));
+        const double gravity = std::hypot(number("heat.gravity_x"), number("heat.gravity_y"),
+                                          is3D() ? number("heat.gravity_z") : 0.0);
         const double size    = characteristicSize();
         return shortNumber(gravity * std::abs(number("heat.expansion")) * (high - low)
                            * size * size * size / (nu * diffusivity));

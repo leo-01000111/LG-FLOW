@@ -64,7 +64,7 @@ struct FlowSnapshot
     double speed{0.0};  ///< Of the Reynolds number: the largest on a boundary [m/s].
     double size{1.0};  ///< Length of the Reynolds number: height of the shape or domain [m].
     std::vector<WallForce> forces;  ///< One entry per wall [N/m].
-    std::vector<WallHeat>  heat;    ///< One entry per wall [W/m]; empty without heat.
+    std::vector<WallHeat>  heat;    ///< One entry per wall [W/m], in 3D [W]; empty without heat.
     bool   solid{false};            ///< The temperature is also known inside the shape.
     double rayleigh{0.0};           ///< Of the run; 0 without heat.
     /** @brief Prepared on the solver thread so that the window does not have to. */

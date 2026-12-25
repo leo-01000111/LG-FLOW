@@ -279,7 +279,9 @@ void VolumeView::paintColourBar(QPainter& painter) const
                          std::abs(value) < 1e-12 ? QString("0") : QString::number(value, 'g', 3));
     }
     painter.drawText(QRect(bar.x() - 8, bar.y() - 26, 60, 18), Qt::AlignLeft | Qt::AlignVCenter,
-                     m_field == FieldKind::PRESSURE ? "Pa" : "m/s");
+                     m_field == FieldKind::PRESSURE      ? "Pa"
+                     : m_field == FieldKind::TEMPERATURE ? "K"
+                                                         : "m/s");
 }
 
 void VolumeView::paintAxes(QPainter& painter) const

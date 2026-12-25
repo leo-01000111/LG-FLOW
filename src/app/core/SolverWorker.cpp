@@ -138,8 +138,13 @@ void SolverWorker::run(const RunRequest& request)
                             result->velocity[axis].push_back(
                                 velocity[static_cast<Eigen::Index>(axis)]);
                         result->pressure.push_back(solver.pressure()[CellId{c}]);
+                        if (solver.heat())
+                            result->temperature.push_back(
+                                solver.heat()->temperature()[CellId{c}]);
                     }
                     result->forces  = solver.wallForces();
+                    if (solver.heat())
+                        snapshot.heat = solver.heat()->wallHeat();
                     snapshot.volume = std::move(result);
                     snapshot.lx     = request.lx;
                     snapshot.ly     = request.ly;

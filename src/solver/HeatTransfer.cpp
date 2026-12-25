@@ -27,20 +27,23 @@ void require(bool ok, const std::string& message)
 std::size_t at(int index) { return static_cast<std::size_t>(index); }
 }  // namespace
 
-bool HeatTransfer::isEnabled(const Config& config)
+template <int Dim>
+bool HeatTransferIn<Dim>::isEnabled(const Config& config)
 {
     const std::string value = config.get<std::string>("heat.enabled", std::string("false"));
     require(value == "true" || value == "false", "heat.enabled must be true or false");
     return value == "true";
 }
 
-bool HeatTransfer::hasSolid(const Config& config)
+template <int Dim>
+bool HeatTransferIn<Dim>::hasSolid(const Config& config)
 {
     return isEnabled(config)
            && config.get<std::string>("bc.shape.thermal", std::string()) == "solid";
 }
 
-HeatTransfer::HeatTransfer(const Config& config, bool linearUpwind)
+template <int Dim>
+HeatTransferIn<Dim>::HeatTransferIn(const Config& config, bool linearUpwind)
     : m_config(config), m_linearUpwind(linearUpwind)
 {
     const auto positive = [&](const char* key, double fallback) {
@@ -55,8 +58,10 @@ HeatTransfer::HeatTransfer(const Config& config, bool linearUpwind)
     m_reference          = config.get<double>("heat.reference_temperature", 293.15);
     m_alpha              = positive("solver.alpha_t", 1.0);
     require(m_alpha <= 1.0, "solver.alpha_t must be in (0, 1]");
-    m_gravity = {config.get<double>("heat.gravity_x", 0.0),
-                 config.get<double>("heat.gravity_y", -9.81)};
+    m_gravity[0] = config.get<double>("heat.gravity_x", 0.0);
+    m_gravity[1] = config.get<double>("heat.gravity_y", -9.81);
+    if constexpr (Dim == 3)
+        m_gravity[2] = config.get<double>("heat.gravity_z", 0.0);
     // Read here too, so that bad values are found before the domain is meshed.
     m_solidSettings.conductivity = positive("solid.conductivity", 1.0);
     m_solidSettings.capacity =
@@ -64,9 +69,10 @@ HeatTransfer::HeatTransfer(const Config& config, bool linearUpwind)
     m_solidSettings.source = config.get<double>("solid.heat_source", 0.0);
 }
 
-bool HeatTransfer::readPatches(Region& region, std::span<const BoundaryType> faceTypes)
+template <int Dim>
+bool HeatTransferIn<Dim>::readPatches(Region& region, std::span<const BoundaryType> faceTypes)
 {
-    const UnstructuredMesh& mesh  = *region.mesh;
+    const Mesh& mesh  = *region.mesh;
     const auto              faces = at(mesh.numFaces());
     region.condition.assign(faces, Condition::FLUX);
     region.faceTemperature.assign(faces, m_reference);
@@ -118,14 +124,16 @@ bool HeatTransfer::readPatches(Region& region, std::span<const BoundaryType> fac
     }
     region.gradientOf.emplace(mesh, known);
     region.temperature.emplace(mesh, m_reference);
-    region.gradient.emplace(mesh, Eigen::Vector2d::Zero());
+    region.gradient.emplace(mesh, Vector::Zero());
     region.old.clear();
     return anchored;
 }
 
-void HeatTransfer::initialize(const UnstructuredMesh& mesh, std::span<const FaceGeometry> geometry,
-                              std::span<const BoundaryType> faceTypes, bool steady,
-                              const UnstructuredMesh* solid)
+template <int Dim>
+void HeatTransferIn<Dim>::initialize(const Mesh&                          mesh,
+                                     std::span<const FaceGeometryIn<Dim>> geometry,
+                                     std::span<const BoundaryType> faceTypes, bool steady,
+                                     const Mesh* solid)
 {
     m_fluid.mesh     = &mesh;
     m_fluid.geometry = geometry;
@@ -150,9 +158,10 @@ void HeatTransfer::initialize(const UnstructuredMesh& mesh, std::span<const Face
     m_residual = 1.0;
 }
 
-void HeatTransfer::pairFaces()
+template <int Dim>
+void HeatTransferIn<Dim>::pairFaces()
 {
-    constexpr double SAME_POINT = 1e-6;  // relative to the face length
+    constexpr double SAME_POINT = 1e-6;  // relative to the size of the face
     std::vector<int> open;
     for (int f = m_solidMesh->numInteriorFaces(); f < m_solidMesh->numFaces(); ++f)
         if (m_solid->condition[at(f)] == Condition::SHARED)
@@ -161,10 +170,10 @@ void HeatTransfer::pairFaces()
     {
         if (m_fluid.condition[at(f)] != Condition::SHARED)
             continue;
-        const MeshFace& face  = m_fluid.mesh->face(FaceId{f});
+        const Face& face  = m_fluid.mesh->face(FaceId{f});
         const auto      match = std::find_if(open.begin(), open.end(), [&](int g) {
             return (m_solidMesh->face(FaceId{g}).centre - face.centre).norm()
-                   < SAME_POINT * face.area;
+                   < SAME_POINT * std::pow(face.area, 1.0 / (Dim - 1));
         });
         require(match != open.end(), "the meshes of the fluid and the solid do not match");
         m_shared.emplace_back(f, *match);
@@ -174,11 +183,12 @@ void HeatTransfer::pairFaces()
     require(open.empty(), "the meshes of the fluid and the solid do not match");
 }
 
-void HeatTransfer::updateSharedFaces()
+template <int Dim>
+void HeatTransferIn<Dim>::updateSharedFaces()
 {
     // k_F ∇T_F·S_F + k_S ∇T_S·S_S = 0, solved for the common face temperature.
     const auto side = [](const Region& r, int face) {
-        const FaceGeometry& g = r.geometry[at(face)];
+        const FaceGeometryIn<Dim>& g = r.geometry[at(face)];
         const CellId        P = r.mesh->face(FaceId{face}).owner;
         const double        direct = r.conductivity * g.diffusion;
         return std::pair{direct, direct * (*r.temperature)[P]
@@ -194,7 +204,8 @@ void HeatTransfer::updateSharedFaces()
     }
 }
 
-void HeatTransfer::setTemperature(const UnstructuredField<double>& temperature)
+template <int Dim>
+void HeatTransferIn<Dim>::setTemperature(const CellField<double>& temperature)
 {
     require(m_fluid.temperature && temperature.size() == m_fluid.temperature->size(),
             "setTemperature: wrong number of cells");
@@ -204,15 +215,16 @@ void HeatTransfer::setTemperature(const UnstructuredField<double>& temperature)
     *m_fluid.gradient = m_fluid.gradientOf->compute(*m_fluid.temperature, m_fluid.faceTemperature);
 }
 
-double HeatTransfer::diffusiveFlux(const Region& region, int face)
+template <int Dim>
+double HeatTransferIn<Dim>::diffusiveFlux(const Region& region, int face)
 {
-    const MeshFace&     f        = region.mesh->face(FaceId{face});
-    const FaceGeometry& g        = region.geometry[at(face)];
+    const Face&     f        = region.mesh->face(FaceId{face});
+    const FaceGeometryIn<Dim>& g        = region.geometry[at(face)];
     const auto&         T        = *region.temperature;
     const auto&         gradient = *region.gradient;
     if (face < region.mesh->numInteriorFaces())
     {
-        const Eigen::Vector2d mean =
+        const Vector mean =
             (1.0 - g.weight) * gradient[f.owner] + g.weight * gradient[f.neighbour];
         return region.conductivity
                * (g.diffusion * (T[f.neighbour] - T[f.owner]) + mean.dot(g.oblique));
@@ -224,7 +236,8 @@ double HeatTransfer::diffusiveFlux(const Region& region, int face)
               + gradient[f.owner].dot(g.oblique));
 }
 
-void HeatTransfer::solve(std::span<const double> flux, std::optional<double> timeStep)
+template <int Dim>
+void HeatTransferIn<Dim>::solve(std::span<const double> flux, std::optional<double> timeStep)
 {
     std::vector<Region*> regions{&m_fluid};
     if (m_solid)
@@ -240,11 +253,11 @@ void HeatTransfer::solve(std::span<const double> flux, std::optional<double> tim
     Eigen::VectorXd                     residual = Eigen::VectorXd::Zero(N);  // [W/m]
     for (const Region* r : regions)
     {
-        const UnstructuredMesh& mesh = *r->mesh;
+        const Mesh& mesh = *r->mesh;
         const auto&             T    = *r->temperature;
         for (int f = 0; f < mesh.numFaces(); ++f)
         {
-            const MeshFace& face      = mesh.face(FaceId{f});
+            const Face& face      = mesh.face(FaceId{f});
             const int       P         = r->offset + toInt(face.owner);
             const double    F         = r == &m_fluid ? r->capacity * flux[at(f)] : 0.0;
             const double    diffusive = diffusiveFlux(*r, f);
@@ -348,7 +361,8 @@ void HeatTransfer::solve(std::span<const double> flux, std::optional<double> tim
     m_residual = change.norm() / std::max(std::sqrt(excess), TINY);
 }
 
-void HeatTransfer::storeOldState()
+template <int Dim>
+void HeatTransferIn<Dim>::storeOldState()
 {
     for (Region* r : {&m_fluid, m_solid ? &*m_solid : nullptr})
     {
@@ -360,42 +374,50 @@ void HeatTransfer::storeOldState()
     }
 }
 
-Eigen::Vector2d HeatTransfer::buoyancy(CellId cell) const
+template <int Dim>
+auto HeatTransferIn<Dim>::buoyancy(CellId cell) const -> Vector
 {
     return -m_expansion * ((*m_fluid.temperature)[cell] - m_reference) * m_gravity;
 }
 
-double HeatTransfer::residual() const { return m_residual; }
+template <int Dim>
+double HeatTransferIn<Dim>::residual() const { return m_residual; }
 
-const UnstructuredField<double>& HeatTransfer::temperature() const { return *m_fluid.temperature; }
+template <int Dim>
+auto HeatTransferIn<Dim>::temperature() const -> const CellField<double>& { return *m_fluid.temperature; }
 
-double HeatTransfer::temperatureAt(CellId cell, const Eigen::Vector2d& point) const
+template <int Dim>
+double HeatTransferIn<Dim>::temperatureAt(CellId cell, const Vector& point) const
 {
     return (*m_fluid.temperature)[cell]
            + (*m_fluid.gradient)[cell].dot(point - m_fluid.mesh->cell(cell).centre);
 }
 
-const UnstructuredMesh* HeatTransfer::solidMesh() const
+template <int Dim>
+auto HeatTransferIn<Dim>::solidMesh() const -> const Mesh*
 {
     return m_solidMesh ? &*m_solidMesh : nullptr;
 }
 
-const UnstructuredField<double>& HeatTransfer::solidTemperature() const
+template <int Dim>
+auto HeatTransferIn<Dim>::solidTemperature() const -> const CellField<double>&
 {
     if (!m_solidMesh)
         throw std::logic_error("HeatTransfer: there is no solid body");
     return *m_solid->temperature;
 }
 
-double HeatTransfer::solidTemperatureAt(CellId cell, const Eigen::Vector2d& point) const
+template <int Dim>
+double HeatTransferIn<Dim>::solidTemperatureAt(CellId cell, const Vector& point) const
 {
     return solidTemperature()[cell]
            + (*m_solid->gradient)[cell].dot(point - m_solidMesh->cell(cell).centre);
 }
 
-std::vector<WallHeat> HeatTransfer::wallHeat() const
+template <int Dim>
+std::vector<WallHeat> HeatTransferIn<Dim>::wallHeat() const
 {
-    const UnstructuredMesh& mesh = *m_fluid.mesh;
+    const Mesh& mesh = *m_fluid.mesh;
     std::vector<WallHeat>   result;
     for (int p = 0; p < mesh.numPatches(); ++p)
     {
@@ -410,12 +432,16 @@ std::vector<WallHeat> HeatTransfer::wallHeat() const
     return result;
 }
 
-void writeWallHeat(const std::filesystem::path& path, std::span<const WallHeat> heat)
+void writeWallHeat(const std::filesystem::path& path, std::span<const WallHeat> heat,
+                   int dimensions)
 {
     std::ofstream out(path);
-    out << "wall,heat_w_per_m\n" << std::scientific << std::setprecision(8);
+    out << (dimensions == 3 ? "wall,heat_w\n" : "wall,heat_w_per_m\n") << std::scientific << std::setprecision(8);
     for (const WallHeat& w : heat)
         out << w.wall << ',' << w.heat << '\n';
     if (!out)
         throw std::runtime_error("writeWallHeat: cannot write '" + path.string() + "'");
 }
+
+template class HeatTransferIn<2>;
+template class HeatTransferIn<3>;

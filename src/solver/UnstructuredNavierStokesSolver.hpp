@@ -22,8 +22,8 @@
 /**
  * @brief SIMPLE solver for incompressible flow on unstructured meshes in 2 or 3 dimensions.
  *
- * Collocated finite volumes. Shapes, plain rectangles, heat, turbulence and parabolic inlets
- * only work in 2D. One iteration:
+ * Collocated finite volumes. Shapes, solid bodies, turbulence and parabolic inlets only work
+ * in 2D. One iteration:
  *   1. momentum predictor: implicit upwind convection and diffusion, with the rest of the
  *      second-order scheme on the right-hand side (deferred correction);
  *   2. pressure correction from the Rhie-Chow face fluxes;
@@ -141,7 +141,7 @@ public:
     /** @brief Pressure at a point of a cell, from the cell value and its gradient. */
     [[nodiscard]] double pressureAt(CellId cell, const Vector& point) const;
     /** @brief The temperature equation; null without `heat.enabled`. */
-    [[nodiscard]] const HeatTransfer* heat() const;
+    [[nodiscard]] const HeatTransferIn<Dim>* heat() const;
     /** @brief The turbulence model; null in laminar flow. */
     [[nodiscard]] const TurbulenceModel* turbulence() const;
     /** @brief The mesh in use. */
@@ -209,7 +209,7 @@ private:
     std::vector<double>                 m_flux;
     std::optional<LeastSquaresGradientIn<Dim>> m_velocityGradient;
     std::optional<LeastSquaresGradientIn<Dim>> m_pressureGradient;
-    std::optional<HeatTransfer>         m_heat;
+    std::optional<HeatTransferIn<Dim>>  m_heat;
     /// From the owner and the neighbour of an interior face to its centre, cut to what is safe
     /// to extrapolate over.
     std::vector<std::array<Vector, 2>> m_reach;

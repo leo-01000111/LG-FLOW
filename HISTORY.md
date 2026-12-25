@@ -1334,3 +1334,17 @@ Rules:
     MSVC in Debug, uses `VolumeSceneStub.cpp`: the case runs and exports, but has no picture.
 - Risks/TODOs:
   - 3D mesh files are refused in the app. VTK adds 71 MB of DLLs before compression.
+
+## 2026-12-25 (Europe/Warsaw) - Heat in 3D
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `HeatTransfer` is now `HeatTransferIn<2>`, and `HeatTransferIn<3>` serves the 3D solver with
+    the same schemes. `writeWallHeat` takes the number of dimensions for its heading.
+  - `HeatedCube`: average Nusselt numbers at Ra = 10³ to 10⁶ within 0.4 %. At Ra = 10⁶ the residuals
+    never settled with 20 or 40 cells per side; with 48 and 56 they do in about 300 iterations.
+  - The CI run of the 3D view hung for 80 minutes in the window test, on a machine with OpenGL 1.1.
+    The app now checks the OpenGL version itself before VTK does.
+- Risks/TODOs:
+  - Temperatures in the 3D view are means of the cells around a node, so at a wall they are a
+    little off the wall temperature.

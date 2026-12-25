@@ -89,10 +89,11 @@ public:
                const UnstructuredField<Eigen::Vector2d>&   velocityField,
                const UnstructuredField<double>*            temperatureField = nullptr);
 
-    /** @brief The same for a 3D mesh, without a temperature. */
+    /** @brief The same for a 3D mesh. */
     void write(const std::string& filename, const VolumeMesh& mesh,
                const UnstructuredField<double, VolumeMesh>&          pressureField,
-               const UnstructuredField<Eigen::Vector3d, VolumeMesh>& velocityField);
+               const UnstructuredField<Eigen::Vector3d, VolumeMesh>& velocityField,
+               const UnstructuredField<double, VolumeMesh>* temperatureField = nullptr);
 
 private:
     VtkFormat m_format{VtkFormat::ASCII};  ///< Structured-mesh encoding

@@ -180,6 +180,7 @@ void BottomPane::setForces(const FlowSnapshot* snapshot)
         m_forces->setColumnHidden(columns[2], !volume);
     m_forces->headerItem()->setText(1, volume ? "Force x, N" : "Force x, N/m");
     m_forces->headerItem()->setText(2, volume ? "Force y, N" : "Force y, N/m");
+    m_forces->headerItem()->setText(HEAT_COLUMN, volume ? "Heat, W" : "Heat, W/m");
 
     const bool heated = snapshot && !snapshot->heat.empty() && count > 0;
     m_forces->setColumnHidden(HEAT_COLUMN, !heated);

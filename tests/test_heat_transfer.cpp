@@ -1,4 +1,5 @@
 #include "TestMeshes.hpp"
+#include "mesh/BoxMesher.hpp"
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "solver/HeatTransfer.hpp"
@@ -34,7 +35,8 @@ Config insulatedBox()
     return c;
 }
 
-std::map<std::string, double> heatOf(const UnstructuredNavierStokesSolver& solver)
+template <int Dim>
+std::map<std::string, double> heatOf(const SimpleSolver<Dim>& solver)
 {
     std::map<std::string, double> result;
     for (const WallHeat& w : solver.heat()->wallHeat())
@@ -42,7 +44,8 @@ std::map<std::string, double> heatOf(const UnstructuredNavierStokesSolver& solve
     return result;
 }
 
-int iterateToConvergence(UnstructuredNavierStokesSolver& solver, int most)
+template <int Dim>
+int iterateToConvergence(SimpleSolver<Dim>& solver, int most)
 {
     int count = 0;
     while (count < most && (count == 0 || !solver.isConverged()))
@@ -167,6 +170,62 @@ TEST(HeatTransfer, Buoyancy_HeatedCavity_TurnsClockwise)
     const auto heat = heatOf(solver);
     EXPECT_NEAR(heat.at("left") / (0.0375 * 10.0), 1.12, 0.02);  // more than conduction
     EXPECT_NEAR(heat.at("left"), -heat.at("right"), 1e-4);
+}
+
+// Uneven cells of a 2 m x 1 m x 0.5 m box, with the heat crossing its shortest side.
+TEST(VolumeHeatTransfer, Solve_SlabAcrossZ_IsExact)
+{
+    Config c = insulatedBox();
+    c.set("bc.back.type", "WALL");
+    c.set("bc.front.type", "WALL");
+    c.set("bc.back.temperature", 310.0);
+    c.set("bc.front.heat_flux", -4.0);
+    VolumeNavierStokesSolver solver(c);
+    solver.initialize(boxMesh(std::vector{0.0, 0.5, 2.0}, std::vector{0.0, 0.3, 1.0},
+                              std::vector{0.0, 0.05, 0.2, 0.3, 0.5}));
+    ASSERT_LT(iterateToConvergence(solver, 200), 200);
+    for (int k = 0; k < solver.mesh().numCells(); ++k)  // dT/dz = q/k = -20 K/m
+        EXPECT_NEAR(solver.heat()->temperature()[CellId{k}],
+                    310.0 - 20.0 * solver.mesh().cell(CellId{k}).centre.z(), 1e-5);
+    const auto heat = heatOf(solver);
+    EXPECT_NEAR(heat.at("back"), 4.0 * 2.0, 1e-5);  // on 2 m²
+    EXPECT_NEAR(heat.at("front"), -4.0 * 2.0, 1e-12);
+    EXPECT_NEAR(heat.at("top"), 0.0, 1e-12);
+}
+
+// The same cube turned so that gravity points along each axis gives the same flow.
+TEST(VolumeHeatTransfer, Buoyancy_AnyDirectionOfGravity_GivesTheSameHeat)
+{
+    const std::array<std::array<const char*, 3>, 3> ways{{{"gravity_y", "left", "right"},
+                                                          {"gravity_z", "bottom", "top"},
+                                                          {"gravity_x", "back", "front"}}};
+    std::array<double, 3> heat{};
+    for (std::size_t k = 0; k < 3; ++k)
+    {
+        Config c = insulatedBox();
+        c.set("bc.back.type", "WALL");
+        c.set("bc.front.type", "WALL");
+        c.set("solver.nu", 0.00842);  // Ra = 10 000, Pr = 0.71
+        c.set("heat.conductivity", 0.01187);
+        c.set("heat.specific_heat", 1.0);
+        c.set("heat.expansion", 0.1);
+        c.set(std::string("heat.") + ways[k][0], -1.0);
+        c.set(std::string("bc.") + ways[k][1] + ".temperature", 305.0);
+        c.set(std::string("bc.") + ways[k][2] + ".temperature", 295.0);
+        c.set("solver.tolerance", 1e-7);
+        c.set("mesh.dimensions", 3);
+        for (const char* n : {"mesh.Nx", "mesh.Ny", "mesh.Nz"})
+            c.set(n, 10);
+        VolumeNavierStokesSolver solver(c);
+        solver.initialize();
+        ASSERT_LT(iterateToConvergence(solver, 1000), 1000);
+        const auto walls = heatOf(solver);
+        heat[k]          = walls.at(ways[k][1]) / (0.01187 * 10.0);
+        EXPECT_NEAR(walls.at(ways[k][1]), -walls.at(ways[k][2]), 1e-4);
+    }
+    EXPECT_NEAR(heat[0], 2.05, 0.25);  // too coarse for more; HeatedCube compares properly
+    EXPECT_NEAR(heat[1], heat[0], 1e-4);
+    EXPECT_NEAR(heat[2], heat[0], 1e-4);
 }
 
 TEST(HeatTransfer, Initialize_BadConditions_Throws)

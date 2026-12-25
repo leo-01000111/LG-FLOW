@@ -71,6 +71,7 @@ struct VolumeScene::Parts
     vtkNew<vtkUnstructuredGrid> grid;
     vtkNew<vtkDoubleArray>      velocity;  // of the nodes
     vtkNew<vtkDoubleArray>      pressure;
+    vtkNew<vtkDoubleArray>      temperature;  // 0 without heat
     vtkNew<vtkDoubleArray>      values;    // the field on show
 
     vtkNew<vtkLookupTable>    colours;
@@ -132,7 +133,7 @@ void VolumeScene::Parts::loadFields()
     const VolumeMesh& mesh  = *result->mesh;
     const auto        nodes = static_cast<std::size_t>(mesh.numNodes());
     std::vector<int>    count(nodes, 0);
-    std::vector<double> sums(4 * nodes, 0.0);
+    std::vector<double> sums(5 * nodes, 0.0);
     for (int c = 0; c < mesh.numCells(); ++c)
     {
         const auto cell = static_cast<std::size_t>(c);
@@ -141,19 +142,23 @@ void VolumeScene::Parts::loadFields()
             const auto n = static_cast<std::size_t>(toInt(node));
             ++count[n];
             for (std::size_t axis = 0; axis < 3; ++axis)
-                sums[4 * n + axis] += result->velocity[axis][cell];
-            sums[4 * n + 3] += result->pressure[cell];
+                sums[5 * n + axis] += result->velocity[axis][cell];
+            sums[5 * n + 3] += result->pressure[cell];
+            if (!result->temperature.empty())
+                sums[5 * n + 4] += result->temperature[cell];
         }
     }
     velocity->SetNumberOfTuples(mesh.numNodes());
     pressure->SetNumberOfTuples(mesh.numNodes());
+    temperature->SetNumberOfTuples(mesh.numNodes());
     for (std::size_t n = 0; n < nodes; ++n)
     {
         const double share = 1.0 / std::max(count[n], 1);
         const auto   id    = static_cast<vtkIdType>(n);
-        velocity->SetTuple3(id, sums[4 * n] * share, sums[4 * n + 1] * share,
-                            sums[4 * n + 2] * share);
-        pressure->SetValue(id, sums[4 * n + 3] * share);
+        velocity->SetTuple3(id, sums[5 * n] * share, sums[5 * n + 1] * share,
+                            sums[5 * n + 2] * share);
+        pressure->SetValue(id, sums[5 * n + 3] * share);
+        temperature->SetValue(id, sums[5 * n + 4] * share);
     }
     velocity->Modified();
     grid->Modified();
@@ -167,11 +172,12 @@ void VolumeScene::Parts::loadValues()
     {
         std::array<double, 3> v{};
         velocity->GetTuple(n, v.data());
-        values->SetValue(n, field == FieldKind::U          ? v[0]
-                            : field == FieldKind::V        ? v[1]
-                            : field == FieldKind::W        ? v[2]
-                            : field == FieldKind::PRESSURE ? pressure->GetValue(n)
-                                                           : std::hypot(v[0], v[1], v[2]));
+        values->SetValue(n, field == FieldKind::U             ? v[0]
+                            : field == FieldKind::V           ? v[1]
+                            : field == FieldKind::W           ? v[2]
+                            : field == FieldKind::PRESSURE    ? pressure->GetValue(n)
+                            : field == FieldKind::TEMPERATURE ? temperature->GetValue(n)
+                                                              : std::hypot(v[0], v[1], v[2]));
     }
     values->Modified();
     grid->Modified();
