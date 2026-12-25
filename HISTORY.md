@@ -1408,3 +1408,14 @@ Rules:
     pictures come from `lgflow_app --screenshot`, version 0.7.0.
 - Risks/TODOs:
   - The limits, the list of releases and the guide name what 0.7.0 does. Update them at a release.
+
+## 2026-12-26 (Europe/Warsaw) - Install Page
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `site/install.html`: installer and zip, the Windows warning, what the app needs, a check of the
+    downloaded file in the browser, building on Linux, updating and uninstalling. The version, size
+    and checksum come from GitHub; the ones of 0.7.0 are written on the page in case that fails.
+  - The download button on the front page and step 1 of the guide lead there.
+- Risks/TODOs:
+  - Update the written version and checksums (`install.html`, `install.js`) at a release.

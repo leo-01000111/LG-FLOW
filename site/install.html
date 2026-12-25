@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en" data-pal="cool">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install LG-Flow</title>
+<meta name="description" content="Download LG-Flow for Windows: one installer of 24 MB, or a zip. What to do about the Windows warning, how to check the file, and how to build it on Linux.">
+<link rel="canonical" href="https://lgflow.leongorecki.eu/install.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Install LG-Flow">
+<meta property="og:description" content="Download LG-Flow for Windows: one installer of 24 MB, or a zip. What to do about the Windows warning, how to check the file, and how to build it on Linux.">
+<meta property="og:url" content="https://lgflow.leongorecki.eu/install.html">
+<meta property="og:image" content="https://lgflow.leongorecki.eu/assets/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script>
+(function(){var r=document.documentElement;try{var p=localStorage.pal,m=localStorage.mode;if(p)r.dataset.pal=p;if(m)r.dataset.mode=m}catch(e){}})();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/" aria-label="LG-Flow home">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 2h5v1.75H2zM2 4.5h9v1.75H2zM2 9.5h9v1.75H2zM2 12h5v1.75H2z"/><path class="mid" d="M2 7h12v1.75H2z"/></svg>
+    LG-Flow</a>
+  <nav aria-label="Main">
+    <a href="install.html" aria-current="page">Install</a>
+    <a href="/#cases">Examples</a>
+    <a href="guide.html">First run</a>
+    <a href="/#accuracy">Accuracy</a>
+    <a href="/#limits">Limits</a>
+    <a href="https://github.com/leo-01000111/LG-FLOW">GitHub</a>
+  </nav>
+  <div class="look">
+    <fieldset class="seg"><legend class="sr">Colours</legend>
+      <label><input type="radio" name="pal" value="cool" checked><span>Cool</span></label>
+      <label><input type="radio" name="pal" value="warm"><span>Warm</span></label>
+    </fieldset>
+    <button class="btn" id="mode" type="button">Dark</button>
+  </div>
+</header>
+
+<main id="main" class="guide">
+<section>
+  <div class="head">
+    <h1>One file, then water</h1>
+    <div class="get">
+      <p id="here">For Windows 10 and 11. It’s free, and there is no account to make.</p>
+      <p class="acts"><a class="btn solid big" id="setup" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.7.0/LG-Flow-0.7.0-setup.exe">Download the installer</a>
+      <button class="btn big" id="send" type="button" hidden>Send this page to my computer</button></p>
+      <p class="facts"><span id="facts">Version 0.7.0, 24.5 MB</span>. <a href="guide.html">Then do the first run.</a></p>
+    </div>
+  </div>
+  <ol class="steps">
+    <li><h2>Open the file</h2>
+      <p>It asks whether to install for you or for everyone. For you alone it needs no administrator password, and goes to <code>%LOCALAPPDATA%\Programs\LG-Flow</code>.</p></li>
+    <li><h2>Get past the blue window</h2>
+      <p>Windows may say “Windows protected your PC”. It says that about programs without a paid signature, and this one hasn’t got one yet. Click More info, then Run anyway.</p>
+      <p>If you would like to be sure about the file first, <a href="#check">check it</a>.</p></li>
+    <li><h2>Start it</h2>
+      <p>LG-Flow is in the Start menu. The example cases come with it, so there is something to run right away.</p></li>
+  </ol>
+</section>
+
+<section id="other">
+  <div class="head">
+    <h2>If you’d rather not install anything</h2>
+    <div><p>The <a id="zip" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.7.0/lgflow-0.7.0-windows-x64.zip">zip</a> (<span id="zipsize">46.4 MB</span>) has the same program. Unpack it anywhere and start <code>lgflow_app.exe</code>. To get rid of it, delete the folder.</p>
+    <p>The zip tells you about new versions but can’t update itself. The installed app can.</p></div>
+  </div>
+</section>
+
+<section id="needs">
+  <div class="head">
+    <h2>What it needs</h2>
+    <div class="scroll"><table class="tests">
+      <tbody>
+        <tr><th scope="row">Windows</th><td>10 (version 1809 or later) or 11, 64-bit, Intel or AMD</td></tr>
+        <tr><th scope="row">Disk</th><td>About 130 MB</td></tr>
+        <tr><th scope="row">Internet</th><td>Only to look for a new version, once a day. You can turn that off in Preferences.</td></tr>
+        <tr><th scope="row">Mac</th><td>There is no Mac version yet.</td></tr>
+        <tr><th scope="row">Linux</th><td>You have to <a href="#linux">build it</a>.</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<section id="check">
+  <div class="head">
+    <h2>Is this really the file</h2>
+    <div><p>GitHub writes down a fingerprint (SHA-256) of every file when it is uploaded. Yours should have the same one. For the installer it is:</p>
+    <p class="hash"><code id="hash">0298efe75f3ad6c0caac5f02700561ec7a2de3332b718754e1b5254371292ffc</code> <button class="btn" id="copy" type="button">Copy</button></p>
+    <label class="drop" id="drop"><input type="file" id="file"><span id="verdict" role="status">Drop the installer or the zip here, or click to choose it. It stays on your computer.</span></label>
+    <p>In PowerShell, <code>Get-FileHash LG-Flow-<span id="ver">0.7.0</span>-setup.exe</code> does the same.</p>
+    <p>The program can also check itself. <code>lgflow.exe --check</code>, in the folder it was installed to, solves a few small problems with known answers and says if one is off.</p></div>
+  </div>
+</section>
+
+<section id="linux">
+  <div class="head">
+    <h2>Linux, the long way</h2>
+    <div><p>GitHub builds and tests every version on Ubuntu 26.04. This makes the command line program:</p>
+    <pre tabindex="0"><code>sudo apt install git cmake g++ ninja-build libeigen3-dev libgtest-dev libgmsh-dev
+git clone https://github.com/leo-01000111/LG-FLOW.git
+cd LG-FLOW
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+./build/lgflow --check
+./build/lgflow cases/heated_block/case.cfg</code></pre>
+    <p>With Qt 6.8 or newer installed, you also get the app. The <a href="https://github.com/leo-01000111/LG-FLOW#build-instructions">README</a> has the details, and the steps for building on Windows.</p></div>
+  </div>
+</section>
+
+<section id="gone">
+  <div class="head">
+    <h2>Updating it, and getting rid of it</h2>
+    <div><p>From 0.7.0 on, the installed app looks for a new version once a day and asks before it installs anything. If you have an older one, install the new one over it.</p>
+    <p>You can uninstall it in the Windows settings, under Installed apps. Your own cases stay where you saved them.</p>
+    <p>If something goes wrong, please <a href="https://github.com/leo-01000111/LG-FLOW/issues">say so</a>.</p></div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>GPL 3 or later. Made by <a href="https://www.leongorecki.eu/">Leon Górecki</a>.</p>
+  <p><a href="https://github.com/leo-01000111/LG-FLOW">Source code</a> <a href="https://github.com/leo-01000111/LG-FLOW/issues">Report a problem</a> <a href="https://github.com/leo-01000111/LG-FLOW/blob/main/CHANGELOG.md">Changes</a></p>
+</footer>
+<script src="assets/look.js" defer></script>
+<script src="assets/install.js" defer></script>
+</body>
+</html>
