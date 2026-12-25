@@ -145,3 +145,31 @@ fetch('assets/cavity.bin').then(r => { if (!r.ok) throw new Error(r.status); ret
   new IntersectionObserver(e => { seen = e[0].isIntersecting; }).observe($('.view'));
   calm.addEventListener('change', () => calm.matches ? still() : loop()); loop();
 }).catch(() => { $('#note').textContent = 'The flow data could not be loaded.'; });
+
+// Cool and Warm over one animation. shedding.mp4 has the Cool window above the Warm one,
+// so both halves always show the same moment.
+{
+  const box = $('#wipe'), W = 1600, H = 966;
+  const [range, button, c] = [box.querySelector('input'), box.querySelector('button'), box.querySelector('canvas').getContext('2d')];
+  const film = Object.assign(document.createElement('video'), { muted: true, loop: true, playsInline: true, preload: 'none' });
+  const still = new Image();
+  let wanted = !calm.matches && !navigator.connection?.saveData, near = false, moving = false;
+
+  const draw = () => {
+    const from = film.readyState > 1 ? film : still.naturalWidth ? still : null, cut = Math.round(range.value / 100 * W);
+    if (!from) return;
+    if (cut > 0) c.drawImage(from, 0, 0, cut, H, 0, 0, cut, H);
+    if (cut < W) c.drawImage(from, cut, H, W - cut, H, cut, 0, W - cut, H);
+  };
+  const next = () => { if (film.paused) { moving = false; return; } draw(); requestAnimationFrame(next); };
+  const update = () => {
+    if (wanted && near) film.play().catch(() => { wanted = false; update(); }); else film.pause();
+    button.textContent = wanted ? 'Pause' : 'Play';
+  };
+  still.onload = draw;
+  film.src = 'assets/shedding.mp4';
+  film.addEventListener('playing', () => { if (!moving) { moving = true; next(); } });
+  range.addEventListener('input', () => { box.style.setProperty('--pos', range.value + '%'); draw(); });
+  button.addEventListener('click', () => { wanted = !wanted; update(); });
+  new IntersectionObserver(([e]) => { near = e.isIntersecting; if (near && !still.src) still.src = 'assets/shedding.webp'; update(); }, { rootMargin: '200px' }).observe(box);
+}
