@@ -1266,3 +1266,13 @@ Rules:
 - Risks/TODOs:
   - Each pressure solve leaves 1e-4 of the mass imbalance, where the direct solver leaves
     round-off.
+
+## 2026-12-25 (Europe/Warsaw) - 3D Meshes
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `VolumeMesh`, with the same way of asking for faces, cells and patches as
+    `UnstructuredMesh`, and `GmshReader::read` for it. No solver uses it yet.
+- Risks/TODOs:
+  - The plan is to make the unstructured solver generic over the two meshes, so that there is
+    one solver and the 2D results stay as they are.

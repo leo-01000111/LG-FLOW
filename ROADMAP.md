@@ -191,7 +191,8 @@ are not planned.
 - [x] **Multigrid:** done 2026-12-25 for the pressure of the unstructured solver
       (`solver.pressure_solver`). One solve for 91 000 cells in three dimensions takes 0.25 s;
       factorising that matrix takes 68 s.
-- [ ] **3D meshes:** tetrahedra, hexahedra and wedges, read from Gmsh. **M**
+- [x] **3D meshes:** done 2026-12-25 (`VolumeMesh`): tetrahedra, pyramids, prisms and
+      hexahedra, read from Gmsh.
 - [ ] **The solver in three dimensions**, checked on a 3D lid-driven cavity. **L**
 - [ ] **Several cores** for assembly, gradients and the linear solvers. **M**
 - [ ] **3D view** in the app (see below). **L**

@@ -64,6 +64,7 @@ set(FLOWCORE_SOURCES
     src/solver/Discretization.cpp
     src/solver/WallForces.cpp
     src/mesh/UnstructuredMesh.cpp
+    src/mesh/VolumeMesh.cpp
     src/mesh/RectangleMesher.cpp
     src/mesh/ShapeMesher.cpp
     src/io/GmshReader.cpp

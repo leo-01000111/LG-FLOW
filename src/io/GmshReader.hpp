@@ -1,23 +1,20 @@
 #pragma once
 
 #include "mesh/UnstructuredMesh.hpp"
+#include "mesh/VolumeMesh.hpp"
 
 #include <istream>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
 
 /**
- * @brief Reads Gmsh .msh format 2 (ASCII) files into an UnstructuredMesh.
+ * @brief Reads Gmsh .msh format 2 (ASCII) files into a 2D or a 3D mesh.
  *
- * Supported element types:
- *   - Type 1: 2-node line (boundary edge → patch)
- *   - Type 2: 3-node triangle (fluid cell)
- *   - Type 3: 4-node quad (fluid cell)
- *
- * Physical groups:
- *   - dim=1 → boundary patch (name maps to patch in mesh)
- *   - dim=2 → fluid region (ignored; only one region for 2D)
+ * In 2D the cells are triangles and quadrilaterals, and named physical lines become patches.
+ * In 3D they are tetrahedra, pyramids, prisms and hexahedra, and named physical surfaces
+ * become patches. Points, and lines in 3D, are ignored.
  *
  * Usage:
  * @code
@@ -32,18 +29,19 @@ public:
     GmshReader() = default;
 
     /**
-     * @brief Reads a Gmsh .msh v2 file and populates the given mesh.
-     *
-     * After all nodes and elements are parsed, buildConnectivity() is called
-     * automatically on the mesh to finalise topology.
-     *
+     * @brief Reads a file into an empty mesh and builds its faces.
      * @param filepath Path to the .msh file.
      * @param mesh     Output mesh to populate.
      * @throws std::runtime_error on file-not-found, bad format, or unsupported version.
      */
     void read(const std::string& filepath, UnstructuredMesh& mesh);
+    /** @brief The same for a 3D mesh. */
+    void read(const std::string& filepath, VolumeMesh& mesh);
 
 private:
+    template <typename Mesh, typename FaceMap>
+    static void readInto(const std::string& filepath, Mesh& mesh);
+
     /** @brief Validates the MeshFormat section; throws on non-v2 or binary format. */
     static void parseFormat(std::istream& in);
 
@@ -54,32 +52,15 @@ private:
     [[nodiscard]] static std::unordered_map<int, std::pair<int, std::string>>
     parsePhysicalNames(std::istream& in);
 
-    /**
-     * @brief Parses the Nodes section, adding nodes to the mesh.
-     * @param in            Input stream positioned after "$Nodes".
-     * @param mesh          Mesh to populate with nodes.
-     * @param gmshIdToNode  Output map from Gmsh 1-based node ID to NodeId.
-     */
-    static void parseNodes(std::istream& in,
-                           UnstructuredMesh& mesh,
+    /** @brief Adds the nodes; gmshIdToNode maps Gmsh's numbers to them. */
+    template <typename Mesh>
+    static void parseNodes(std::istream& in, Mesh& mesh,
                            std::unordered_map<int, NodeId>& gmshIdToNode);
 
-    /**
-     * @brief Parses the Elements section, creating cells and boundary patches.
-     *
-     * Line elements (type 1) populate boundaryEdgeToPatch.
-     * Triangle (type 2) and quad (type 3) elements are added as cells.
-     *
-     * @param in                  Input stream positioned after "$Elements".
-     * @param mesh                Mesh to populate.
-     * @param physGroups          Physical group map from parsePhysicalNames().
-     * @param gmshIdToNode        Node ID translation map from parseNodes().
-     * @param boundaryEdgeToPatch Output map from canonical edge key to patch index.
-     */
+    /** @brief Adds the cells, and the patches with the faces that belong to them. */
+    template <typename Mesh, typename FaceMap>
     static void parseElements(
-        std::istream&                                               in,
-        UnstructuredMesh&                                          mesh,
+        std::istream& in, Mesh& mesh,
         const std::unordered_map<int, std::pair<int, std::string>>& physGroups,
-        std::unordered_map<int, NodeId>&                           gmshIdToNode,
-        std::unordered_map<std::pair<int, int>, int, PairHash>&   boundaryEdgeToPatch);
+        std::unordered_map<int, NodeId>& gmshIdToNode, FaceMap& patchOfFace);
 };

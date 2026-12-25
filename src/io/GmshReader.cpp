@@ -1,15 +1,66 @@
 #include "io/GmshReader.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 // Gmsh .msh format v2 reader.
 // Reference: http://gmsh.info/doc/texinfo/gmsh.html#MSH-file-format-version-2
 
-void GmshReader::read(const std::string& filepath, UnstructuredMesh& mesh)
+namespace
+{
+template <typename Mesh>
+constexpr const char* DIMENSIONS = "2D";
+template <>
+constexpr const char* DIMENSIONS<VolumeMesh> = "3D";
+
+NodeId addNode(UnstructuredMesh& mesh, double x, double y, double /*z*/)
+{
+    return mesh.addNode({Eigen::Vector2d(x, y)});
+}
+
+NodeId addNode(VolumeMesh& mesh, double x, double y, double z)
+{
+    return mesh.addNode(Eigen::Vector3d(x, y, z));
+}
+
+/// Dimensions and number of nodes of an element type.
+std::pair<int, std::size_t> shapeOf(int elementType)
+{
+    switch (elementType)
+    {
+        case 15: return {0, 1};  // point
+        case 1:  return {1, 2};  // line
+        case 2:  return {2, 3};  // triangle
+        case 3:  return {2, 4};  // quadrilateral
+        case 4:  return {3, 4};  // tetrahedron
+        case 5:  return {3, 8};  // hexahedron
+        case 6:  return {3, 6};  // prism
+        case 7:  return {3, 5};  // pyramid
+        default:
+            throw std::runtime_error("GmshReader: unsupported element type "
+                                     + std::to_string(elementType)
+                                     + " (only first-order elements are supported)");
+    }
+}
+
+std::pair<int, int> keyOf(const UnstructuredMesh& /*mesh*/, const std::vector<NodeId>& nodes)
+{
+    return std::minmax(toInt(nodes[0]), toInt(nodes[1]));
+}
+
+VolumeMesh::FaceKey keyOf(const VolumeMesh& /*mesh*/, const std::vector<NodeId>& nodes)
+{
+    return VolumeMesh::keyOf(nodes);
+}
+}  // namespace
+
+template <typename Mesh, typename FaceMap>
+void GmshReader::readInto(const std::string& filepath, Mesh& mesh)
 {
     std::ifstream in(filepath);
     if (!in.is_open())
@@ -17,7 +68,7 @@ void GmshReader::read(const std::string& filepath, UnstructuredMesh& mesh)
 
     std::unordered_map<int, std::pair<int, std::string>> physGroups;
     std::unordered_map<int, NodeId>                      gmshIdToNode;
-    std::unordered_map<std::pair<int, int>, int, PairHash> boundaryEdgeToPatch;
+    FaceMap                                              patchOfFace;
 
     std::string line;
     while (std::getline(in, line))
@@ -29,14 +80,25 @@ void GmshReader::read(const std::string& filepath, UnstructuredMesh& mesh)
         else if (line == "$Nodes")
             parseNodes(in, mesh, gmshIdToNode);
         else if (line == "$Elements")
-            parseElements(in, mesh, physGroups, gmshIdToNode, boundaryEdgeToPatch);
+            parseElements(in, mesh, physGroups, gmshIdToNode, patchOfFace);
     }
 
     if (mesh.numCells() == 0)
-        throw std::runtime_error(
-            "GmshReader::read: no 2D elements found in '" + filepath + "'");
+        throw std::runtime_error("GmshReader::read: no " + std::string(DIMENSIONS<Mesh>)
+                                 + " elements found in '" + filepath + "'");
 
-    mesh.buildConnectivity(boundaryEdgeToPatch);
+    mesh.buildConnectivity(patchOfFace);
+}
+
+void GmshReader::read(const std::string& filepath, UnstructuredMesh& mesh)
+{
+    readInto<UnstructuredMesh, std::unordered_map<std::pair<int, int>, int, PairHash>>(filepath,
+                                                                                       mesh);
+}
+
+void GmshReader::read(const std::string& filepath, VolumeMesh& mesh)
+{
+    readInto<VolumeMesh, std::map<VolumeMesh::FaceKey, int>>(filepath, mesh);
 }
 
 void GmshReader::parseFormat(std::istream& in)
@@ -104,8 +166,9 @@ GmshReader::parsePhysicalNames(std::istream& in)
     return groups;
 }
 
+template <typename Mesh>
 void GmshReader::parseNodes(std::istream&                     in,
-                             UnstructuredMesh&                 mesh,
+                             Mesh&                             mesh,
                              std::unordered_map<int, NodeId>&  gmshIdToNode)
 {
     std::string line;
@@ -133,22 +196,20 @@ void GmshReader::parseNodes(std::istream&                     in,
         if (!(ss >> gmshId >> x >> y >> z))
             throw std::runtime_error("GmshReader: bad node line: '" + line + "'");
 
-        MeshNode n;
-        n.position = Eigen::Vector2d(x, y);
-        // z is discarded (2D solver)
-
-        const NodeId nid = mesh.addNode(n);
-        gmshIdToNode[gmshId] = nid;
+        gmshIdToNode[gmshId] = addNode(mesh, x, y, z);
     }
 }
 
+template <typename Mesh, typename FaceMap>
 void GmshReader::parseElements(
     std::istream&                                                in,
-    UnstructuredMesh&                                           mesh,
+    Mesh&                                                       mesh,
     const std::unordered_map<int, std::pair<int, std::string>>& physGroups,
     std::unordered_map<int, NodeId>&                            gmshIdToNode,
-    std::unordered_map<std::pair<int, int>, int, PairHash>&    boundaryEdgeToPatch)
+    FaceMap&                                                    patchOfFace)
 {
+    constexpr int CELLS = std::is_same_v<Mesh, VolumeMesh> ? 3 : 2;
+
     std::string line;
     if (!std::getline(in, line))
         throw std::runtime_error("GmshReader: unexpected EOF reading Elements count");
@@ -182,63 +243,28 @@ void GmshReader::parseElements(
                 physGroupTag = tag;
         }
 
-        // Determine number of nodes for this element type.
-        int numElemNodes = 0;
-        switch (elemType)
+        const auto [dimensions, numNodes] = shapeOf(elemType);
+        if (dimensions > CELLS)
+            throw std::runtime_error("GmshReader: a 3D element in a mesh that is read as 2D");
+        if (dimensions < CELLS - 1)
+            continue;  // points, and lines in 3D
+
+        std::vector<NodeId> nodes;
+        for (std::size_t k = 0; k < numNodes; ++k)
         {
-            case 1:  numElemNodes = 2; break;  // line
-            case 2:  numElemNodes = 3; break;  // triangle
-            case 3:  numElemNodes = 4; break;  // quad
-            case 15: numElemNodes = 1; break;  // point (ignored)
-            default:
-                // Skip unknown element types silently by reading their node IDs.
-                // We don't know numElemNodes, so we can't skip cleanly —
-                // treat as a parse error for robustness.
-                throw std::runtime_error(
-                    "GmshReader: unsupported element type " + std::to_string(elemType)
-                    + " (only types 1=line, 2=triangle, 3=quad supported)");
+            int id{};
+            if (!(ss >> id))
+                throw std::runtime_error("GmshReader: missing node ID in element line: '" + line
+                                         + "'");
+            nodes.push_back(gmshIdToNode.at(id));
         }
-
-        std::vector<int> gmshNodeIds(static_cast<std::size_t>(numElemNodes));
-        for (int k = 0; k < numElemNodes; ++k)
+        if (dimensions == CELLS)
         {
-            if (!(ss >> gmshNodeIds[static_cast<std::size_t>(k)]))
-                throw std::runtime_error(
-                    "GmshReader: missing node ID in element line: '" + line + "'");
+            mesh.addCell(nodes);
+            continue;
         }
-
-        if (elemType == 15)
-            continue;  // point — ignore
-
-        if (elemType == 1)
-        {
-            // Boundary edge — register patch and add to boundary map.
-            const auto pgIt = physGroups.find(physGroupTag);
-            if (pgIt == physGroups.end())
-                continue;  // no physical group — skip
-
-            const auto& [dim, name] = pgIt->second;
-            if (dim != 1)
-                continue;  // not a boundary group
-
-            const int patchIdx = mesh.addPatch(name);
-
-            const int n0 = toInt(gmshIdToNode.at(gmshNodeIds[0]));
-            const int n1 = toInt(gmshIdToNode.at(gmshNodeIds[1]));
-            const std::pair<int, int> key = (n0 < n1)
-                ? std::pair<int, int>{n0, n1}
-                : std::pair<int, int>{n1, n0};
-
-            boundaryEdgeToPatch[key] = patchIdx;
-        }
-        else
-        {
-            // 2D element (triangle or quad) — add as cell.
-            std::vector<NodeId> cellNodes(static_cast<std::size_t>(numElemNodes));
-            for (int k = 0; k < numElemNodes; ++k)
-                cellNodes[static_cast<std::size_t>(k)] = gmshIdToNode.at(gmshNodeIds[static_cast<std::size_t>(k)]);
-
-            mesh.addCell(std::span<const NodeId>{cellNodes.data(), cellNodes.size()});
-        }
+        const auto group = physGroups.find(physGroupTag);
+        if (group != physGroups.end() && group->second.first == dimensions)
+            patchOfFace[keyOf(mesh, nodes)] = mesh.addPatch(group->second.second);
     }
 }

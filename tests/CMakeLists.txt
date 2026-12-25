@@ -17,6 +17,7 @@ add_executable(lgflow_tests
     test_momentum_solver.cpp
     test_wall_forces.cpp
     test_unstructured_mesh.cpp
+    test_volume_mesh.cpp
     test_unstructured_field.cpp
     test_unstructured_solver.cpp
     test_eddy_viscosity.cpp
