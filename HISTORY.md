@@ -1202,3 +1202,17 @@ Rules:
   - Blunt bodies at high Reynolds numbers do not converge, because the flow is not steady.
   - With a shape, walls on the left and right get no thin cells.
   - `lgflow` does not write the eddy viscosity to .vtk files.
+
+## 2026-12-25 (Europe/Warsaw) - NACA 0012
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `Naca0012` compares lift and drag at 0 and 10 degrees with NASA's codes, on a mesh from
+    `ShapeMesher`.
+  - The sanitizer jobs in CI ignore leaks inside Gmsh, which loses about 4 KB with thin cells.
+- Validation:
+  - Re = 6 million, 28 000 cells: drag 0.00839 at 0 degrees; lift 1.076 and drag 0.01263 at 10.
+- Risks/TODOs:
+  - At 10 degrees the residual stops falling at 2e-5, where two iterations alternate. The
+    forces are steady, but `lgflow` does not report convergence.
+  - One mesh only, no refinement study.

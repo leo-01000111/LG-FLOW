@@ -187,7 +187,9 @@ are not planned.
       friction 0.8 % above the NASA reference (`FlatPlate`).
 - [x] **Thin cells along walls:** done 2026-12-25 (`mesh.wall_cell`), for rectangles and shapes.
 - [x] **Turbulence in the app:** done 2026-12-25, with the eddy viscosity and y+.
-- [ ] **NASA bump and NACA 0012.** **M**
+- [x] **NACA 0012:** done 2026-12-25 at 0 and 10 degrees. Lift and drag within 2 % of the range
+      of NASA's codes (`Naca0012`).
+- [ ] **NASA bump.** **S**
 - [ ] **k-omega SST**, on the same cases. **M**
 - [ ] **Remove the experimental model** of the structured solver. **S**
 

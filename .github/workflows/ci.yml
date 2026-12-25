@@ -54,6 +54,8 @@ jobs:
       - name: Test
         # Debug + sanitizers is too slow for the validation cases; the
         # Windows Release job and the nightly job run them.
+        env:
+          LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/lsan.supp
         run: ctest --test-dir build --output-on-failure -LE validation
 
   windows:

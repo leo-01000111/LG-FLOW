@@ -1,0 +1,2 @@
+# Gmsh leaks a few kilobytes when it makes thin cells along walls.
+leak:libgmsh

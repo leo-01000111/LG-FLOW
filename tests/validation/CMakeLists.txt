@@ -124,7 +124,7 @@ set_tests_properties(ManufacturedSolution PROPERTIES TIMEOUT 900 LABELS "slow;va
 
 # ── Unstructured solver: Poiseuille channel, and the DFG cylinder benchmarks 2D-1 and 2D-2 ──
 add_executable(lgflow_unstructured_validation
-    test_cylinder.cpp test_flat_plate.cpp test_heated_cavity.cpp test_unstructured_channel.cpp)
+    test_cylinder.cpp test_flat_plate.cpp test_heated_cavity.cpp test_naca0012.cpp test_unstructured_channel.cpp)
 target_link_libraries(lgflow_unstructured_validation PRIVATE
     flowcore_lib GTest::GTest GTest::Main)
 if(WIN32)
@@ -140,6 +140,8 @@ add_test(NAME UnstructuredChannel
     COMMAND lgflow_unstructured_validation --gtest_filter=UnstructuredChannel.*)
 add_test(NAME HeatedCavity COMMAND lgflow_unstructured_validation --gtest_filter=HeatedCavity.*)
 add_test(NAME FlatPlate COMMAND lgflow_unstructured_validation --gtest_filter=FlatPlate.*)
+add_test(NAME Naca0012 COMMAND lgflow_unstructured_validation --gtest_filter=Naca0012.*)
+set_tests_properties(Naca0012 PROPERTIES TIMEOUT 3600 LABELS "slow;validation")
 add_test(NAME HeatedCavityBlock
     COMMAND lgflow_unstructured_validation --gtest_filter=HeatedCavityBlock.*)
 set_tests_properties(CylinderRe20 CylinderRe100 FlatPlate HeatedCavity HeatedCavityBlock UnstructuredChannel PROPERTIES TIMEOUT 1200 LABELS "slow;validation")
