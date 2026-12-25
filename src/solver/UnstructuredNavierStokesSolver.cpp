@@ -149,6 +149,16 @@ void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh,
     }
     m_velocityGradient.emplace(m_mesh, velocityKnown);
     m_pressureGradient.emplace(m_mesh, pressureKnown);
+    m_reach.clear();
+    for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
+    {
+        const MeshFace& face = m_mesh.face(FaceId{f});
+        const auto      from = [&](CellId cell) -> Eigen::Vector2d {
+            const Eigen::Vector2d offset = face.centre - m_mesh.cell(cell).centre;
+            return m_velocityGradient->safeShare(cell, offset) * offset;
+        };
+        m_reach.push_back({from(face.owner), from(face.neighbour)});
+    }
     if (m_heat)
         m_heat->initialize(m_mesh, m_geometry, m_faceType, m_timeScheme == TimeScheme::STEADY,
                            solid);
@@ -378,7 +388,7 @@ void UnstructuredNavierStokesSolver::solveMomentum()
             const CellId up = flux >= 0.0 ? face.owner : face.neighbour;
             carried         = u[up];
             if (m_convection == Convection::LINEAR_UPWIND)
-                carried += secondOrder * (*m_gradU)[up] * (face.centre - m_mesh.cell(up).centre);
+                carried += secondOrder * (*m_gradU)[up] * m_reach[at(f)][flux >= 0.0 ? 0 : 1];
         }
         // Subtracting u_P Σ F leaves a uniform flow unchanged before mass is conserved.
         const Eigen::Vector2d common = viscousFlux(f) - pressures[at(f)] / m_rho * g.area;

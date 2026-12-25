@@ -1,6 +1,7 @@
 #include "solver/LeastSquaresGradient.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
@@ -86,4 +87,13 @@ LeastSquaresGradient::compute(const UnstructuredField<Eigen::Vector2d>& field,
             result[CellId{c}] += (value - field[CellId{c}]) * e.weight.transpose();
         }
     return result;
+}
+
+double LeastSquaresGradient::safeShare(CellId cell, const Eigen::Vector2d& offset) const
+{
+    const auto c   = static_cast<std::size_t>(toInt(cell));
+    double     sum = 0.0;
+    for (std::size_t k = m_start[c]; k < m_start[c + 1]; ++k)
+        sum += std::abs(m_entries[k].weight.dot(offset));
+    return sum > 1.0 ? 1.0 / sum : 1.0;
 }

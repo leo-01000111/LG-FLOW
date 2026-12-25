@@ -43,6 +43,15 @@ public:
     compute(const UnstructuredField<Eigen::Vector2d>& field,
             std::span<const Eigen::Vector2d>          faceValues) const;
 
+    /**
+     * @brief Part of the step gradient·offset that is safe to use when extrapolating from a
+     *        cell, in (0, 1].
+     *
+     * It is 1 unless the step would change by more than the neighbour values do. That happens
+     * in thin cells along a curved wall, where the offset crosses several layers.
+     */
+    [[nodiscard]] double safeShare(CellId cell, const Eigen::Vector2d& offset) const;
+
 private:
     /// One term c (φ_j − φ_P) of a cell's gradient.
     struct Entry

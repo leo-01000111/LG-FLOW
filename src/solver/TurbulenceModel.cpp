@@ -119,8 +119,11 @@ double TurbulenceModel::advance(const Transport& e, std::span<const double> flux
             const CellId up      = F >= 0.0 ? face.owner : face.neighbour;
             double       carried = v[up];
             if (e.linearUpwind)
+            {
+                const Eigen::Vector2d offset = face.centre - m_mesh->cell(up).centre;
                 carried = std::max(
-                    carried + grad[up].dot(face.centre - m_mesh->cell(up).centre), e.lowest);
+                    carried + m_gradientOf->safeShare(up, offset) * grad[up].dot(offset), e.lowest);
+            }
             residual[P] += diffusive - F * (carried - v[face.owner]);
             residual[Q] -= diffusive - F * (carried - v[face.neighbour]);
             const double toP = direct + std::max(-F, 0.0);

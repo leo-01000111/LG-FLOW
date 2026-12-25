@@ -12,6 +12,7 @@
 #include "utils/Config.hpp"
 
 #include <Eigen/Dense>
+#include <array>
 #include <Eigen/SparseCholesky>
 #include <Eigen/SparseCore>
 #include <optional>
@@ -192,6 +193,9 @@ private:
     std::optional<LeastSquaresGradient> m_velocityGradient;
     std::optional<LeastSquaresGradient> m_pressureGradient;
     std::optional<HeatTransfer>         m_heat;
+    /// From the owner and the neighbour of an interior face to its centre, cut to what is safe
+    /// to extrapolate over.
+    std::vector<std::array<Eigen::Vector2d, 2>> m_reach;
     std::unique_ptr<TurbulenceModel>    m_turbulence;
 
     std::optional<UnstructuredField<double>>          m_pressure;
