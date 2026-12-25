@@ -332,9 +332,6 @@ TEST(VolumeSolver, Cavity_SymmetrySides_ApproachesTheFlatSolver)
 
 TEST(VolumeSolver, UnsupportedPhysics_Throws)
 {
-    Config turbulent = steadyConfig(0.01);
-    turbulent.set("solver.turbulence", std::string("SA"));
-    EXPECT_THROW(VolumeNavierStokesSolver{turbulent}, std::invalid_argument);
     Config inlet = steadyConfig(0.01);
     for (const std::string side : {"left", "right", "bottom", "top", "back", "front"})
         setPatch(inlet, side, "WALL");

@@ -141,10 +141,14 @@ void SolverWorker::run(const RunRequest& request)
                         if (solver.heat())
                             result->temperature.push_back(
                                 solver.heat()->temperature()[CellId{c}]);
+                        if (const TurbulenceModelIn<3>* model = solver.turbulence())
+                            result->eddy.push_back(model->inCell(CellId{c}) / model->molecular());
                     }
                     result->forces  = solver.wallForces();
                     if (solver.heat())
                         snapshot.heat = solver.heat()->wallHeat();
+                    if (solver.turbulence())
+                        snapshot.yPlus = solver.largestYPlus();
                     snapshot.volume = std::move(result);
                     snapshot.lx     = request.lx;
                     snapshot.ly     = request.ly;

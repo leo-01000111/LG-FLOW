@@ -73,44 +73,39 @@ bool isWallSide(const Config& config, const std::string& side)
     return type == "WALL";
 }
 
-namespace
+std::vector<double> gridLines(const Config& config, const std::string& axis,
+                              const std::string& low, const std::string& high)
 {
-/// Grid lines from 0 to `length`: n uniform cells, or thin ones at the ends that are walls.
-std::vector<double> gridLines(int n, double length, double first, bool wallLow, bool wallHigh)
-{
+    const int    n        = config.get<int>("mesh.N" + axis, 16);
+    const double length   = config.get<double>("mesh.L" + axis, 1.0);
+    const double first    = wallCell(config);
+    const bool   wallLow  = isWallSide(config, low);
+    const bool   wallHigh = isWallSide(config, high);
     if (n <= 0 || !(length > 0.0))
-        throw std::invalid_argument("rectangleMesh: mesh.Nx, mesh.Ny, mesh.Lx and mesh.Ly must "
-                                    "be > 0");
+        throw std::invalid_argument("mesh.N" + axis + " and mesh.L" + axis + " must be > 0");
     const double        uniform = length / n;
     std::vector<double> layer{0.0};
     for (double h = first; h > 0.0 && h < uniform; h *= WALL_GROWTH)
         layer.push_back(layer.back() + h);
-    const double low    = wallLow ? layer.back() : 0.0;
-    const double middle = length - low - (wallHigh ? layer.back() : 0.0);
+    const double start  = wallLow ? layer.back() : 0.0;
+    const double middle = length - start - (wallHigh ? layer.back() : 0.0);
     if (middle < uniform)
-        throw std::invalid_argument("rectangleMesh: the thin cells of mesh.wall_cell do not fit; "
-                                    "use more cells in mesh.Nx and mesh.Ny");
+        throw std::invalid_argument("the thin cells of mesh.wall_cell do not fit; use more cells in "
+                                    "mesh.N" + axis);
     std::vector<double> lines{0.0};
     if (wallLow)
         lines = layer;
     const int cells = std::max(1, static_cast<int>(std::lround(middle / uniform)));
     for (int k = 1; k <= cells; ++k)
-        lines.push_back(low + middle * k / cells);
+        lines.push_back(start + middle * k / cells);
     if (wallHigh)
         for (std::size_t k = layer.size() - 1; k-- > 0;)
             lines.push_back(length - layer[k]);
     return lines;
 }
-}  // namespace
 
 UnstructuredMesh rectangleMesh(const Config& config)
 {
-    const double first = wallCell(config);
-    const auto   along = [&](const char* cells, const char* size, const char* low,
-                           const char* high) {
-        return gridLines(config.get<int>(cells, 16), config.get<double>(size, 1.0), first,
-                         isWallSide(config, low), isWallSide(config, high));
-    };
-    return rectangleMesh(along("mesh.Nx", "mesh.Lx", "left", "right"),
-                         along("mesh.Ny", "mesh.Ly", "bottom", "top"));
+    return rectangleMesh(gridLines(config, "x", "left", "right"),
+                         gridLines(config, "y", "bottom", "top"));
 }

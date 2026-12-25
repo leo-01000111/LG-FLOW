@@ -26,6 +26,14 @@ void reportForces(const std::string& outDir, const std::vector<WallForce>& force
     log.info("Wall forces written to " + outDir + "/forces.csv");
 }
 
+/** @brief Logs the largest y+, with a warning if the cells at the walls are too thick. */
+void reportYPlus(double yPlus)
+{
+    Logger::get().info(std::format("Largest y+ of the cells at the walls: {:.3g}", yPlus));
+    if (yPlus > 2.0)
+        Logger::get().warn("y+ should be about 1 or less; make mesh.wall_cell smaller");
+}
+
 /** @brief Runs a case with a mesh file, a shape in the domain or heat. */
 void runUnstructured(const Config& config)
 {
@@ -40,12 +48,7 @@ void runUnstructured(const Config& config)
     Logger::get().info("VTK output written to " + outDir + "/result.vtk");
     reportForces(outDir, solver.wallForces());
     if (solver.turbulence())
-    {
-        const double yPlus = solver.largestYPlus();
-        Logger::get().info(std::format("Largest y+ of the cells at the walls: {:.3g}", yPlus));
-        if (yPlus > 2.0)
-            Logger::get().warn("y+ should be about 1 or less; make mesh.wall_cell smaller");
-    }
+        reportYPlus(solver.largestYPlus());
     if (!heat)
         return;
     if (const UnstructuredMesh* solid = heat->solidMesh())
@@ -74,6 +77,8 @@ void runVolume(const Config& config)
         Logger::get().info(std::format("Force on the {} wall [N]: x {:.6g}, y {:.6g}, z {:.6g}",
                                        f.wall, f.total().x(), f.total().y(), f.total().z()));
     writeWallForces(outDir + "/forces.csv", forces);
+    if (solver.turbulence())
+        reportYPlus(solver.largestYPlus());
     if (heat)
     {
         for (const WallHeat& w : heat->wallHeat())

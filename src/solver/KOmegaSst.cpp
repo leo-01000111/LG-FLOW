@@ -33,8 +33,9 @@ void require(bool ok, const std::string& message)
 std::size_t at(int index) { return static_cast<std::size_t>(index); }
 }  // namespace
 
-KOmegaSst::KOmegaSst(const Config& config)
-    : TurbulenceModel(config),
+template <int Dim>
+KOmegaSstIn<Dim>::KOmegaSstIn(const Config& config)
+    : TurbulenceModelIn<Dim>(config),
       m_ratio(config.get<double>("turbulence.inlet_ratio", 3.0)),
       m_intensity(config.get<double>("turbulence.intensity", 0.01))
 {
@@ -44,10 +45,11 @@ KOmegaSst::KOmegaSst(const Config& config)
     m_inletEddy = m_ratio * m_nu;
 }
 
-void KOmegaSst::initialize(const UnstructuredMesh& mesh, std::span<const FaceGeometry> geometry,
-                           std::span<const BoundaryType> faceTypes, double speed)
+template <int Dim>
+void KOmegaSstIn<Dim>::initialize(const Mesh& mesh, std::span<const FaceGeometryIn<Dim>> geometry,
+                                  std::span<const BoundaryType> faceTypes, double speed)
 {
-    TurbulenceModel::initialize(mesh, geometry, faceTypes, speed);
+    TurbulenceModelIn<Dim>::initialize(mesh, geometry, faceTypes, speed);
     require(speed > 0.0, "the flow needs a speed at an inlet or a moving wall");
     const double k = 1.5 * m_intensity * m_intensity * speed * speed;
     m_inletOmega   = k / m_inletEddy;
@@ -56,7 +58,7 @@ void KOmegaSst::initialize(const UnstructuredMesh& mesh, std::span<const FaceGeo
     for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
         if (m_faceType[at(f)] == BoundaryType::WALL)
         {
-            const double d     = wallDistance(mesh.face(FaceId{f}).owner);
+            const double d     = this->wallDistance(mesh.face(FaceId{f}).owner);
             m_faceK[at(f)]     = 0.0;
             m_faceOmega[at(f)] = 60.0 * m_nu / (BETA1 * d * d);
         }
@@ -65,8 +67,8 @@ void KOmegaSst::initialize(const UnstructuredMesh& mesh, std::span<const FaceGeo
     m_eddy.assign(at(mesh.numCells()), m_inletEddy);
 }
 
-void KOmegaSst::solve(std::span<const double>                   flux,
-                      const UnstructuredField<Eigen::Matrix2d>& gradient)
+template <int Dim>
+void KOmegaSstIn<Dim>::solve(std::span<const double> flux, const CellField<Tensor>& gradient)
 {
     const int  N         = m_mesh->numCells();
     auto&      k         = *m_k;
@@ -79,11 +81,11 @@ void KOmegaSst::solve(std::span<const double>                   flux,
     std::vector<double> strainF2(at(N));
     for (int c = 0; c < N; ++c)
     {
-        const CellId           id{c};
-        const Eigen::Matrix2d& G      = gradient[id];
-        const double           d      = m_distance[at(c)];
-        const double           w      = omega[id];
-        const double           strain = (G + G.transpose()).norm() / std::sqrt(2.0);  // √(2 S:S)
+        const CellId  id{c};
+        const Tensor& G      = gradient[id];
+        const double  d      = m_distance[at(c)];
+        const double  w      = omega[id];
+        const double  strain = (G + G.transpose()).norm() / std::sqrt(2.0);  // √(2 S:S)
 
         const double cross    = 2.0 * SIGMA_W2 / w * gradK[id].dot(gradOmega[id]);
         const double length   = std::sqrt(k[id]) / (BETA_STAR * w * d);
@@ -112,17 +114,23 @@ void KOmegaSst::solve(std::span<const double>                   flux,
         sourceW[at(c)]      = blend(GAMMA1, GAMMA2) * perEddy - beta * w * w + mixed;
         dampingW[at(c)]     = 2.0 * beta * w + std::max(-mixed, 0.0) / w;
     }
-    const double changeK = advance({k, gradK, m_faceK, diffusivityK, m_nu,
-                                    m_nu + SIGMA_K2 * m_inletEddy, sourceK, dampingK, false},
-                                   flux);
+    const double changeK =
+        this->advance({k, gradK, m_faceK, diffusivityK, m_nu, m_nu + SIGMA_K2 * m_inletEddy,
+                       sourceK, dampingK, false},
+                      flux);
     const double changeW =
-        advance({omega, gradOmega, m_faceOmega, diffusivityW, m_nu, m_nu + SIGMA_W2 * m_inletEddy,
-                 sourceW, dampingW, false, OMEGA_FLOOR * m_inletOmega},
-                flux);
+        this->advance({omega, gradOmega, m_faceOmega, diffusivityW, m_nu,
+                       m_nu + SIGMA_W2 * m_inletEddy, sourceW, dampingW, false,
+                       OMEGA_FLOOR * m_inletOmega},
+                      flux);
     m_residual = std::max(changeK, changeW);
     for (int c = 0; c < N; ++c)
         m_eddy[at(c)] =
             A1 * k[CellId{c}] / std::max(A1 * omega[CellId{c}], strainF2[at(c)]);
 }
 
-double KOmegaSst::inCell(CellId cell) const { return m_eddy[at(toInt(cell))]; }
+template <int Dim>
+double KOmegaSstIn<Dim>::inCell(CellId cell) const { return m_eddy[at(toInt(cell))]; }
+
+template class KOmegaSstIn<2>;
+template class KOmegaSstIn<3>;

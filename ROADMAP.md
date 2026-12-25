@@ -201,7 +201,8 @@ are not planned.
       and forces.
 - [x] **Heat in 3D:** done 2026-12-25. Heated cube at Ra = 10³ to 10⁶ within 0.4 % of Tric et al.
       (2000) (`HeatedCube`). Solid bodies in 3D wait for 3D shapes.
-- [ ] **Turbulence and wall layers in 3D**, with the benchmarks of stage 2. **L**
+- [ ] **Turbulence and wall layers in 3D.** Both models and layers in boxes since 2026-12-25,
+      tested on a square duct (`SquareDuct`). Open: NASA's 3D bump, layers around shapes. **L**
 - [ ] **Several cores** for assembly, gradients and the linear solvers. **M**
 - [ ] **3D view** in the app, with VTK (BSD licence [8]). Boxes since 2026-12-25: slice,
       streamlines, mesh, selected side. Open: 3D mesh files, picking sides in the view. **M**

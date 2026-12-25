@@ -1,5 +1,7 @@
 #include "mesh/BoxMesher.hpp"
 
+#include "mesh/RectangleMesher.hpp"
+
 #include <cstddef>
 #include <map>
 #include <stdexcept>
@@ -51,16 +53,6 @@ VolumeMesh boxMesh(std::span<const double> x, std::span<const double> y, std::sp
 
 VolumeMesh boxMesh(const Config& config)
 {
-    const auto planes = [&](const std::string& axis) {
-        const int    n      = config.get<int>("mesh.N" + axis, 16);
-        const double length = config.get<double>("mesh.L" + axis, 1.0);
-        if (n <= 0 || !(length > 0.0))
-            throw std::invalid_argument("boxMesh: mesh.N" + axis + " and mesh.L" + axis
-                                        + " must be > 0");
-        std::vector<double> result;
-        for (int i = 0; i <= n; ++i)
-            result.push_back(length * i / n);
-        return result;
-    };
-    return boxMesh(planes("x"), planes("y"), planes("z"));
+    return boxMesh(gridLines(config, "x", "left", "right"), gridLines(config, "y", "bottom", "top"),
+                   gridLines(config, "z", "back", "front"));
 }

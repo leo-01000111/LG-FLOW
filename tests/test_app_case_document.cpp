@@ -209,7 +209,8 @@ TEST(CaseDocument, Dimensions_3D_ShowsTheThirdDirectionAndHidesWhatIsMissing)
     EXPECT_TRUE(visible("bc.top.value_z"));
     EXPECT_TRUE(visible("heat.enabled"));
     EXPECT_FALSE(visible("shape.type"));
-    EXPECT_FALSE(visible("solver.turbulence"));
+    EXPECT_TRUE(visible("solver.turbulence"));
+    EXPECT_TRUE(visible("mesh.wall_cell"));
 
     for (const char* side : {"back", "front"})
         document.setValue(QString("bc.%1.type").arg(side), "PARABOLIC_INLET");

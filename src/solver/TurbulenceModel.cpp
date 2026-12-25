@@ -2,14 +2,15 @@
 
 #include "solver/EddyViscosity.hpp"
 #include "solver/KOmegaSst.hpp"
+#include "solver/ThinCellPreconditioner.hpp"
 #include "solver/Turbulence.hpp"
+#include "solver/WallDistance.hpp"
 
 #include <Eigen/IterativeLinearSolvers>
 #include <Eigen/SparseCore>
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -34,27 +35,31 @@ bool isInlet(BoundaryType type)
 }
 }  // namespace
 
-std::unique_ptr<TurbulenceModel> TurbulenceModel::create(const Config& config, bool linearUpwind)
+template <int Dim>
+std::unique_ptr<TurbulenceModelIn<Dim>> TurbulenceModelIn<Dim>::create(const Config& config,
+                                                                       bool linearUpwind)
 {
     switch (turbulenceKind(config))
     {
     case TurbulenceKind::SPALART_ALLMARAS:
-        return std::make_unique<EddyViscosity>(config, linearUpwind);
-    case TurbulenceKind::SST: return std::make_unique<KOmegaSst>(config);
+        return std::make_unique<EddyViscosityIn<Dim>>(config, linearUpwind);
+    case TurbulenceKind::SST: return std::make_unique<KOmegaSstIn<Dim>>(config);
     default: return nullptr;
     }
 }
 
-TurbulenceModel::TurbulenceModel(const Config& config)
+template <int Dim>
+TurbulenceModelIn<Dim>::TurbulenceModelIn(const Config& config)
     : m_nu(config.get<double>("solver.nu", 0.01)),
       m_alpha(config.get<double>("turbulence.alpha", 0.7))
 {
     require(m_alpha > 0.0 && m_alpha <= 1.0, "turbulence.alpha must be in (0, 1]");
 }
 
-void TurbulenceModel::initialize(const UnstructuredMesh&       mesh,
-                                 std::span<const FaceGeometry> geometry,
-                                 std::span<const BoundaryType> faceTypes, double /*speed*/)
+template <int Dim>
+void TurbulenceModelIn<Dim>::initialize(const Mesh&                          mesh,
+                                        std::span<const FaceGeometryIn<Dim>> geometry,
+                                        std::span<const BoundaryType> faceTypes, double /*speed*/)
 {
     m_mesh     = &mesh;
     m_geometry = geometry;
@@ -64,34 +69,16 @@ void TurbulenceModel::initialize(const UnstructuredMesh&       mesh,
         known[at(f)] = isInlet(m_faceType[at(f)]) || m_faceType[at(f)] == BoundaryType::WALL;
     m_gradientOf.emplace(mesh, known);
     m_residual = 1.0;
-    computeWallDistance();
-}
-
-void TurbulenceModel::computeWallDistance()
-{
-    std::vector<int> walls;
-    for (int f = m_mesh->numInteriorFaces(); f < m_mesh->numFaces(); ++f)
+    std::vector<FaceId> walls;
+    for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
         if (m_faceType[at(f)] == BoundaryType::WALL)
-            walls.push_back(f);
+            walls.push_back(FaceId{f});
     require(!walls.empty(), "a turbulent case needs a wall");
-    m_distance.assign(at(m_mesh->numCells()), 0.0);
-    for (int c = 0; c < m_mesh->numCells(); ++c)
-    {
-        const Eigen::Vector2d x       = m_mesh->cell(CellId{c}).centre;
-        double                nearest = std::numeric_limits<double>::max();
-        for (const int f : walls)
-        {
-            const MeshFace&       face = m_mesh->face(FaceId{f});
-            const Eigen::Vector2d a    = m_mesh->node(face.nodes[0]).position;
-            const Eigen::Vector2d ab   = m_mesh->node(face.nodes[1]).position - a;
-            const double s = std::clamp((x - a).dot(ab) / ab.squaredNorm(), 0.0, 1.0);
-            nearest        = std::min(nearest, (x - a - s * ab).squaredNorm());
-        }
-        m_distance[at(c)] = std::sqrt(nearest);
-    }
+    m_distance = distanceToFaces<Dim>(mesh, walls);
 }
 
-double TurbulenceModel::advance(const Transport& e, std::span<const double> flux) const
+template <int Dim>
+double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const double> flux) const
 {
     const int   N    = m_mesh->numCells();
     auto&       v    = e.q;
@@ -102,8 +89,8 @@ double TurbulenceModel::advance(const Transport& e, std::span<const double> flux
     Eigen::VectorXd                     residual = Eigen::VectorXd::Zero(N);
     for (int f = 0; f < m_mesh->numFaces(); ++f)
     {
-        const MeshFace&     face = m_mesh->face(FaceId{f});
-        const FaceGeometry& g    = m_geometry[at(f)];
+        const Face&                face = m_mesh->face(FaceId{f});
+        const FaceGeometryIn<Dim>& g    = m_geometry[at(f)];
         const int           P    = toInt(face.owner);
         const double        F    = flux[at(f)];
         if (f < m_mesh->numInteriorFaces())
@@ -120,7 +107,7 @@ double TurbulenceModel::advance(const Transport& e, std::span<const double> flux
             double       carried = v[up];
             if (e.linearUpwind)
             {
-                const Eigen::Vector2d offset = face.centre - m_mesh->cell(up).centre;
+                const Vector offset = face.centre - m_mesh->cell(up).centre;
                 carried = std::max(
                     carried + m_gradientOf->safeShare(up, offset) * grad[up].dot(offset), e.lowest);
             }
@@ -161,9 +148,7 @@ double TurbulenceModel::advance(const Transport& e, std::span<const double> flux
     {
         Eigen::SparseMatrix<double, Eigen::RowMajor> matrix(N, N);
         matrix.setFromTriplets(entries.begin(), entries.end());
-        // Cells at a wall are thin, which is too much for a diagonal preconditioner.
-        Eigen::BiCGSTAB<Eigen::SparseMatrix<double, Eigen::RowMajor>, Eigen::IncompleteLUT<double>>
-            solver;
+        Eigen::BiCGSTAB<Eigen::SparseMatrix<double, Eigen::RowMajor>, ThinCellPreconditioner> solver;
         solver.setTolerance(REDUCTION);
         solver.setMaxIterations(MAX_STEPS);
         solver.compute(matrix);
@@ -182,9 +167,10 @@ double TurbulenceModel::advance(const Transport& e, std::span<const double> flux
     return std::sqrt(changed) / std::max(v.norm(), TINY);
 }
 
-double TurbulenceModel::atFace(int face) const
+template <int Dim>
+double TurbulenceModelIn<Dim>::atFace(int face) const
 {
-    const MeshFace& f = m_mesh->face(FaceId{face});
+    const Face& f = m_mesh->face(FaceId{face});
     if (face < m_mesh->numInteriorFaces())
     {
         const double w = m_geometry[at(face)].weight;
@@ -199,4 +185,11 @@ double TurbulenceModel::atFace(int face) const
     }
 }
 
-double TurbulenceModel::wallDistance(CellId cell) const { return m_distance[at(toInt(cell))]; }
+template <int Dim>
+double TurbulenceModelIn<Dim>::wallDistance(CellId cell) const
+{
+    return m_distance[at(toInt(cell))];
+}
+
+template class TurbulenceModelIn<2>;
+template class TurbulenceModelIn<3>;

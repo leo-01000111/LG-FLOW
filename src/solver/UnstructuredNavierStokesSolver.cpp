@@ -4,6 +4,7 @@
 #include "mesh/BoxMesher.hpp"
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
+#include "solver/ThinCellPreconditioner.hpp"
 #include "solver/Turbulence.hpp"
 #include "utils/Logger.hpp"
 
@@ -118,8 +119,7 @@ SimpleSolver<Dim>::SimpleSolver(const Config& config)
 
     if (HeatTransfer::isEnabled(config))
         m_heat.emplace(config, m_convection == Convection::LINEAR_UPWIND);
-    m_turbulence = TurbulenceModel::create(config, m_convection == Convection::LINEAR_UPWIND);
-    require(Dim == 2 || !m_turbulence, "turbulence only works in 2D");
+    m_turbulence = TurbulenceModelIn<Dim>::create(config, m_convection == Convection::LINEAR_UPWIND);
     if (m_turbulence)
     {
         require(m_timeScheme == TimeScheme::STEADY,
@@ -204,15 +204,12 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
     if (m_heat)
         m_heat->initialize(m_mesh, m_geometry, m_faceType, m_timeScheme == TimeScheme::STEADY,
                            solid);
-    if constexpr (Dim == 2)
+    if (m_turbulence)
     {
-        if (m_turbulence)
-        {
-            double speed = 0.0;
-            for (const Vector& u : m_faceVelocity)
-                speed = std::max(speed, u.norm());
-            m_turbulence->initialize(m_mesh, m_geometry, m_faceType, speed);
-        }
+        double speed = 0.0;
+        for (const Vector& u : m_faceVelocity)
+            speed = std::max(speed, u.norm());
+        m_turbulence->initialize(m_mesh, m_geometry, m_faceType, speed);
     }
 
     m_pressure.emplace(m_mesh, 0.0);
@@ -527,7 +524,7 @@ void SimpleSolver<Dim>::solveMomentum()
     };
     using Matrix = Eigen::SparseMatrix<double, Eigen::RowMajor>;
     if (m_turbulence)  // thin cells at the walls need more than a diagonal preconditioner
-        solveWith(Eigen::BiCGSTAB<Matrix, Eigen::IncompleteLUT<double>>());
+        solveWith(Eigen::BiCGSTAB<Matrix, ThinCellPreconditioner>());
     else
         solveWith(Eigen::BiCGSTAB<Matrix>());
     if (!change.allFinite())
@@ -700,11 +697,8 @@ void SimpleSolver<Dim>::iterate()
     if (m_heat)  // last, because it needs fluxes that conserve mass
         m_heat->solve(m_flux,
                       m_timeScheme == TimeScheme::BDF2 ? std::optional(m_dt) : std::nullopt);
-    if constexpr (Dim == 2)
-    {
-        if (m_turbulence)
-            m_turbulence->solve(m_flux, m_velocityGradient->compute(*m_velocity, m_faceVelocity));
-    }
+    if (m_turbulence)
+        m_turbulence->solve(m_flux, m_velocityGradient->compute(*m_velocity, m_faceVelocity));
     ++m_iteration;
 
     const CellField<Vector> change = *m_velocity + before * (-1.0);
@@ -832,7 +826,7 @@ const HeatTransferIn<Dim>* SimpleSolver<Dim>::heat() const
 }
 
 template <int Dim>
-const TurbulenceModel* SimpleSolver<Dim>::turbulence() const
+const TurbulenceModelIn<Dim>* SimpleSolver<Dim>::turbulence() const
 {
     checkInitialized("turbulence");
     return m_turbulence.get();

@@ -12,8 +12,8 @@ decoupling.
 The structured-grid solver is the main code path. It has unit tests, a
 manufactured-solution order test, and validation against Ghia et al. (1982) and
 plane Poiseuille flow. A second solver runs on unstructured meshes of triangles and
-quadrilaterals and is checked against the DFG cylinder benchmark. It also has heat and turbulence, and
-laminar flow with heat in 3D.
+quadrilaterals and is checked against the DFG cylinder benchmark. It also has heat and turbulence, in
+2D and 3D.
 
 ## Dependencies
 
@@ -287,7 +287,7 @@ conflicts.
 | `solver.max_inner` | `50` | Most iterations per time step, `bdf2` only |
 | `solver.max_iter` | `1000` | Iterations, or time steps with `bdf2` |
 | `output.dir`, `output.vtk_interval` | as above | Same meaning as above |
-| `mesh.dimensions` | `2` | `3` for a 3D case: `mesh.file` with tetrahedra, pyramids, prisms or hexahedra, or a box of `mesh.Nx`, `mesh.Ny`, `mesh.Nz` cells and size `mesh.Lx`, `mesh.Ly`, `mesh.Lz` with the patches `left`, `right`, `bottom`, `top`, `back` and `front`. Laminar flow only, with or without heat, and no `PARABOLIC_INLET`; velocities also have `.value_z` |
+| `mesh.dimensions` | `2` | `3` for a 3D case: `mesh.file` with tetrahedra, pyramids, prisms or hexahedra, or a box of `mesh.Nx`, `mesh.Ny`, `mesh.Nz` cells and size `mesh.Lx`, `mesh.Ly`, `mesh.Lz` with the patches `left`, `right`, `bottom`, `top`, `back` and `front`. No `PARABOLIC_INLET` or solid shapes; velocities also have `.value_z` |
 | `bc.<patch>.type`, `.value` or `.value_x`, `.value_y` | none | `<patch>` is the Gmsh physical group name (for example `inlet`, `wall_top`). Types: `WALL`, `INLET`, `PARABOLIC_INLET` (the value is the mean velocity), `OUTLET` (pressure 0), `SYMMETRY` |
 
 Every patch of the mesh needs a condition. A run writes `result.vtk`, `history.csv` and
@@ -321,7 +321,7 @@ shows it in the status bar. It does not work together with heat yet.
 | `turbulence.inlet_ratio` | `3` | At inlets, relative to `solver.nu`: the Spalart-Allmaras variable, or with SST the eddy viscosity |
 | `turbulence.intensity` | `0.01` | Turbulence intensity at inlets, for SST only |
 | `turbulence.alpha` | `0.7` | Under-relaxation of the model, in (0, 1] |
-| `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]. The cells grow by 20 % each until they have the normal size; 0 leaves the mesh uniform. Without a mesh file only; with a shape, not at walls on the left or right |
+| `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]. The cells grow by 20 % each until they have the normal size; 0 leaves the mesh uniform. For rectangles and boxes, without a mesh file; with a shape, not at walls on the left or right |
 
 With `heat.enabled = true` the solver also computes the temperature, and warm fluid rises
 (Boussinesq approximation). Without a mesh file or a shape it uses the rectangle of
@@ -683,6 +683,22 @@ cells are thinner at the walls, and LG-Flow solves half the cube with symmetry i
 
 At Ra = 10⁶ the solution did not settle with 20 or 40 cells per side. With 56 it gives 8.6607.
 
+### Square duct, turbulent, 3D
+
+Friction factor far from the inlet of a square duct at Re = 40 000, compared with the correlation
+of Jones (1976), J. Fluids Eng. 98, 173-181, around which measurements scatter by about 5 %. CTest
+`SquareDuct`, slow. LG-Flow solves a quarter of the duct. The first cell is in duct widths.
+
+| | First cell | Cells | y+ | Friction factor | Of the reference |
+|---|---|---|---|---|---|
+| SA | 5e-4 | 38 532 | 1.2 | 0.02097 | 98 % |
+| SST | 5e-4 | 38 532 | 1.2 | 0.01968 | 92 % |
+| SST | 2.5e-4 | 47 937 | 0.6 | 0.02014 | 94 % |
+| SST | 1.25e-4 | 58 368 | 0.3 | 0.02048 | 96 % |
+| Jones | | | | 0.02139 | |
+
+SST needs thinner cells at the walls than SA for the same accuracy.
+
 ## Desktop app (`lgflow_app`)
 
 `lgflow_app` is the Qt 6 app. It opens the structured cases under `cases/` or any
@@ -756,6 +772,7 @@ unstructured solver or the turbulence cases.
 | `cases/flat_plate/case.cfg` | unstructured | Turbulent boundary layer, 5 million per metre |
 | `cases/cube_cavity/case.cfg` | unstructured, 3D | Cube with a moving lid, Re = 100, 24 cells per side |
 | `cases/heated_cube/case_ra1e5.cfg` | unstructured, 3D | Air in a cube with a warm and a cold side wall, Ra = 10⁵, 32 cells per side |
+| `cases/square_duct/case_sa.cfg` | unstructured, 3D | Turbulent air into a square duct, Re = 40 000, a quarter of it |
 | `cases/airfoil/case.cfg` | unstructured | Turbulent flow around a NACA 0012 at Re = 1 million |
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |

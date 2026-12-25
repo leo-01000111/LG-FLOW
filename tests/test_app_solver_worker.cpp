@@ -215,6 +215,25 @@ TEST(SolverWorker, Run_Cube_SendsTheFieldsOfTheVolume)
               0.1);
 }
 
+TEST(SolverWorker, Run_TurbulentCube_SendsEddyViscosityAndYPlus)
+{
+    RunRequest r = smallCavity(20);
+    r.config.set("mesh.dimensions", 3);
+    r.config.set<std::string>("solver.turbulence", "SA");
+    r.config.set<std::string>("solver.convection_scheme", "upwind");
+    for (const char* side : {"left", "right", "bottom", "back", "front"})
+        r.config.set<std::string>(std::string("bc.") + side + ".type", "WALL");
+    for (const char* n : {"mesh.Nx", "mesh.Ny", "mesh.Nz"})
+        r.config.set(n, 5);
+    const Result result = runOnThread(r);
+    EXPECT_EQ(result.outcome, RunOutcome::STEP_LIMIT) << result.message.toStdString();
+    ASSERT_FALSE(result.snapshots.empty());
+    const FlowSnapshot& last = *result.snapshots.back();
+    ASSERT_TRUE(last.volume);
+    EXPECT_EQ(last.volume->eddy.size(), 125u);
+    EXPECT_GT(last.yPlus, 0.0);
+}
+
 TEST(SolverWorker, Run_HeatedCube_SendsTemperatureAndHeat)
 {
     RunRequest r = smallCavity(20);

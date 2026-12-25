@@ -11,9 +11,17 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.7.0.
 - Heat and buoyancy in 3D, in `lgflow` and the app, compared with a published heated cube.
   `heat.gravity_z`, the temperature in the 3D view, and the example `cases/heated_cube`.
 
+- Turbulence in 3D, in `lgflow` and the app, with both models. `mesh.wall_cell` also works for
+  boxes. The example `cases/square_duct`.
+
 ### Changed
 
-- Runs in 3D take about 30 % less time.
+- Runs in 3D take about 30 % less time, and turbulent runs in 2D about 25 %.
+
+### Fixed
+
+- Runs with Spalart-Allmaras could jump between two states and never settle, for example in a
+  short channel.
 
 ## [0.7.0] - 2026-12-25
 

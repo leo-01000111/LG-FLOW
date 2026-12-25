@@ -5,6 +5,7 @@
 
 #include <span>
 #include <string>
+#include <vector>
 
 /**
  * @brief Uniform quadrilaterals on [0, lx] x [0, ly], for the unstructured solver.
@@ -31,8 +32,17 @@
 /** @brief `mesh.wall_cell`: thickness of the first cell at walls [m], 0 for uniform cells. */
 [[nodiscard]] double wallCell(const Config& config);
 
-/** @brief True if the side (left, right, bottom or top) is a WALL. */
+/** @brief True if the side (left, right, bottom, top, back or front) is a WALL. */
 [[nodiscard]] bool isWallSide(const Config& config, const std::string& side);
+
+/**
+ * @brief Grid lines from 0 to `mesh.L<axis>`: `mesh.N<axis>` uniform cells, or with
+ *        `mesh.wall_cell` > 0 thin ones at the ends that are walls.
+ * @param axis x, y or z. @param low Side at 0. @param high Side at the other end.
+ * @throws std::invalid_argument for bad values, or if the layers do not fit.
+ */
+[[nodiscard]] std::vector<double> gridLines(const Config& config, const std::string& axis,
+                                            const std::string& low, const std::string& high);
 
 /// Thickness of each cell in a wall layer over that of the one below.
 inline constexpr double WALL_GROWTH = 1.2;

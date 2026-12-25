@@ -1365,3 +1365,22 @@ Rules:
 - Risks/TODOs:
   - Several cores: the loops over faces and cells need threads of our own to gain more. Multigrid for
     the temperature could gain more than threads.
+
+## 2026-12-25 (Europe/Warsaw) - Turbulence in 3D
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `TurbulenceModelIn<Dim>`, `EddyViscosityIn<Dim>` and `KOmegaSstIn<Dim>` serve both solvers. In
+    Spalart-Allmaras the vorticity is now the size of the curl. A 3D channel two cells deep gives
+    the 2D flow to 1e-5 (`VolumeTurbulence`).
+  - Wall distances come from a tree of boxes around the wall faces (`WallDistance`), so a cell no
+    longer looks at every wall face.
+  - Spalart-Allmaras never settled in a short channel, in 2D either. The slope of f_w was missing in
+    the matrix; it is now taken from a small step in ν̃. The flat plate gives the same friction.
+  - The incomplete LU factors drop entries below 1e-3 and keep 3 times those of the matrix. CPU time
+    of 60 iterations on 42 050 cells: 91 s before, 25 s after; the flat plate: 415 s and 311 s.
+  - `mesh.wall_cell` works for boxes. The app shows the eddy viscosity and y+ of 3D runs.
+- Risks/TODOs:
+  - Not together with heat, and steady only, as in 2D.
+  - Of the benchmarks of stage 2, none is repeated in 3D with NASA's own 3D bump yet; that needs
+    several hundred thousand cells, so several cores first.

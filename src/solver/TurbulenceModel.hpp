@@ -1,8 +1,7 @@
 #pragma once
 
 #include "core/BoundaryCondition.hpp"
-#include "mesh/UnstructuredField.hpp"
-#include "mesh/UnstructuredMesh.hpp"
+#include "mesh/MeshTraits.hpp"
 #include "solver/FaceGeometry.hpp"
 #include "solver/LeastSquaresGradient.hpp"
 #include "utils/Config.hpp"
@@ -16,19 +15,27 @@
 /**
  * @brief A turbulence model that gives an eddy viscosity, for steady flow on an unstructured
  *        mesh. This class has what the models share: the wall distance and the solve of one
- *        transport equation.
+ *        transport equation. In 2 or 3 dimensions.
  */
-class TurbulenceModel
+template <int Dim>
+class TurbulenceModelIn
 {
 public:
-    virtual ~TurbulenceModel() = default;
+    using Mesh   = typename MeshTraits<Dim>::Mesh;
+    using Face   = typename MeshTraits<Dim>::Face;
+    using Vector = typename MeshTraits<Dim>::Vector;
+    using Tensor = typename MeshTraits<Dim>::Tensor;
+    template <typename T>
+    using CellField = typename MeshTraits<Dim>::template Field<T>;
+
+    virtual ~TurbulenceModelIn() = default;
 
     /**
      * @brief The model `solver.turbulence` asks for; null when it is laminar.
      * @throws std::invalid_argument for an unknown model or a bad `turbulence.*` value.
      */
-    [[nodiscard]] static std::unique_ptr<TurbulenceModel> create(const Config& config,
-                                                                 bool linearUpwind);
+    [[nodiscard]] static std::unique_ptr<TurbulenceModelIn> create(const Config& config,
+                                                                   bool linearUpwind);
 
     /**
      * @brief Starts from the inlet values everywhere.
@@ -37,17 +44,16 @@ public:
      * @param speed     Largest speed at the boundaries [m/s].
      * @throws std::invalid_argument if the mesh has no wall.
      */
-    virtual void initialize(const UnstructuredMesh& mesh, std::span<const FaceGeometry> geometry,
+    virtual void initialize(const Mesh& mesh, std::span<const FaceGeometryIn<Dim>> geometry,
                             std::span<const BoundaryType> faceTypes, double speed);
 
     /**
      * @brief One relaxed solve of the model equations.
-     * @param flux     Volume flux of every face [m²/s].
+     * @param flux     Volume flux of every face [m²/s], in 3D [m³/s].
      * @param gradient Velocity gradient per cell, G(i, j) = ∂u_i/∂x_j.
      * @throws std::runtime_error if the result is not finite.
      */
-    virtual void solve(std::span<const double>                   flux,
-                       const UnstructuredField<Eigen::Matrix2d>& gradient) = 0;
+    virtual void solve(std::span<const double> flux, const CellField<Tensor>& gradient) = 0;
 
     /** @brief Eddy viscosity of a cell [m²/s]. */
     [[nodiscard]] virtual double inCell(CellId cell) const = 0;
@@ -61,21 +67,21 @@ public:
     [[nodiscard]] double residual() const { return m_residual; }
 
 protected:
-    explicit TurbulenceModel(const Config& config);
+    explicit TurbulenceModelIn(const Config& config);
 
     /// ∇·(u q) = ∇·(Γ ∇q) + source, for a quantity q that cannot fall below `lowest`.
     struct Transport
     {
-        UnstructuredField<double>&                q;
-        const UnstructuredField<Eigen::Vector2d>& gradient;
-        std::span<const double>                   faceValue;  ///< q on walls and at inlets.
-        std::span<const double>                   diffusivity;  ///< Γ per cell [m²/s].
-        double                                    atWall;   ///< Γ on walls.
-        double                                    atInlet;  ///< Γ at inlets.
-        std::span<const double>                   source;   ///< Per volume, with the present q.
-        std::span<const double>                   damping;  ///< −∂source/∂q where positive [1/s].
-        bool                                      linearUpwind;
-        double                                    lowest{0.0};
+        CellField<double>&       q;
+        const CellField<Vector>& gradient;
+        std::span<const double>  faceValue;  ///< q on walls and at inlets.
+        std::span<const double>  diffusivity;  ///< Γ per cell [m²/s].
+        double                   atWall;   ///< Γ on walls.
+        double                   atInlet;  ///< Γ at inlets.
+        std::span<const double>  source;   ///< Per volume, with the present q.
+        std::span<const double>  damping;  ///< −∂source/∂q where positive [1/s].
+        bool                     linearUpwind;
+        double                   lowest{0.0};
     };
 
     /** @brief One relaxed solve, central diffusion. @return Relative change of q. */
@@ -86,12 +92,11 @@ protected:
     double m_inletEddy{0.0};  ///< Eddy viscosity at inlets [m²/s].
     double m_residual{1.0};
 
-    const UnstructuredMesh*             m_mesh{nullptr};
-    std::span<const FaceGeometry>       m_geometry;
-    std::vector<BoundaryType>           m_faceType;
-    std::vector<double>                 m_distance;
-    std::optional<LeastSquaresGradient> m_gradientOf;  ///< Known at walls and inlets.
-
-private:
-    void computeWallDistance();
+    const Mesh*                                m_mesh{nullptr};
+    std::span<const FaceGeometryIn<Dim>>       m_geometry;
+    std::vector<BoundaryType>                  m_faceType;
+    std::vector<double>                        m_distance;
+    std::optional<LeastSquaresGradientIn<Dim>> m_gradientOf;  ///< Known at walls and inlets.
 };
+
+using TurbulenceModel = TurbulenceModelIn<2>;

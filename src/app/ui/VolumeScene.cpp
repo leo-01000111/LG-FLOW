@@ -72,6 +72,7 @@ struct VolumeScene::Parts
     vtkNew<vtkDoubleArray>      velocity;  // of the nodes
     vtkNew<vtkDoubleArray>      pressure;
     vtkNew<vtkDoubleArray>      temperature;  // 0 without heat
+    vtkNew<vtkDoubleArray>      eddy;         // 0 in laminar flow
     vtkNew<vtkDoubleArray>      values;    // the field on show
 
     vtkNew<vtkLookupTable>    colours;
@@ -132,8 +133,9 @@ void VolumeScene::Parts::loadFields()
 {
     const VolumeMesh& mesh  = *result->mesh;
     const auto        nodes = static_cast<std::size_t>(mesh.numNodes());
+    constexpr std::size_t VALUES = 6;
     std::vector<int>    count(nodes, 0);
-    std::vector<double> sums(5 * nodes, 0.0);
+    std::vector<double> sums(VALUES * nodes, 0.0);
     for (int c = 0; c < mesh.numCells(); ++c)
     {
         const auto cell = static_cast<std::size_t>(c);
@@ -142,23 +144,27 @@ void VolumeScene::Parts::loadFields()
             const auto n = static_cast<std::size_t>(toInt(node));
             ++count[n];
             for (std::size_t axis = 0; axis < 3; ++axis)
-                sums[5 * n + axis] += result->velocity[axis][cell];
-            sums[5 * n + 3] += result->pressure[cell];
+                sums[VALUES * n + axis] += result->velocity[axis][cell];
+            sums[VALUES * n + 3] += result->pressure[cell];
             if (!result->temperature.empty())
-                sums[5 * n + 4] += result->temperature[cell];
+                sums[VALUES * n + 4] += result->temperature[cell];
+            if (!result->eddy.empty())
+                sums[VALUES * n + 5] += result->eddy[cell];
         }
     }
     velocity->SetNumberOfTuples(mesh.numNodes());
     pressure->SetNumberOfTuples(mesh.numNodes());
     temperature->SetNumberOfTuples(mesh.numNodes());
+    eddy->SetNumberOfTuples(mesh.numNodes());
     for (std::size_t n = 0; n < nodes; ++n)
     {
         const double share = 1.0 / std::max(count[n], 1);
         const auto   id    = static_cast<vtkIdType>(n);
-        velocity->SetTuple3(id, sums[5 * n] * share, sums[5 * n + 1] * share,
-                            sums[5 * n + 2] * share);
-        pressure->SetValue(id, sums[5 * n + 3] * share);
-        temperature->SetValue(id, sums[5 * n + 4] * share);
+        velocity->SetTuple3(id, sums[VALUES * n] * share, sums[VALUES * n + 1] * share,
+                            sums[VALUES * n + 2] * share);
+        pressure->SetValue(id, sums[VALUES * n + 3] * share);
+        temperature->SetValue(id, sums[VALUES * n + 4] * share);
+        eddy->SetValue(id, sums[VALUES * n + 5] * share);
     }
     velocity->Modified();
     grid->Modified();
@@ -172,19 +178,20 @@ void VolumeScene::Parts::loadValues()
     {
         std::array<double, 3> v{};
         velocity->GetTuple(n, v.data());
-        values->SetValue(n, field == FieldKind::U             ? v[0]
-                            : field == FieldKind::V           ? v[1]
-                            : field == FieldKind::W           ? v[2]
-                            : field == FieldKind::PRESSURE    ? pressure->GetValue(n)
-                            : field == FieldKind::TEMPERATURE ? temperature->GetValue(n)
-                                                              : std::hypot(v[0], v[1], v[2]));
+        values->SetValue(n, field == FieldKind::U                ? v[0]
+                            : field == FieldKind::V              ? v[1]
+                            : field == FieldKind::W              ? v[2]
+                            : field == FieldKind::PRESSURE       ? pressure->GetValue(n)
+                            : field == FieldKind::TEMPERATURE    ? temperature->GetValue(n)
+                            : field == FieldKind::EDDY_VISCOSITY ? eddy->GetValue(n)
+                                                                 : std::hypot(v[0], v[1], v[2]));
     }
     values->Modified();
     grid->Modified();
     std::array<double, 2> found{0.0, 1.0};
     if (nodes > 0)
         values->GetRange(found.data());
-    low  = field == FieldKind::SPEED ? 0.0 : found[0];
+    low  = field == FieldKind::SPEED || field == FieldKind::EDDY_VISCOSITY ? 0.0 : found[0];
     high = found[1];
     if (isSigned(field))  // pale is zero
     {

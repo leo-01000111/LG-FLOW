@@ -16,6 +16,8 @@ constexpr double CW2   = 0.3;
 constexpr double CW3   = 2.0;
 constexpr double CV1   = 7.1;
 constexpr double R_MAX = 10.0;
+/// Step for the slope of the source, relative to ν̃.
+constexpr double SLOPE_STEP = 1e-4;
 /// Limit of S̃ from Allmaras, Johnson and Spalart (2012), eq. 12.
 constexpr double C2 = 0.7;
 constexpr double C3 = 0.9;
@@ -55,10 +57,19 @@ double fw(double nuTilde, double strain, double distance)
     const double c     = std::pow(CW3, 6);
     return g * std::pow((1.0 + c) / (std::pow(g, 6) + c), 1.0 / 6.0);
 }
+
+/// Production minus destruction of ν̃ [m²/s²].
+double sourceOf(double nuTilde, double vorticity, double nu, double distance)
+{
+    const double strain = modifiedVorticity(vorticity, nuTilde, nu, distance);
+    return CB1 * strain * nuTilde
+           - CW1 * fw(nuTilde, strain, distance) * nuTilde * nuTilde / (distance * distance);
+}
 }  // namespace
 
-EddyViscosity::EddyViscosity(const Config& config, bool linearUpwind)
-    : TurbulenceModel(config), m_linearUpwind(linearUpwind)
+template <int Dim>
+EddyViscosityIn<Dim>::EddyViscosityIn(const Config& config, bool linearUpwind)
+    : TurbulenceModelIn<Dim>(config), m_linearUpwind(linearUpwind)
 {
     const double ratio = config.get<double>("turbulence.inlet_ratio", 3.0);
     require(ratio >= 0.0 && std::isfinite(ratio), "turbulence.inlet_ratio must be 0 or more");
@@ -66,11 +77,12 @@ EddyViscosity::EddyViscosity(const Config& config, bool linearUpwind)
     m_inletEddy = m_inlet * fv1(ratio);
 }
 
-void EddyViscosity::initialize(const UnstructuredMesh&       mesh,
-                               std::span<const FaceGeometry> geometry,
-                               std::span<const BoundaryType> faceTypes, double speed)
+template <int Dim>
+void EddyViscosityIn<Dim>::initialize(const Mesh&                          mesh,
+                                      std::span<const FaceGeometryIn<Dim>> geometry,
+                                      std::span<const BoundaryType> faceTypes, double speed)
 {
-    TurbulenceModel::initialize(mesh, geometry, faceTypes, speed);
+    TurbulenceModelIn<Dim>::initialize(mesh, geometry, faceTypes, speed);
     m_faceValue.assign(at(mesh.numFaces()), 0.0);
     for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
         if (m_faceType[at(f)] != BoundaryType::WALL)
@@ -78,8 +90,8 @@ void EddyViscosity::initialize(const UnstructuredMesh&       mesh,
     m_nuTilde.emplace(mesh, m_inlet);
 }
 
-void EddyViscosity::solve(std::span<const double>                   flux,
-                          const UnstructuredField<Eigen::Matrix2d>& gradient)
+template <int Dim>
+void EddyViscosityIn<Dim>::solve(std::span<const double> flux, const CellField<Tensor>& gradient)
 {
     const int           N    = m_mesh->numCells();
     auto&               v    = *m_nuTilde;
@@ -87,26 +99,30 @@ void EddyViscosity::solve(std::span<const double>                   flux,
     std::vector<double> diffusivity(at(N)), source(at(N)), damping(at(N));
     for (int c = 0; c < N; ++c)
     {
-        const CellId           id{c};
-        const Eigen::Matrix2d& G           = gradient[id];
-        const double           d           = m_distance[at(c)];
-        const double           vorticity   = std::abs(G(1, 0) - G(0, 1));
-        const double           strain      = modifiedVorticity(vorticity, v[id], m_nu, d);
-        const double           production  = CB1 * strain;  // both per ν̃ [1/s]
-        const double           destruction = CW1 * fw(v[id], strain, d) * v[id] / (d * d);
+        const CellId  id{c};
+        const Tensor& G           = gradient[id];
+        const double  d           = m_distance[at(c)];
+        const double  vorticity   = (G - G.transpose()).norm() / std::sqrt(2.0);  // |∇×u|
+        const double  here        = sourceOf(v[id], vorticity, m_nu, d);
         diffusivity[at(c)] = (m_nu + v[id]) / SIGMA;
-        source[at(c)] =
-            (production - destruction) * v[id] + CB2 / SIGMA * grad[id].squaredNorm();
-        // Only what damps goes into the matrix; the destruction grows as ν̃².
-        damping[at(c)] = std::max(2.0 * destruction - production, 0.0);
+        source[at(c)]      = here + CB2 / SIGMA * grad[id].squaredNorm();
+        // Only what damps goes into the matrix. f_w is steep where r is near 1, so its slope
+        // has to be part of it: without, ν̃ can jump back and forth and never settle.
+        const double step  = SLOPE_STEP * std::max(v[id], m_nu);
+        const double slope = (sourceOf(v[id] + step, vorticity, m_nu, d) - here) / step;
+        damping[at(c)]     = std::max(-slope, 0.0);
     }
-    m_residual = advance({v, grad, m_faceValue, diffusivity, m_nu / SIGMA, (m_nu + m_inlet) / SIGMA,
-                          source, damping, m_linearUpwind},
-                         flux);
+    m_residual = this->advance({v, grad, m_faceValue, diffusivity, m_nu / SIGMA,
+                                (m_nu + m_inlet) / SIGMA, source, damping, m_linearUpwind},
+                               flux);
 }
 
-double EddyViscosity::inCell(CellId cell) const
+template <int Dim>
+double EddyViscosityIn<Dim>::inCell(CellId cell) const
 {
     const double value = (*m_nuTilde)[cell];
     return value * fv1(value / m_nu);
 }
+
+template class EddyViscosityIn<2>;
+template class EddyViscosityIn<3>;

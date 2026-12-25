@@ -14,5 +14,6 @@ struct VolumeResult
     std::array<std::vector<double>, 3> velocity;  ///< u, v and w of the cells [m/s].
     std::vector<double>                pressure;  ///< Of the cells [Pa].
     std::vector<double>                temperature;  ///< Of the cells [K]; empty without heat.
+    std::vector<double>                eddy;  ///< Eddy viscosity over ν; empty in laminar flow.
     std::vector<WallForceIn<3>>        forces;    ///< One entry per wall [N].
 };

@@ -1,4 +1,5 @@
 #include "TestMeshes.hpp"
+#include "mesh/RectangleMesher.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include <gtest/gtest.h>
@@ -83,6 +84,21 @@ TEST(EddyViscosity, Solve_HighReynoldsNumber_RaisesTheFriction)
     EXPECT_GT(largest, 10.0 * 1e-5);
     EXPECT_GT(turbulent.wallForces().front().viscous.x(),
               laminar.wallForces().front().viscous.x());
+}
+
+// ν̃ jumps between two states here if the slope of f_w is not in the matrix.
+TEST(EddyViscosity, Solve_ShortChannel_Converges)
+{
+    Config c = channel(1e-4);
+    c.set("solver.turbulence", "SA");
+    c.set("solver.tolerance", 1e-6);
+    c.set("mesh.Lx", 2.0);
+    c.set("mesh.wall_cell", 0.02);
+    UnstructuredNavierStokesSolver solver(c);
+    solver.initialize(rectangleMesh(c));
+    for (int k = 0; k < 500 && !solver.isConverged(); ++k)
+        solver.iterate();
+    EXPECT_TRUE(solver.isConverged());
 }
 
 TEST(EddyViscosity, Construct_UnsupportedCombinations_Throw)

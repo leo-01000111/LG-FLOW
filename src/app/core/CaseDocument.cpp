@@ -222,8 +222,6 @@ bool CaseDocument::isVisible(const Setting& setting) const
             return false;
     if (setting.key == "mesh.Nz" || setting.key == "mesh.Lz")
         return is3D();
-    if (is3D() && (setting.key == "mesh.wall_cell" || setting.key == "solver.turbulence"))
-        return false;
     const bool vx = setting.key.endsWith(".value_x");
     const bool vy = setting.key.endsWith(".value_y");
     const bool vz = setting.key.endsWith(".value_z");

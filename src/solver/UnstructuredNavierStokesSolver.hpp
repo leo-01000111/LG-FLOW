@@ -22,7 +22,7 @@
 /**
  * @brief SIMPLE solver for incompressible flow on unstructured meshes in 2 or 3 dimensions.
  *
- * Collocated finite volumes. Shapes, solid bodies, turbulence and parabolic inlets only work
+ * Collocated finite volumes. Shapes, solid bodies and parabolic inlets only work
  * in 2D. One iteration:
  *   1. momentum predictor: implicit upwind convection and diffusion, with the rest of the
  *      second-order scheme on the right-hand side (deferred correction);
@@ -143,7 +143,7 @@ public:
     /** @brief The temperature equation; null without `heat.enabled`. */
     [[nodiscard]] const HeatTransferIn<Dim>* heat() const;
     /** @brief The turbulence model; null in laminar flow. */
-    [[nodiscard]] const TurbulenceModel* turbulence() const;
+    [[nodiscard]] const TurbulenceModelIn<Dim>* turbulence() const;
     /** @brief The mesh in use. */
     [[nodiscard]] const Mesh& mesh() const;
     /** @brief Volume flux of every face, from owner to neighbour or outwards [m²/s]. */
@@ -213,7 +213,7 @@ private:
     /// From the owner and the neighbour of an interior face to its centre, cut to what is safe
     /// to extrapolate over.
     std::vector<std::array<Vector, 2>> m_reach;
-    std::unique_ptr<TurbulenceModel>    m_turbulence;
+    std::unique_ptr<TurbulenceModelIn<Dim>> m_turbulence;
 
     std::optional<CellField<double>>          m_pressure;
     std::optional<CellField<Vector>> m_velocity;

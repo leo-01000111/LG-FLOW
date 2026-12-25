@@ -17,24 +17,39 @@
  * References: Menter, Kuntz and Langtry (2003), Turbulence, Heat and Mass Transfer 4, 625-632;
  * https://tmbwg.github.io/turbmodels/sst.html
  */
-class KOmegaSst : public TurbulenceModel
+template <int Dim>
+class KOmegaSstIn : public TurbulenceModelIn<Dim>
 {
 public:
-    /** @throws std::invalid_argument for a bad `turbulence.*` value. */
-    explicit KOmegaSst(const Config& config);
+    using Mesh   = typename MeshTraits<Dim>::Mesh;
+    using Tensor = typename MeshTraits<Dim>::Tensor;
+    template <typename T>
+    using CellField = typename MeshTraits<Dim>::template Field<T>;
 
-    void initialize(const UnstructuredMesh& mesh, std::span<const FaceGeometry> geometry,
+    /** @throws std::invalid_argument for a bad `turbulence.*` value. */
+    explicit KOmegaSstIn(const Config& config);
+
+    void initialize(const Mesh& mesh, std::span<const FaceGeometryIn<Dim>> geometry,
                     std::span<const BoundaryType> faceTypes, double speed) override;
-    void solve(std::span<const double>                   flux,
-               const UnstructuredField<Eigen::Matrix2d>& gradient) override;
+    void solve(std::span<const double> flux, const CellField<Tensor>& gradient) override;
     [[nodiscard]] double inCell(CellId cell) const override;
 
 private:
+    using TurbulenceModelIn<Dim>::m_nu;
+    using TurbulenceModelIn<Dim>::m_inletEddy;
+    using TurbulenceModelIn<Dim>::m_residual;
+    using TurbulenceModelIn<Dim>::m_mesh;
+    using TurbulenceModelIn<Dim>::m_faceType;
+    using TurbulenceModelIn<Dim>::m_distance;
+    using TurbulenceModelIn<Dim>::m_gradientOf;
+
     double m_ratio{3.0};       ///< Eddy viscosity over ν at inlets.
     double m_intensity{0.01};  ///< Turbulence intensity at inlets.
     double m_inletOmega{1.0};
 
     std::vector<double>                      m_faceK, m_faceOmega;  ///< On walls and at inlets.
-    std::optional<UnstructuredField<double>> m_k, m_omega;
+    std::optional<CellField<double>> m_k, m_omega;
     std::vector<double>                      m_eddy;
 };
+
+using KOmegaSst = KOmegaSstIn<2>;
