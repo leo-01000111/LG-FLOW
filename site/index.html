@@ -118,18 +118,17 @@
   </table></div>
   <div class="text">
     <p>u is the horizontal velocity and v the vertical one. Upwind and van Leer are two ways of computing how the flow carries itself along. Upwind is the simpler of the two, and it blurs the vortex.</p>
-    <p>There is also a channel flow test against the exact Poiseuille profile, where halving the cell size cuts the error to about a quarter. And there is a cylinder in a channel, where the drag at Re = 20 comes out within 0.02 % of the published value on 9 600 cells. For heat there is a box of air with one warm side, where the heat that crosses it is within 0.6 % of a 1983 reference, or 2 % for the strongest heating. For turbulence there are two of NASA's cases: the friction on a flat plate is within 1 % of theirs, and the lift and drag of a NACA 0012 aerofoil are up to 2 % outside the range of their codes. All of these run on GitHub every night. The <a href="https://github.com/leo-01000111/LG-FLOW#validation-lid-driven-cavity-at-re--100-and-re--1000">README</a> has the settings and the limits they have to stay under.</p>
+    <p>There is also a channel flow test against the exact Poiseuille profile, where halving the cell size cuts the error to about a quarter. And there is a cylinder in a channel, where the drag at Re = 20 comes out within 0.02 % of the published value on 9 600 cells. For heat there is a box of air with one warm side, where the heat that crosses it is within 0.6 % of a 1983 reference, or 2 % for the strongest heating. For turbulence there are three of NASA's cases: the friction on a flat plate is within 1 % of theirs, the lift and drag of a NACA 0012 aerofoil are up to 2 % outside the range of their codes, and on a bump in a channel floor lift and drag are within 2 %. In 3D there is a cube with a moving lid, within 2.5 % of numbers published in 2011. All of these run on GitHub every night. The <a href="https://github.com/leo-01000111/LG-FLOW#validation-lid-driven-cavity-at-re--100-and-re--1000">README</a> has the settings and the limits they have to stay under.</p>
   </div>
 </section>
 
 <section id="roadmap">
   <div class="head">
     <h2>Can it do a whole plane (no)</h2>
-    <p>For now it does incompressible flow in two dimensions, with or without something in the way. Laminar flow can have heat: warm fluid rises, and solid shapes conduct. Steady flow can be turbulent, but not with heat yet. This is the order for the rest. Almost every step has a published test case it has to match before the next one starts.</p>
+    <p>For now it does incompressible flow in two dimensions, with or without something in the way. Laminar flow can have heat: warm fluid rises, and solid shapes conduct. Steady flow can be turbulent, but not with heat yet. Laminar flow in 3D has started: it runs from the command line, and the app cannot open it yet. This is the order for the rest. Almost every step has a published test case it has to match before the next one starts.</p>
   </div>
   <ol class="stages">
-    <li><h3>Turbulence</h3><p>The first model is in. Next are a second one and NASA's flow over a bump.</p></li>
-    <li><h3>The third dimension</h3><p>Everything above again, plus a solver that finishes before you graduate.</p></li>
+    <li><h3>The third dimension</h3><p>Laminar flow is in. Next are heat and turbulence, a view of it in the app, and a solver that finishes before you graduate.</p></li>
     <li><h3>CAD files</h3><p>Open a STEP file and get a mesh out of it, with thin layers along the walls.</p></li>
     <li><h3>Solid things that bend</h3><p>Stress and vibration, tested on the NAFEMS cases.</p></li>
     <li><h3>All of it at once</h3><p>A flexible flap in a flow, where each one keeps moving the other.</p></li>
