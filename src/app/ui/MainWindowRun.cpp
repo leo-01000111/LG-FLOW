@@ -153,7 +153,8 @@ void MainWindow::recordRun(bool failed)
         if (!failed && m_snapshot->grid && m_snapshot->step > 0)
             record.error = referenceSummary(
                 *m_snapshot->grid, {m_snapshot->boundaries, m_snapshot->lx, m_snapshot->ly,
-                                    m_snapshot->ny, m_snapshot->nu});
+                                    m_snapshot->ny, m_snapshot->nu,
+                                    m_snapshot->meshEdges != nullptr});
     }
     m_shownRun = record.number;
     m_dock->say(QString("Run %1: %2 after %3 steps, residual %4%5")

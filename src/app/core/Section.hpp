@@ -47,6 +47,7 @@ struct ReferenceCase
     double      ly{1.0};
     int         ny{1};
     double      nu{0.0};
+    bool        shape{false};  ///< Something is in the flow, so no known solution applies.
 };
 
 /** @brief Known solution on the current section. */

@@ -203,6 +203,8 @@ are not planned.
       (2000) (`HeatedCube`). Solid bodies in 3D wait for 3D shapes.
 - [ ] **Turbulence and wall layers in 3D.** Both models and layers in boxes since 2026-12-25,
       tested on a square duct (`SquareDuct`). Open: NASA's 3D bump, layers around shapes. **L**
+- [ ] **Gentler start of turbulent runs.** The tilted aerofoil example diverged within 30 steps with
+      the default relaxation; the example now sets its own. **S**
 - [ ] **Several cores.** Gradients and transport equations since 2026-12-25. Open: assembly,
       multigrid and the incomplete LU factors. **M**
 - [ ] **3D view** in the app, with VTK (BSD licence [8]). Boxes since 2026-12-25: slice,

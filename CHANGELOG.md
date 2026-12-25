@@ -22,6 +22,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.7.0.
 
 ### Fixed
 
+- The aerofoil example diverged at once when tilted (`solver.alpha_u` is now 0.5 there).
+- The list of runs compared channels with a shape in them with an empty channel.
 - Runs with Spalart-Allmaras could jump between two states and never settle, for example in a
   short channel.
 

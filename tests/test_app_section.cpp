@@ -112,6 +112,13 @@ TEST(Section, ReferenceFor_Channel_IsThePoiseuilleProfile)
     EXPECT_FALSE(referenceFor(channel(BoundaryType::INLET), spec).has_value());
 }
 
+TEST(Section, ReferenceFor_ChannelWithAShape_IsEmpty)
+{
+    ReferenceCase facts = channel(BoundaryType::PARABOLIC_INLET);
+    facts.shape         = true;
+    EXPECT_FALSE(referenceFor(facts, SectionSpec{}).has_value());
+}
+
 TEST(Section, RmsDifference_KnownPoints_MatchesTheHandValue)
 {
     const FlowGrid grid(linearFlow());  // u = 0.75 at y = 0.375 and 1.25 at y = 0.625

@@ -229,7 +229,8 @@ void CentrePane::setSnapshot(const SnapshotPtr& snapshot)
     if (snapshot)
     {
         grid  = snapshot->grid ? snapshot->grid : std::make_shared<const FlowGrid>(*snapshot);
-        facts = {snapshot->boundaries, snapshot->lx, snapshot->ly, snapshot->ny, snapshot->nu};
+        facts = {snapshot->boundaries, snapshot->lx, snapshot->ly, snapshot->ny, snapshot->nu,
+                 snapshot->meshEdges != nullptr};
     }
     m_flow->setSnapshot(snapshot, grid);
     // At the start the fluid is at rest, which is not worth a plot.

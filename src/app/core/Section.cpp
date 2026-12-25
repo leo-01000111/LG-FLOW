@@ -134,7 +134,7 @@ std::vector<ProfilePoint> sampleSection(const FlowGrid& grid, const SectionSpec&
 
 std::optional<Reference> referenceFor(const ReferenceCase& facts, const SectionSpec& spec)
 {
-    if (!spec.reference || spec.quantity != SectionQuantity::VELOCITY)
+    if (facts.shape || !spec.reference || spec.quantity != SectionQuantity::VELOCITY)
         return std::nullopt;
     if (auto found = cavity(facts, spec))
         return found;
