@@ -19,6 +19,7 @@
 #include <fstream>
 #include <iomanip>
 #include <numbers>
+#include <string_view>
 
 namespace
 {
@@ -44,7 +45,7 @@ void writeOutline(const std::string& path)
 }
 
 /// Drag and lift coefficient.
-Eigen::Vector2d coefficients(double angle)
+Eigen::Vector2d coefficients(const char* model, double angle)
 {
     const std::string outline =
         (std::filesystem::temp_directory_path() / "lgflow_naca0012.txt").string();
@@ -59,7 +60,12 @@ Eigen::Vector2d coefficients(double angle)
     c.set("shape.file", outline);
     c.set("shape.angle", -angle);
     c.set("shape.refinement", 250.0);
-    c.set("solver.turbulence", "SA");
+    c.set("solver.turbulence", model);
+    if (std::string_view(model) == "SST")
+    {
+        c.set("turbulence.intensity", 5.2e-4);
+        c.set("turbulence.inlet_ratio", 0.009);
+    }
     c.set("solver.nu", 1.0 / 6e6);
     c.set("bc.left.type", "INLET");
     c.set("bc.left.value_x", 1.0);
@@ -82,7 +88,7 @@ Eigen::Vector2d coefficients(double angle)
     } while (k < 5000 && (k < 300 || (force - before).cwiseAbs().maxCoeff() > 5e-6));
     EXPECT_LT(k, 5000);
     const Eigen::Vector2d result = 2.0 * force;
-    std::printf("%.0f degrees: drag %.5f, lift %.4f, y+ %.2f, %d cells, %d iterations\n", angle,
+    std::printf("%s, %.0f degrees: drag %.5f, lift %.4f, y+ %.2f, %d cells, %d iterations\n", model, angle,
                 result.x(), result.y(), solver.largestYPlus(), solver.mesh().numCells(), k);
     return result;
 }
@@ -93,10 +99,23 @@ TEST(Naca0012, SpalartAllmaras_DragAndLift)
     if (!ShapeMesher::isAvailable())
         GTEST_SKIP() << "built without Gmsh";
     // Measured: drag 0.00839 at 0 degrees; lift 1.076 and drag 0.01263 at 10 degrees.
-    const Eigen::Vector2d level = coefficients(0.0);
+    const Eigen::Vector2d level = coefficients("SA", 0.0);
     EXPECT_NEAR(level.x(), 0.0082, 0.0003);
     EXPECT_NEAR(level.y(), 0.0, 0.001);
-    const Eigen::Vector2d tilted = coefficients(10.0);
+    const Eigen::Vector2d tilted = coefficients("SA", 10.0);
     EXPECT_NEAR(tilted.x(), 0.01235, 0.0004);
     EXPECT_NEAR(tilted.y(), 1.094, 0.025);
+}
+
+// Reference: naca0012_val_sst.html of the same site, three codes: drag 0.00808 to 0.00809 at
+// 0 degrees; lift 1.0765 to 1.0840 and drag 0.01236 to 0.01253 at 10 degrees.
+TEST(Naca0012, Sst_DragAndLift)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const Eigen::Vector2d level = coefficients("SST", 0.0);
+    EXPECT_NEAR(level.x(), 0.00809, 0.0004);
+    const Eigen::Vector2d tilted = coefficients("SST", 10.0);
+    EXPECT_NEAR(tilted.x(), 0.01245, 0.0006);
+    EXPECT_NEAR(tilted.y(), 1.08, 0.04);
 }

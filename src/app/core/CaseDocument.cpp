@@ -221,6 +221,8 @@ bool CaseDocument::isVisible(const Setting& setting) const
         return hasHeat();
     if (setting.key == "solver.alpha_t")
         return hasHeat();
+    if (setting.key == "turbulence.intensity")
+        return value("solver.turbulence").compare("SST", Qt::CaseInsensitive) == 0;
     if (setting.key.startsWith("turbulence."))
         return isTurbulent();
     if (setting.key == "mesh.wall_cell")
@@ -509,7 +511,7 @@ bool CaseDocument::hasHeat() const
 bool CaseDocument::isTurbulent() const
 {
     const QString model = value("solver.turbulence").toUpper();
-    return model == "SA" || model == "SPALART-ALLMARAS";
+    return model == "SA" || model == "SST" || model == "SPALART-ALLMARAS";
 }
 
 bool CaseDocument::usesUnstructured() const

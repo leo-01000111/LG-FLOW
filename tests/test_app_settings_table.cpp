@@ -54,7 +54,7 @@ TEST(SettingsTable, Settings_EveryDefaultAndChoice_IsAcceptedByTheSolver)
                 continue;  // an empty value means the key is left out
             Config config = walls();
             config.set<std::string>(s.key.toStdString(), value.toStdString());
-            if (onlyUnstructured(s) || value == "linear_upwind" || value == "SA")
+            if (onlyUnstructured(s) || value == "linear_upwind" || value == "SA" || value == "SST")
             {
                 EXPECT_NO_THROW(UnstructuredNavierStokesSolver{config}) << s.key.toStdString();
                 EXPECT_TRUE(SettingsTable::validate(s, value).isEmpty()) << s.key.toStdString();

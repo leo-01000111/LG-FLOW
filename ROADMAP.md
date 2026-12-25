@@ -190,7 +190,7 @@ are not planned.
 - [x] **NACA 0012:** done 2026-12-25 at 0 and 10 degrees. Lift and drag within 2 % of the range
       of NASA's codes (`Naca0012`).
 - [ ] **NASA bump.** **S**
-- [ ] **k-omega SST**, on the same cases. **M**
+- [x] **k-omega SST:** done 2026-12-25, on the flat plate and the NACA 0012.
 - [ ] **Remove the experimental model** of the structured solver. **S**
 
 ### To decide

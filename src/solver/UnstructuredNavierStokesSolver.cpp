@@ -95,19 +95,19 @@ UnstructuredNavierStokesSolver::UnstructuredNavierStokesSolver(const Config& con
     m_timeScheme = time == "BDF2" ? TimeScheme::BDF2 : TimeScheme::STEADY;
     if (HeatTransfer::isEnabled(config))
         m_heat.emplace(config, m_convection == Convection::LINEAR_UPWIND);
-    if (requestsSpalartAllmaras(config))
+    m_turbulence = TurbulenceModel::create(config, m_convection == Convection::LINEAR_UPWIND);
+    if (m_turbulence)
     {
         require(m_timeScheme == TimeScheme::STEADY,
-                "solver.turbulence = SA only works in a steady run");
-        require(!m_heat, "solver.turbulence = SA does not work with heat yet");
-        m_turbulence.emplace(config, m_convection == Convection::LINEAR_UPWIND);
+                "solver.turbulence only works in a steady run");
+        require(!m_heat, "solver.turbulence does not work with heat yet");
     }
 }
 
 bool UnstructuredNavierStokesSolver::isNeeded(const Config& config)
 {
     return config.has("mesh.file") || ShapeMesher::hasShape(config)
-           || HeatTransfer::isEnabled(config) || requestsSpalartAllmaras(config);
+           || HeatTransfer::isEnabled(config) || turbulenceKind(config) != TurbulenceKind::LAMINAR;
 }
 
 void UnstructuredNavierStokesSolver::initialize()
@@ -153,7 +153,12 @@ void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh,
         m_heat->initialize(m_mesh, m_geometry, m_faceType, m_timeScheme == TimeScheme::STEADY,
                            solid);
     if (m_turbulence)
-        m_turbulence->initialize(m_mesh, m_geometry, m_faceType);
+    {
+        double speed = 0.0;
+        for (const Eigen::Vector2d& u : m_faceVelocity)
+            speed = std::max(speed, u.norm());
+        m_turbulence->initialize(m_mesh, m_geometry, m_faceType, speed);
+    }
 
     m_pressure.emplace(m_mesh, 0.0);
     m_velocity.emplace(m_mesh, Eigen::Vector2d::Zero());
@@ -695,10 +700,10 @@ const HeatTransfer* UnstructuredNavierStokesSolver::heat() const
     return m_heat ? &*m_heat : nullptr;
 }
 
-const EddyViscosity* UnstructuredNavierStokesSolver::turbulence() const
+const TurbulenceModel* UnstructuredNavierStokesSolver::turbulence() const
 {
     checkInitialized("turbulence");
-    return m_turbulence ? &*m_turbulence : nullptr;
+    return m_turbulence.get();
 }
 
 bool UnstructuredNavierStokesSolver::isTransient() const

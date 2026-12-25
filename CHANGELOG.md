@@ -6,6 +6,11 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.5.0.
 
 ## [Unreleased]
 
+### Added
+
+- The k-omega SST turbulence model (`solver.turbulence = SST`, `turbulence.intensity`), compared
+  with NASA's flat plate and NACA 0012.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

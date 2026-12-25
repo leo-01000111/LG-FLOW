@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string_view>
 #include <vector>
 
 namespace
@@ -68,12 +69,16 @@ UnstructuredMesh plate(int n, double firstCell)
     return b.build();
 }
 
-double skinFriction(int n, double firstCell)
+double skinFriction(const char* model, int n, double firstCell)
 {
     constexpr double NU = 2e-7;
     Config           c;
     c.set("solver.nu", NU);
-    c.set("solver.turbulence", "SA");
+    c.set("solver.turbulence", model);
+    // The incoming flow of the SST reference.
+    c.set("turbulence.intensity", 3.9e-4);
+    if (std::string_view(model) == "SST")
+        c.set("turbulence.inlet_ratio", 0.009);
     c.set("solver.tolerance", 1e-6);
     c.set("solver.tolerance_continuity", 1e-5);
     c.set("bc.inlet.type", "INLET");
@@ -124,9 +129,19 @@ double skinFriction(int n, double firstCell)
 TEST(FlatPlate, SpalartAllmaras_SkinFriction)
 {
     constexpr double REFERENCE = 0.002706;
-    const double     coarse    = skinFriction(8, 4e-6);
-    const double     fine      = skinFriction(16, 2e-6);
+    const double     coarse    = skinFriction("SA", 8, 4e-6);
+    const double     fine      = skinFriction("SA", 16, 2e-6);
     // Measured: 0.8 % above the reference on both meshes.
     EXPECT_NEAR(coarse / REFERENCE, 1.0, 0.012);
     EXPECT_NEAR(fine / REFERENCE, 1.0, 0.012);
+}
+
+// Reference: flatplate_sst.html of the same site, 0.0026909 with CFL3D and 0.0026905 with FUN3D.
+TEST(FlatPlate, Sst_SkinFriction)
+{
+    constexpr double REFERENCE = 0.002691;
+    const double     coarse    = skinFriction("SST", 8, 4e-6);
+    const double     fine      = skinFriction("SST", 16, 2e-6);
+    EXPECT_NEAR(coarse / REFERENCE, 1.0, 0.03);
+    EXPECT_NEAR(fine / REFERENCE, 1.0, 0.03);
 }

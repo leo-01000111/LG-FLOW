@@ -1216,3 +1216,18 @@ Rules:
   - At 10 degrees the residual stops falling at 2e-5, where two iterations alternate. The
     forces are steady, but `lgflow` does not report convergence.
   - One mesh only, no refinement study.
+
+## 2026-12-25 (Europe/Warsaw) - k-omega SST
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `KOmegaSst` is Menter's 2003 model with upwind convection for k and omega.
+  - `TurbulenceModel` has what it shares with `EddyViscosity` (Spalart-Allmaras): wall distance
+    and the solve of one transport equation. The Spalart-Allmaras results did not change.
+- Validation:
+  - Flat plate: skin friction 2.8 % below NASA's on 2 688 cells, 0.9 % on 10 752.
+  - NACA 0012: drag 0.00805 at 0 degrees; lift 1.070 and drag 0.01220 at 10 degrees.
+- Risks/TODOs:
+  - NASA's SST results use another version of the model (SST-Vm on the plate). Its page says
+    the versions are nearly the same there.
+  - Steady flow without heat only, like Spalart-Allmaras.

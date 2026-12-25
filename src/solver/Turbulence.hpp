@@ -7,25 +7,43 @@
 #include <stdexcept>
 #include <string>
 
+/** @brief The models `solver.turbulence` can ask for. */
+enum class TurbulenceKind
+{
+    LAMINAR,
+    SPALART_ALLMARAS,
+    SST
+};
+
 /**
- * @brief True when `solver.turbulence` asks for the Spalart-Allmaras model.
- *
- * Accepts "SA" or "Spalart-Allmaras" in any letter case. The model itself is
- * only built with the CMake option LGFLOW_EXPERIMENTAL.
- *
- * @param config Parsed configuration object.
- * @throws std::invalid_argument when the value names neither that model nor
- *         "laminar", so that a typo does not run as laminar.
+ * @brief Reads `solver.turbulence`: "laminar", "SA" or "Spalart-Allmaras", or "SST", in any
+ *        letter case.
+ * @throws std::invalid_argument for anything else, so that a typo does not run as laminar.
  */
-[[nodiscard]] inline bool requestsSpalartAllmaras(const Config& config)
+[[nodiscard]] inline TurbulenceKind turbulenceKind(const Config& config)
 {
     std::string name = config.get<std::string>("solver.turbulence", std::string("LAMINAR"));
     std::transform(name.begin(), name.end(), name.begin(),
                    [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
     if (name == "SA" || name == "SPALART-ALLMARAS")
-        return true;
+        return TurbulenceKind::SPALART_ALLMARAS;
+    if (name == "SST")
+        return TurbulenceKind::SST;
     if (name == "LAMINAR")
-        return false;
-    throw std::invalid_argument("solver.turbulence must be 'laminar' or 'SA' (got '"
+        return TurbulenceKind::LAMINAR;
+    throw std::invalid_argument("solver.turbulence must be 'laminar', 'SA' or 'SST' (got '"
                                 + config.get<std::string>("solver.turbulence") + "')");
+}
+
+/**
+ * @brief True when `solver.turbulence` asks for the Spalart-Allmaras model, for the structured
+ *        solver.
+ * @throws std::invalid_argument for a model that solver does not have.
+ */
+[[nodiscard]] inline bool requestsSpalartAllmaras(const Config& config)
+{
+    const TurbulenceKind kind = turbulenceKind(config);
+    if (kind == TurbulenceKind::SST)
+        throw std::invalid_argument("solver.turbulence = SST needs the unstructured solver");
+    return kind == TurbulenceKind::SPALART_ALLMARAS;
 }

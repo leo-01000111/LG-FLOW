@@ -1,16 +1,6 @@
 #pragma once
 
-#include "core/BoundaryCondition.hpp"
-#include "mesh/UnstructuredField.hpp"
-#include "mesh/UnstructuredMesh.hpp"
-#include "solver/FaceGeometry.hpp"
-#include "solver/LeastSquaresGradient.hpp"
-#include "utils/Config.hpp"
-
-#include <Eigen/Dense>
-#include <optional>
-#include <span>
-#include <vector>
+#include "solver/TurbulenceModel.hpp"
 
 /**
  * @brief Spalart-Allmaras turbulence model on an unstructured mesh, for steady flow.
@@ -27,56 +17,22 @@
  * Reference: Spalart and Allmaras (1994), La Recherche Aérospatiale 1, 5-21;
  * https://tmbwg.github.io/turbmodels/spalart.html
  */
-class EddyViscosity
+class EddyViscosity : public TurbulenceModel
 {
 public:
     /** @throws std::invalid_argument for a bad `turbulence.*` value. */
     EddyViscosity(const Config& config, bool linearUpwind);
 
-    /**
-     * @brief Starts from the inlet value everywhere.
-     * @param mesh      Must outlive this object, like @p geometry.
-     * @param faceTypes Boundary type per face.
-     * @throws std::invalid_argument if the mesh has no wall.
-     */
     void initialize(const UnstructuredMesh& mesh, std::span<const FaceGeometry> geometry,
-                    std::span<const BoundaryType> faceTypes);
-
-    /**
-     * @brief One relaxed solve of the ν̃ equation.
-     * @param flux     Volume flux of every face [m²/s].
-     * @param gradient Velocity gradient per cell, G(i, j) = ∂u_i/∂x_j.
-     * @throws std::runtime_error if ν̃ is not finite.
-     */
+                    std::span<const BoundaryType> faceTypes, double speed) override;
     void solve(std::span<const double>                   flux,
-               const UnstructuredField<Eigen::Matrix2d>& gradient);
-
-    /** @brief Eddy viscosity at a face, 0 on walls [m²/s]. */
-    [[nodiscard]] double atFace(int face) const;
-    /** @brief Eddy viscosity of a cell [m²/s]. */
-    [[nodiscard]] double inCell(CellId cell) const;
-    /** @brief Molecular viscosity of the fluid [m²/s]. */
-    [[nodiscard]] double molecular() const { return m_nu; }
-    /** @brief Distance from the cell centre to the nearest wall [m]. */
-    [[nodiscard]] double wallDistance(CellId cell) const;
-    /** @brief Relative change of ν̃ in the last solve. */
-    [[nodiscard]] double residual() const;
+               const UnstructuredField<Eigen::Matrix2d>& gradient) override;
+    [[nodiscard]] double inCell(CellId cell) const override;
 
 private:
-    void computeWallDistance();
-
-    double m_nu{0.01};
-    double m_alpha{0.7};
     double m_inlet{0.03};  ///< ν̃ at inlets [m²/s].
     bool   m_linearUpwind;
-    double m_residual{1.0};
 
-    const UnstructuredMesh*       m_mesh{nullptr};
-    std::span<const FaceGeometry> m_geometry;
-    std::vector<BoundaryType>     m_faceType;
-    std::vector<double>           m_distance;
-    std::vector<double>           m_faceValue;  ///< ν̃ on walls and at inlets.
-
-    std::optional<LeastSquaresGradient>      m_gradientOf;
+    std::vector<double>                      m_faceValue;  ///< ν̃ on walls and at inlets.
     std::optional<UnstructuredField<double>> m_nuTilde;
 };

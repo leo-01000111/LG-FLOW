@@ -107,11 +107,14 @@ std::vector<Setting> buildSettings()
                 "Largest boundary speed times the height of the domain, or of the shape if there "
                 "is one, over kinematic viscosity."),
         choice("solver.turbulence", "fluid", "Turbulence", "Model", "laminar",
-               {{"laminar", "None, laminar"}, {"SA", "Spalart-Allmaras"}},
+               {{"laminar", "None, laminar"}, {"SA", "Spalart-Allmaras"}, {"SST", "k-omega SST"}},
                "For steady flow at high Reynolds numbers. It needs thin cells at the walls and "
                "does not work together with heat."),
         real("turbulence.inlet_ratio", "fluid", "Turbulence", "At inlets", "", "3", 0.0, UNBOUNDED,
-             false, "Spalart-Allmaras variable of the incoming flow over kinematic viscosity."),
+             false, "How turbulent the incoming flow is: with Spalart-Allmaras its variable over "
+             "kinematic viscosity, with SST the eddy viscosity over kinematic viscosity."),
+        positive("turbulence.intensity", "fluid", "Turbulence", "Intensity", "", "0.01",
+                 "Speed fluctuations of the incoming flow over its speed; 0.01 is 1 %."),
 
         choice("heat.enabled", "heat", "Heat", "Temperature", "false",
                {{"false", "Off"}, {"true", "On"}},

@@ -1,0 +1,40 @@
+#pragma once
+
+#include "solver/TurbulenceModel.hpp"
+
+/**
+ * @brief Menter's k-ω SST model on an unstructured mesh, for steady flow.
+ *
+ *   ∇·(u k) = P − β* ω k + ∇·((ν + σ_k ν_t) ∇k)
+ *   ∇·(u ω) = γ P/ν_t − β ω² + ∇·((ν + σ_ω ν_t) ∇ω) + 2 (1 − F1) σ_ω2/ω ∇k·∇ω
+ *   ν_t     = a1 k / max(a1 ω, S F2),   P = min(ν_t S², 10 β* ω k)
+ *
+ * This is the 2003 version, with 2k/3 left in the pressure ("SST-2003m"). Finite volumes with
+ * central diffusion and upwind convection. At inlets k = 1.5 (I U)² with the intensity
+ * I = `turbulence.intensity`, and ω = k / (`turbulence.inlet_ratio` ν). On walls k = 0 and
+ * ω = 60 ν / (β1 d²), with d the distance to the first cell centre.
+ *
+ * References: Menter, Kuntz and Langtry (2003), Turbulence, Heat and Mass Transfer 4, 625-632;
+ * https://tmbwg.github.io/turbmodels/sst.html
+ */
+class KOmegaSst : public TurbulenceModel
+{
+public:
+    /** @throws std::invalid_argument for a bad `turbulence.*` value. */
+    explicit KOmegaSst(const Config& config);
+
+    void initialize(const UnstructuredMesh& mesh, std::span<const FaceGeometry> geometry,
+                    std::span<const BoundaryType> faceTypes, double speed) override;
+    void solve(std::span<const double>                   flux,
+               const UnstructuredField<Eigen::Matrix2d>& gradient) override;
+    [[nodiscard]] double inCell(CellId cell) const override;
+
+private:
+    double m_ratio{3.0};       ///< Eddy viscosity over ν at inlets.
+    double m_intensity{0.01};  ///< Turbulence intensity at inlets.
+    double m_inletOmega{1.0};
+
+    std::vector<double>                      m_faceK, m_faceOmega;  ///< On walls and at inlets.
+    std::optional<UnstructuredField<double>> m_k, m_omega;
+    std::vector<double>                      m_eddy;
+};

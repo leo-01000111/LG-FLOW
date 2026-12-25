@@ -233,7 +233,7 @@ a whole is an error, so `solver.max_iter = 1e5` is refused (write `100000`). Key
 | `solver.max_cfl_conv` | `0.5` | Convective CFL limit used to clamp dt (must be > 0) |
 | `solver.max_cfl_diff` | `0.5` | Diffusive CFL limit used to clamp dt (must be > 0) |
 | `solver.pressure_corrections_per_step` | `1` | Pressure Poisson solves per SIMPLE step (must be >= 1) |
-| `solver.turbulence` | `LAMINAR` | `SA` moves the case to the unstructured solver, see below |
+| `solver.turbulence` | `LAMINAR` | `SA` or `SST` moves the case to the unstructured solver, see below |
 | `solver.sa.alpha_nu` | `0.7` | Under-relaxation for the SA variable, in (0, 1]; read only when SA is on |
 | `solver.sa.nu_tilde_freestream` | `3 * solver.nu` | Initial and freestream value of the SA variable; read only when SA is on |
 
@@ -310,14 +310,16 @@ The patches are `left`, `right`, `bottom`, `top` and `shape`, which is a wall un
 `bc.shape.type` says otherwise. `cases/cylinder` has two examples. The desktop app runs
 these cases too; it draws the result on a uniform grid, and Export results writes that grid.
 
-With `solver.turbulence = SA` a steady run uses the Spalart-Allmaras model. The first cells at
+A steady run can use the Spalart-Allmaras model (`solver.turbulence = SA`) or Menter's k-omega
+SST model of 2003 (`SST`). The first cells at
 the walls have to be thin, with y+ of about 1 or less; `lgflow` logs the largest y+, and the app
 shows it in the status bar. It does not work together with heat yet.
 
 | Key | Default | Description |
 |---|---|---|
-| `solver.turbulence` | `laminar` | `laminar` or `SA` |
-| `turbulence.inlet_ratio` | `3` | Spalart-Allmaras variable at inlets, relative to `solver.nu` |
+| `solver.turbulence` | `laminar` | `laminar`, `SA` or `SST` |
+| `turbulence.inlet_ratio` | `3` | At inlets, relative to `solver.nu`: the Spalart-Allmaras variable, or with SST the eddy viscosity |
+| `turbulence.intensity` | `0.01` | Turbulence intensity at inlets, for SST only |
 | `turbulence.alpha` | `0.7` | Under-relaxation of the model, in (0, 1] |
 | `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]. The cells grow by 20 % each until they have the normal size; 0 leaves the mesh uniform. Without a mesh file only; with a shape, not at walls on the left or right |
 
@@ -555,7 +557,7 @@ Spalart-Allmaras closure functions. When Qt is found,
 its window with clicks and key presses, without needing a screen.
 
 A Release `ctest` run on 2026-12-25 (Windows, MSVC, default options, with Qt)
-passed all 361 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
+passed all 365 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
 `ctest -LE validation` skips every validation case, which is what the Debug CI jobs
 do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
@@ -612,28 +614,31 @@ not at hand.
 
 ### Flat plate, turbulent
 
-Boundary layer with the Spalart-Allmaras model at 5 million per unit length, compared with
+Boundary layer at 5 million per unit length, compared with
 the skin friction coefficient at x = 0.97 of the
-[NASA Turbulence Modeling Resource](https://tmbwg.github.io/turbmodels/flatplate_sa.html).
-CTest `FlatPlate`, slow. NASA's codes ran at Mach 0.2; LG-Flow is incompressible.
+NASA Turbulence Modeling Resource ([SA](https://tmbwg.github.io/turbmodels/flatplate_sa.html),
+[SST](https://tmbwg.github.io/turbmodels/flatplate_sst.html)). CTest `FlatPlate`, slow. NASA's codes ran at Mach 0.2; LG-Flow is incompressible.
 
-| | Cells | y+ | Skin friction |
-|---|---|---|---|
-| LG-Flow | 2 688 | 0.37 | 0.002728 |
-| LG-Flow | 10 752 | 0.19 | 0.002728 |
-| CFL3D, finest grid | | | 0.002706 |
-| FUN3D, finest grid | | | 0.002705 |
+| | Cells | y+ | SA | SST |
+|---|---|---|---|---|
+| LG-Flow | 2 688 | 0.37 | 0.002728 | 0.002615 |
+| LG-Flow | 10 752 | 0.19 | 0.002728 | 0.002666 |
+| CFL3D, finest grid | | | 0.002706 | 0.002691 |
+| FUN3D, finest grid | | | 0.002705 | 0.002691 |
 
 ### NACA 0012, turbulent
 
-Spalart-Allmaras at Re = 6 million, 28 000 cells, compared with the seven codes of the
-[NASA Turbulence Modeling Resource](https://tmbwg.github.io/turbmodels/naca0012_val_sa.html).
+Re = 6 million, 28 000 cells, compared with the codes of the NASA Turbulence Modeling Resource
+([SA](https://tmbwg.github.io/turbmodels/naca0012_val_sa.html),
+[SST](https://tmbwg.github.io/turbmodels/naca0012_val_sst.html)).
 CTest `Naca0012`, slow. NASA's meshes reach about 500 chords away, this one 50.
 
 | | Drag at 0° | Lift at 10° | Drag at 10° |
 |---|---|---|---|
-| LG-Flow | 0.00839 | 1.076 | 0.01263 |
-| Seven codes | 0.00812 to 0.00830 | 1.089 to 1.100 | 0.01225 to 0.01245 |
+| LG-Flow, SA | 0.00839 | 1.076 | 0.01263 |
+| Seven codes, SA | 0.00812 to 0.00830 | 1.089 to 1.100 | 0.01225 to 0.01245 |
+| LG-Flow, SST | 0.00805 | 1.070 | 0.01220 |
+| Three codes, SST | 0.00808 to 0.00809 | 1.077 to 1.084 | 0.01236 to 0.01253 |
 
 ## Desktop app (`lgflow_app`)
 
@@ -756,7 +761,7 @@ generated from the `mesh.*` keys instead.
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
-| Spalart-Allmaras in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`) |
+| Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`) |
 | Spalart-Allmaras in the structured solver | Experimental, off by default. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 

@@ -4,7 +4,7 @@
 #include "io/VTKWriter.hpp"
 #include "mesh/UnstructuredField.hpp"
 #include "mesh/UnstructuredMesh.hpp"
-#include "solver/EddyViscosity.hpp"
+#include "solver/TurbulenceModel.hpp"
 #include "solver/FaceGeometry.hpp"
 #include "solver/HeatTransfer.hpp"
 #include "solver/LeastSquaresGradient.hpp"
@@ -126,7 +126,7 @@ public:
     /** @brief The temperature equation; null without `heat.enabled`. */
     [[nodiscard]] const HeatTransfer* heat() const;
     /** @brief The turbulence model; null in laminar flow. */
-    [[nodiscard]] const EddyViscosity* turbulence() const;
+    [[nodiscard]] const TurbulenceModel* turbulence() const;
     /** @brief The mesh in use. */
     [[nodiscard]] const UnstructuredMesh& mesh() const;
     /** @brief Volume flux of every face, from owner to neighbour or outwards [m²/s]. */
@@ -192,7 +192,7 @@ private:
     std::optional<LeastSquaresGradient> m_velocityGradient;
     std::optional<LeastSquaresGradient> m_pressureGradient;
     std::optional<HeatTransfer>         m_heat;
-    std::optional<EddyViscosity>        m_turbulence;
+    std::unique_ptr<TurbulenceModel>    m_turbulence;
 
     std::optional<UnstructuredField<double>>          m_pressure;
     std::optional<UnstructuredField<Eigen::Vector2d>> m_velocity;

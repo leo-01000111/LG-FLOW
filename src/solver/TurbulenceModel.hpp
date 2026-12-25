@@ -1,0 +1,97 @@
+#pragma once
+
+#include "core/BoundaryCondition.hpp"
+#include "mesh/UnstructuredField.hpp"
+#include "mesh/UnstructuredMesh.hpp"
+#include "solver/FaceGeometry.hpp"
+#include "solver/LeastSquaresGradient.hpp"
+#include "utils/Config.hpp"
+
+#include <Eigen/Dense>
+#include <memory>
+#include <optional>
+#include <span>
+#include <vector>
+
+/**
+ * @brief A turbulence model that gives an eddy viscosity, for steady flow on an unstructured
+ *        mesh. This class has what the models share: the wall distance and the solve of one
+ *        transport equation.
+ */
+class TurbulenceModel
+{
+public:
+    virtual ~TurbulenceModel() = default;
+
+    /**
+     * @brief The model `solver.turbulence` asks for; null when it is laminar.
+     * @throws std::invalid_argument for an unknown model or a bad `turbulence.*` value.
+     */
+    [[nodiscard]] static std::unique_ptr<TurbulenceModel> create(const Config& config,
+                                                                 bool linearUpwind);
+
+    /**
+     * @brief Starts from the inlet values everywhere.
+     * @param mesh      Must outlive this object, like @p geometry.
+     * @param faceTypes Boundary type per face.
+     * @param speed     Largest speed at the boundaries [m/s].
+     * @throws std::invalid_argument if the mesh has no wall.
+     */
+    virtual void initialize(const UnstructuredMesh& mesh, std::span<const FaceGeometry> geometry,
+                            std::span<const BoundaryType> faceTypes, double speed);
+
+    /**
+     * @brief One relaxed solve of the model equations.
+     * @param flux     Volume flux of every face [m²/s].
+     * @param gradient Velocity gradient per cell, G(i, j) = ∂u_i/∂x_j.
+     * @throws std::runtime_error if the result is not finite.
+     */
+    virtual void solve(std::span<const double>                   flux,
+                       const UnstructuredField<Eigen::Matrix2d>& gradient) = 0;
+
+    /** @brief Eddy viscosity of a cell [m²/s]. */
+    [[nodiscard]] virtual double inCell(CellId cell) const = 0;
+    /** @brief Eddy viscosity at a face, 0 on walls [m²/s]. */
+    [[nodiscard]] double atFace(int face) const;
+    /** @brief Molecular viscosity of the fluid [m²/s]. */
+    [[nodiscard]] double molecular() const { return m_nu; }
+    /** @brief Distance from the cell centre to the nearest wall [m]. */
+    [[nodiscard]] double wallDistance(CellId cell) const;
+    /** @brief Relative change of the model variables in the last solve. */
+    [[nodiscard]] double residual() const { return m_residual; }
+
+protected:
+    explicit TurbulenceModel(const Config& config);
+
+    /// ∇·(u q) = ∇·(Γ ∇q) + source, for a quantity q that cannot fall below `lowest`.
+    struct Transport
+    {
+        UnstructuredField<double>&                q;
+        const UnstructuredField<Eigen::Vector2d>& gradient;
+        std::span<const double>                   faceValue;  ///< q on walls and at inlets.
+        std::span<const double>                   diffusivity;  ///< Γ per cell [m²/s].
+        double                                    atWall;   ///< Γ on walls.
+        double                                    atInlet;  ///< Γ at inlets.
+        std::span<const double>                   source;   ///< Per volume, with the present q.
+        std::span<const double>                   damping;  ///< −∂source/∂q where positive [1/s].
+        bool                                      linearUpwind;
+        double                                    lowest{0.0};
+    };
+
+    /** @brief One relaxed solve, central diffusion. @return Relative change of q. */
+    [[nodiscard]] double advance(const Transport& equation, std::span<const double> flux) const;
+
+    double m_nu{0.01};
+    double m_alpha{0.7};
+    double m_inletEddy{0.0};  ///< Eddy viscosity at inlets [m²/s].
+    double m_residual{1.0};
+
+    const UnstructuredMesh*             m_mesh{nullptr};
+    std::span<const FaceGeometry>       m_geometry;
+    std::vector<BoundaryType>           m_faceType;
+    std::vector<double>                 m_distance;
+    std::optional<LeastSquaresGradient> m_gradientOf;  ///< Known at walls and inlets.
+
+private:
+    void computeWallDistance();
+};
