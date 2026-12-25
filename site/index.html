@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LG-Flow: an open-source flow simulator</title>
-<meta name="description" content="A free desktop app that simulates 2D laminar flow, written in C++. Windows installer, or build it yourself on Linux.">
+<meta name="description" content="A free desktop app that simulates 2D flow, written in C++. Windows installer, or build it yourself on Linux.">
 <link rel="canonical" href="https://lgflow.leongorecki.eu/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="LG-Flow: an open-source flow simulator">
-<meta property="og:description" content="A free desktop app that simulates 2D laminar flow, tested against results from 1982.">
+<meta property="og:description" content="A free desktop app that simulates 2D flow, tested against results from 1982.">
 <meta property="og:url" content="https://lgflow.leongorecki.eu/">
 <meta property="og:image" content="https://lgflow.leongorecki.eu/assets/card.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -118,17 +118,17 @@
   </table></div>
   <div class="text">
     <p>u is the horizontal velocity and v the vertical one. Upwind and van Leer are two ways of computing how the flow carries itself along. Upwind is the simpler of the two, and it blurs the vortex.</p>
-    <p>There is also a channel flow test against the exact Poiseuille profile, where halving the cell size cuts the error to about a quarter. And there is a cylinder in a channel, where the drag at Re = 20 comes out within 0.02 % of the published value on 9 600 cells. For heat there is a box of air with one warm side, where the heat that crosses it is within 0.6 % of a 1983 reference, or 2 % for the strongest heating. All of these run on GitHub every night. The <a href="https://github.com/leo-01000111/LG-FLOW#validation-lid-driven-cavity-at-re--100-and-re--1000">README</a> has the settings and the limits they have to stay under.</p>
+    <p>There is also a channel flow test against the exact Poiseuille profile, where halving the cell size cuts the error to about a quarter. And there is a cylinder in a channel, where the drag at Re = 20 comes out within 0.02 % of the published value on 9 600 cells. For heat there is a box of air with one warm side, where the heat that crosses it is within 0.6 % of a 1983 reference, or 2 % for the strongest heating. For turbulence there are two of NASA's cases: the friction on a flat plate is within 1 % of theirs, and the lift and drag of a NACA 0012 aerofoil are up to 2 % outside the range of their codes. All of these run on GitHub every night. The <a href="https://github.com/leo-01000111/LG-FLOW#validation-lid-driven-cavity-at-re--100-and-re--1000">README</a> has the settings and the limits they have to stay under.</p>
   </div>
 </section>
 
 <section id="roadmap">
   <div class="head">
     <h2>Can it do a whole plane (no)</h2>
-    <p>For now it does laminar, incompressible flow in two dimensions, with or without something in the way, and with heat if you want it: warm fluid rises, and solid shapes conduct. This is the order for the rest. Almost every step has a published test case it has to match before the next one starts.</p>
+    <p>For now it does incompressible flow in two dimensions, with or without something in the way. Laminar flow can have heat: warm fluid rises, and solid shapes conduct. Steady flow can be turbulent, but not with heat yet. This is the order for the rest. Almost every step has a published test case it has to match before the next one starts.</p>
   </div>
   <ol class="stages">
-    <li><h3>Turbulence</h3><p>NASA keeps a set of flat plate and aerofoil cases for testing turbulence models. Those.</p></li>
+    <li><h3>Turbulence</h3><p>The first model is in. Next are a second one and NASA's flow over a bump.</p></li>
     <li><h3>The third dimension</h3><p>Everything above again, plus a solver that finishes before you graduate.</p></li>
     <li><h3>CAD files</h3><p>Open a STEP file and get a mesh out of it, with thin layers along the walls.</p></li>
     <li><h3>Solid things that bend</h3><p>Stress and vibration, tested on the NAFEMS cases.</p></li>
