@@ -38,6 +38,15 @@ public:
      */
     void compute(const Matrix& matrix);
 
+    /**
+     * @brief Takes new coefficients but keeps the coarse levels, which is far cheaper.
+     *
+     * The solution is as accurate as after compute(). It takes more iterations the further the
+     * coefficients have moved. Does the same as compute() if the size changed.
+     * @throws std::invalid_argument as compute().
+     */
+    void update(const Matrix& matrix);
+
     /** @brief Makes the next compute() choose its groups again. */
     void regroup();
 

@@ -1348,3 +1348,13 @@ Rules:
 - Risks/TODOs:
   - Temperatures in the 3D view are means of the cells around a node, so at a wall they are a
     little off the wall temperature.
+
+## 2026-12-25 (Europe/Warsaw) - Faster 3D Runs
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - Profile of the heated cube with 32 768 cells: gradients 26 %, multigrid set-up 18 %, heat 23 %.
+  - Gradients are summed in local numbers. The results are identical bit for bit.
+  - The coarse multigrid levels are kept between iterations until a solve needs 3 iterations more
+    than with new ones (`AlgebraicMultigrid::update`).
+  - Eigen's own OpenMP support gave nothing, so several cores need loops of our own.

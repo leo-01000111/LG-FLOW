@@ -64,6 +64,9 @@ constexpr Eigen::Index DIRECT_MAX_CELLS = Dim == 2 ? 40000 : 2000;
 /// Multigrid leaves this share of the mass imbalance; the next iteration sees the rest.
 constexpr double PRESSURE_REDUCTION = 1e-4;
 constexpr int    PRESSURE_MAX_STEPS = 60;
+/// The coarse levels are kept until a solve takes this many iterations more than with new ones.
+/// Setting them up costs about as much as ten iterations.
+constexpr int    PRESSURE_EXTRA_STEPS = 3;
 
 std::size_t at(int index) { return static_cast<std::size_t>(index); }
 }  // namespace
@@ -221,6 +224,7 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
     m_oldFluxExcess.clear();
     m_patternKnown  = false;
     m_multigrid.regroup();
+    m_levelsAreOld  = true;
     m_iteration     = 0;
     m_timeStep      = 0;
     m_velResidual   = 1.0;
@@ -541,9 +545,19 @@ SimpleSolver<Dim>::solvePressure(const AlgebraicMultigrid::Matrix& matrix,
     if (m_pressureMethod == PressureMethod::MULTIGRID
         || (m_pressureMethod == PressureMethod::AUTO && matrix.rows() > DIRECT_MAX_CELLS<Dim>))
     {
-        m_multigrid.compute(matrix);
+        const bool fresh = m_levelsAreOld;
+        if (fresh)
+            m_multigrid.compute(matrix);
+        else
+            m_multigrid.update(matrix);
         if (auto found = m_multigrid.solve(imbalance, PRESSURE_REDUCTION, PRESSURE_MAX_STEPS))
+        {
+            if (fresh)
+                m_freshSteps = found->iterations;
+            m_levelsAreOld = found->iterations > m_freshSteps + PRESSURE_EXTRA_STEPS;
             return std::move(found->x);
+        }
+        m_levelsAreOld = true;
         // The coefficients may have moved too far from those the groups were chosen for.
         m_multigrid.regroup();
         m_multigrid.compute(matrix);

@@ -88,6 +88,20 @@ TEST(AlgebraicMultigrid, Compute_NewCoefficients_KeepsTheGroupsAndSolves)
     EXPECT_LE((rhs - changed * found->x).norm(), 1.01e-8 * rhs.norm());
 }
 
+TEST(AlgebraicMultigrid, Update_NewCoefficients_SolvesTheNewMatrix)
+{
+    AlgebraicMultigrid solver;
+    solver.compute(laplacian(40, 1, 1.0));
+    const Matrix changed = laplacian(40, 1, 1.5);
+    solver.update(changed);
+    const Eigen::VectorXd exact = Eigen::VectorXd::LinSpaced(changed.rows(), -1.0, 2.0);
+    const auto            found = solver.solve(changed * exact, 1e-10, 40);
+    ASSERT_TRUE(found);
+    EXPECT_LE((found->x - exact).norm(), 1e-7 * exact.norm());
+    solver.update(laplacian(20, 1, 1.0));  // another size starts over
+    EXPECT_TRUE(solver.solve(Eigen::VectorXd::Ones(400), 1e-8, 30));
+}
+
 TEST(AlgebraicMultigrid, Solve_TooFewIterations_ReturnsNothing)
 {
     AlgebraicMultigrid solver;

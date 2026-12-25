@@ -11,6 +11,10 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.7.0.
 - Heat and buoyancy in 3D, in `lgflow` and the app, compared with a published heated cube.
   `heat.gravity_z`, the temperature in the 3D view, and the example `cases/heated_cube`.
 
+### Changed
+
+- Runs in 3D take about 30 % less time.
+
 ## [0.7.0] - 2026-12-25
 
 ### Added

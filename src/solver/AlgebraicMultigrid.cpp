@@ -188,6 +188,20 @@ void AlgebraicMultigrid::compute(const Matrix& matrix)
         throw std::invalid_argument("AlgebraicMultigrid: the matrix is singular");
 }
 
+void AlgebraicMultigrid::update(const Matrix& matrix)
+{
+    // With a single level that level is factorised, so there is nothing to keep.
+    if (m_levels.size() < 2 || matrix.rows() != matrix.cols()
+        || m_levels.front().matrix.rows() != matrix.rows())
+    {
+        compute(matrix);
+        return;
+    }
+    m_levels.front().matrix = matrix;
+    m_levels.front().matrix.makeCompressed();
+    m_levels.front().diagonal = positiveDiagonal(m_levels.front().matrix);
+}
+
 void AlgebraicMultigrid::cycle(std::size_t level, const Eigen::VectorXd& rhs,
                                Eigen::VectorXd& x) const
 {

@@ -242,6 +242,8 @@ private:
 
     PressureMethod     m_pressureMethod{PressureMethod::AUTO};
     AlgebraicMultigrid m_multigrid;
+    int                m_freshSteps{0};       ///< Multigrid iterations right after a set-up.
+    bool               m_levelsAreOld{true};  ///< The next solve sets the levels up again.
 
     /// The pattern of the pressure matrix never changes, so it is analysed once.
     Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> m_pressureSolver;
