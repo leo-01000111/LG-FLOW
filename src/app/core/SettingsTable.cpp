@@ -101,17 +101,17 @@ std::vector<Setting> buildSettings()
         positive("solver.rho", "fluid", "Properties", "Density", "kg/m³", "1", "Fluid density."),
         real("solver.nu", "fluid", "Properties", "Kinematic viscosity", "m²/s", "0.01", 0.0,
              UNBOUNDED, false, "Viscosity divided by density. Zero means inviscid."),
+        derived("=mu", "fluid", "Properties", "Dynamic viscosity", "Pa·s",
+                "Density times kinematic viscosity."),
+        derived("=re", "fluid", "Flow", "Reynolds number", "",
+                "Largest boundary speed times the height of the domain, or of the shape if there "
+                "is one, over kinematic viscosity."),
         choice("solver.turbulence", "fluid", "Turbulence", "Model", "laminar",
                {{"laminar", "None, laminar"}, {"SA", "Spalart-Allmaras"}},
                "For steady flow at high Reynolds numbers. It needs thin cells at the walls and "
                "does not work together with heat."),
         real("turbulence.inlet_ratio", "fluid", "Turbulence", "At inlets", "", "3", 0.0, UNBOUNDED,
              false, "Spalart-Allmaras variable of the incoming flow over kinematic viscosity."),
-        derived("=mu", "fluid", "Properties", "Dynamic viscosity", "Pa·s",
-                "Density times kinematic viscosity."),
-        derived("=re", "fluid", "Flow", "Reynolds number", "",
-                "Largest boundary speed times the height of the domain, or of the shape if there "
-                "is one, over kinematic viscosity."),
 
         choice("heat.enabled", "heat", "Heat", "Temperature", "false",
                {{"false", "Off"}, {"true", "On"}},

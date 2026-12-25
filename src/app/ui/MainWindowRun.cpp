@@ -42,6 +42,7 @@ void MainWindow::startRun()
     request.config        = m_document.toConfig();
     request.maxIterations = m_stepLimit > 0 ? std::min(m_stepLimit, m_document.maxIterations())
                                             : m_document.maxIterations();
+    request.snapshotSteps = m_snapshotSteps;
     request.timeStep      = m_document.timeStep();
     request.nx            = m_document.value("mesh.Nx").toInt();
     request.ny            = m_document.value("mesh.Ny").toInt();
@@ -100,6 +101,7 @@ void MainWindow::onSnapshot(SnapshotPtr snapshot)
     m_centre->setSnapshot(m_snapshot);
     m_dock->setForces(m_snapshot.get());
     updateStatus();
+    emit stepShown(m_step);
 }
 
 void MainWindow::onFinished(int run, RunOutcome outcome, int step, const QString& message)

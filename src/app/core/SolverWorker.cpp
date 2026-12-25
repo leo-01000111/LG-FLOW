@@ -93,7 +93,9 @@ void runLoop(SolverWorker& worker, const RunRequest& request, const Solver& solv
             outcome = RunOutcome::CONVERGED;
             break;
         }
-        if (sinceSnapshot.elapsed() >= interval && step < request.maxIterations)
+        const bool due = request.snapshotSteps > 0 ? step % request.snapshotSteps == 0
+                                                   : sinceSnapshot.elapsed() >= interval;
+        if (due && step < request.maxIterations)
             sendTimed();
     }
     send();

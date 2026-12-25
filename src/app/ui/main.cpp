@@ -11,10 +11,15 @@
  *              [--field speed|u|v|pressure|vorticity] [--keys] [--press name]...
  *              [--search text]
  *              [--tab name] [--command line]... [--compare run]
+ *              [--section-share fraction] [--record folder --from step]
+ *
+ * --record writes every step of the run from --from on, in both colour sets, as
+ * cool_00000.png and warm_00000.png. --press then acts before the run.
  *
  * Objects: domain, mesh, fluid, top, left, right, bottom, schemes, relaxation,
  * timestep, stopping, export.
  */
+#include "ui/CentrePane.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/Style.hpp"
 
@@ -73,6 +78,34 @@ int screenshot(const QCommandLineParser& options)
         window.setSetting(assignment.section('=', 0, 0), assignment.section('=', 1));
     if (options.isSet("select"))
         window.selectObject(options.value("select"));
+    const auto pressButtons = [&](const QStringList& names) {
+        for (const QString& name : names)
+            if (auto* button = window.findChild<QAbstractButton*>(name))
+                button->click();
+    };
+    if (options.isSet("section-share"))
+        window.findChild<CentrePane*>()->setSectionShare(options.value("section-share").toDouble());
+    const QString folder = options.value("record");
+    if (!folder.isEmpty())
+    {
+        pressButtons(options.values("press"));
+        window.showEvery(1);
+        QObject::connect(&window, &MainWindow::stepShown, &window,
+                         [&, first = options.value("from").toInt(), frame = 0](int step) mutable {
+                             if (step < first || step == 0)
+                                 return;
+                             for (const char* set : {"cool", "warm"})
+                             {
+                                 window.setColours(set == std::string_view("warm")
+                                                       ? PaletteId::WARM
+                                                       : PaletteId::COOL);
+                                 window.grab().save(QString("%1/%2_%3.png")
+                                                        .arg(folder, set)
+                                                        .arg(frame, 5, 10, QChar('0')));
+                             }
+                             ++frame;
+                         });
+    }
     if (options.isSet("run"))
     {
         QEventLoop loop;
@@ -104,12 +137,10 @@ int screenshot(const QCommandLineParser& options)
                 runs->topLevelItem(k)->setCheckState(0, Qt::Checked);
 
     // Press the named view buttons, as a user would.
-    QStringList press = options.values("press");
+    QStringList press = folder.isEmpty() ? options.values("press") : QStringList();
     if (options.isSet("field"))
         press << "field:" + options.value("field").toLower();
-    for (const QString& name : press)
-        if (auto* button = window.findChild<QAbstractButton*>(name))
-            button->click();
+    pressButtons(press);
     for (QPushButton* button : window.findChildren<QPushButton*>())
         if (options.isSet("keys") && button->text() == "Show keys")
             button->click();
@@ -166,6 +197,9 @@ int main(int argc, char* argv[])
     options.addOption({"size", "With --screenshot: window size.", "WxH"});
     options.addOption({"field", "With --screenshot: speed, u, v, pressure or vorticity.", "name"});
     options.addOption({"press", "With --screenshot: press a view toggle or field button.", "name"});
+    options.addOption({"section-share", "With --screenshot: width of the section plot, 0 to 1.", "fraction"});
+    options.addOption({"record", "With --screenshot: save every step in both colour sets.", "folder"});
+    options.addOption({"from", "With --record: first step to save.", "step", "1"});
     options.addOption({"keys", "With --screenshot: show the case-file keys."});
     options.addOption({"tab", "With --screenshot: residual, console, forces, runs or problems.", "name"});
     options.addOption({"command", "With --screenshot: type a console line after the run.", "line"});

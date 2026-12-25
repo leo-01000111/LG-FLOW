@@ -188,6 +188,7 @@ QWidget* MainWindow::buildTopBar()
 
     const auto toggle = [layout](const QString& icon, const QString& name, const QString& keys) {
         auto* b = iconButton(icon, name, "Show or hide the " + name.toLower() + " (" + keys + ")");
+        b->setObjectName("toggle:" + icon);
         b->setCheckable(true);
         b->setChecked(true);
         layout->addWidget(b);
@@ -792,6 +793,8 @@ void MainWindow::setAppearance(Appearance appearance)
                                                              : Qt::ColorScheme::Light);
     applyTheme();
 }
+
+void MainWindow::showEvery(int steps) { m_snapshotSteps = steps; }
 
 void MainWindow::setColours(PaletteId palette)
 {

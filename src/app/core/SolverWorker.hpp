@@ -16,6 +16,7 @@ struct RunRequest
     int         run{0};  ///< Echoed in every signal of this run.
     Config      config;
     int         maxIterations{0};
+    int         snapshotSteps{0};  ///< Steps between snapshots; 0 sends them by time.
     double      timeStep{0.0};
     int         nx{0};
     int         ny{0};

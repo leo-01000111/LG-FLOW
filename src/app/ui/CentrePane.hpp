@@ -43,6 +43,9 @@ public:
     /** @brief Places the section line. @param selected The Section object is selected. */
     void setSection(const SectionSpec& spec, bool selected);
 
+    /** @brief Gives the section plot this part of the width, between 0 and 1. */
+    void setSectionShare(double share);
+
     void showError(const QString& message);
     void hideError();
 
@@ -93,4 +96,5 @@ private:
     QLabel*      m_sectionTitle{nullptr};
     QLabel*      m_sectionNote{nullptr};
     SectionSpec  m_spec;
+    double       m_sectionShare{100.0 / 235.0};
 };

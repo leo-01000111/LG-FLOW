@@ -264,12 +264,19 @@ FlowView* CentrePane::flow() const { return m_flow; }
 
 SectionPlot* CentrePane::sectionPlot() const { return m_section; }
 
+void CentrePane::setSectionShare(double share)
+{
+    m_sectionShare = share;
+    arrange();
+}
+
 void CentrePane::arrange()
 {
     const Qt::Orientation wanted = width() < STACK_BELOW ? Qt::Vertical : Qt::Horizontal;
     m_views->setOrientation(wanted);
     const int total = wanted == Qt::Horizontal ? width() : m_views->height();
-    m_views->setSizes({total * 135 / 235, total * 100 / 235});
+    const int section = static_cast<int>(total * m_sectionShare);
+    m_views->setSizes({total - section, section});
     wrap();
 }
 

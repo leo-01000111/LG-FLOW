@@ -72,6 +72,9 @@ public:
     /** @brief Changes the step limit of the next run only; 0 uses the case value. */
     void limitSteps(int steps);
 
+    /** @brief Shows every so many steps of a run instead of what time allows; 0 undoes it. */
+    void showEvery(int steps);
+
     void setAppearance(Appearance appearance);
     void setColours(PaletteId palette);
 
@@ -91,6 +94,9 @@ public:
     [[nodiscard]] PreferencesDialog* createPreferences();
 
 signals:
+    /** @brief The fields of this step are on screen. */
+    void stepShown(int step);
+
     /** @brief The active run has ended. */
     void runEnded();
 
@@ -159,6 +165,7 @@ private:
     std::shared_ptr<std::atomic_bool> m_cancel;  ///< Non-null while a run is active.
     int          m_run{0};
     int          m_stepLimit{0};
+    int          m_snapshotSteps{0};
     SnapshotPtr  m_snapshot;
     std::string  m_runText;  ///< Case text of the shown result.
     QString      m_state{"Ready"};
