@@ -169,8 +169,10 @@ void SettingsForm::rebuild()
             body = makeOwned<QVBoxLayout>(holder);
             body->setContentsMargins(12, 0, 12, 0);
             body->setSpacing(2);
-            holder->setVisible(open);
+            // Shown before it has a parent, it would count as an opaque window and keep
+            // old pixels when its rows move.
             layout->addWidget(holder);
+            holder->setVisible(open);
         }
 
         Row row;
