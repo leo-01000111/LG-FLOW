@@ -3,23 +3,32 @@
 #include <algorithm>
 #include <format>
 #include <stdexcept>
+#include <string>
 
-std::vector<FaceGeometry> faceGeometry(const UnstructuredMesh& mesh)
+namespace
 {
-    std::vector<FaceGeometry> geometry(static_cast<std::size_t>(mesh.numFaces()));
+template <int Dim>
+std::vector<FaceGeometryIn<Dim>> geometryOf(const typename MeshTraits<Dim>::Mesh& mesh)
+{
+    using Vector = typename MeshTraits<Dim>::Vector;
+    std::vector<FaceGeometryIn<Dim>> geometry(static_cast<std::size_t>(mesh.numFaces()));
     for (int f = 0; f < mesh.numFaces(); ++f)
     {
-        const MeshFace&       face = mesh.face(FaceId{f});
-        FaceGeometry&         g    = geometry[static_cast<std::size_t>(f)];
-        const Eigen::Vector2d xP   = mesh.cell(face.owner).centre;
+        const auto&           face = mesh.face(FaceId{f});
+        FaceGeometryIn<Dim>&  g    = geometry[static_cast<std::size_t>(f)];
+        const Vector          xP   = mesh.cell(face.owner).centre;
         const bool            edge = toInt(face.neighbour) < 0;
 
         g.area = face.normal * face.area;
         g.d    = (edge ? face.centre : mesh.cell(face.neighbour).centre) - xP;
         if (!(g.area.dot(g.d) > 0.0))
-            throw std::invalid_argument(std::format(
-                "faceGeometry: the mesh has an inverted or badly skewed cell at ({:.6g}, {:.6g})",
-                face.centre.x(), face.centre.y()));
+        {
+            std::string where = std::format("{:.6g}", face.centre[0]);
+            for (int i = 1; i < Dim; ++i)
+                where += std::format(", {:.6g}", face.centre[i]);
+            throw std::invalid_argument(
+                "faceGeometry: the mesh has an inverted or badly skewed cell at (" + where + ")");
+        }
         g.diffusion = g.area.squaredNorm() / g.area.dot(g.d);
         g.oblique   = g.area - g.diffusion * g.d;
         if (!edge)
@@ -31,3 +40,8 @@ std::vector<FaceGeometry> faceGeometry(const UnstructuredMesh& mesh)
     }
     return geometry;
 }
+}  // namespace
+
+std::vector<FaceGeometry> faceGeometry(const UnstructuredMesh& mesh) { return geometryOf<2>(mesh); }
+
+std::vector<FaceGeometryIn<3>> faceGeometry(const VolumeMesh& mesh) { return geometryOf<3>(mesh); }

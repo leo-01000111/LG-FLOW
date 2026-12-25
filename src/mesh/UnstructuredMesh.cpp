@@ -71,6 +71,8 @@ bool UnstructuredMesh::isBoundaryFace(FaceId f) const
     return toInt(m_faces[static_cast<std::size_t>(toInt(f))].neighbour) < 0;
 }
 
+const Eigen::Vector2d& UnstructuredMesh::position(NodeId id) const { return node(id).position; }
+
 // ── Mutable interface ─────────────────────────────────────────────────────────
 
 NodeId UnstructuredMesh::addNode(const MeshNode& n)

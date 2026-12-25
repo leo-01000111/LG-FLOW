@@ -10,21 +10,25 @@
 #include <vector>
 
 /**
- * @brief Force of the fluid on one wall, per metre of depth [N/m].
+ * @brief Force of the fluid on one wall: [N] in 3D, [N/m] per metre of depth in 2D.
  *
  * The pressure part is measured from the pressure level of the solution: p = 0
  * at an outlet. Without an outlet the level is arbitrary, so the pressure force
  * on a single side is too; the sum over a closed box does not depend on it.
  */
-struct WallForce
+template <int Dim>
+struct WallForceIn
 {
-    std::string     wall;                               ///< Patch name, e.g. "bottom".
-    Eigen::Vector2d pressure{Eigen::Vector2d::Zero()};  ///< Pressure part [N/m].
-    Eigen::Vector2d viscous{Eigen::Vector2d::Zero()};   ///< Friction part [N/m].
+    using Vector = Eigen::Matrix<double, Dim, 1>;
+    std::string wall;                      ///< Patch name, e.g. "bottom".
+    Vector      pressure{Vector::Zero()};  ///< Pressure part.
+    Vector      viscous{Vector::Zero()};   ///< Friction part.
 
-    /** @brief Sum of both parts [N/m]. */
-    [[nodiscard]] Eigen::Vector2d total() const;
+    /** @brief Sum of both parts. */
+    [[nodiscard]] Vector total() const { return pressure + viscous; }
 };
+
+using WallForce = WallForceIn<2>;
 
 /**
  * @brief Integrates pressure and friction over the wall faces.

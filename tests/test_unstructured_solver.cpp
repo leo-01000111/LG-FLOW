@@ -255,3 +255,124 @@ TEST(GmshReader, Read_TwoCellFile_KeepsCellsAndPatches)
     EXPECT_EQ(mesh.patchFaces("wall").size(), 5u);
     EXPECT_NEAR(mesh.cell(CellId{0}).volume + mesh.cell(CellId{1}).volume, 1.5, 1e-12);
 }
+
+namespace
+{
+/// Box of nx x ny x nz hexahedra with the patches left, right, bottom, top, back and front.
+VolumeMesh box(int nx, int ny, int nz, double lz)
+{
+    VolumeMesh mesh;
+    const auto id = [=](int i, int j, int k) {
+        return NodeId{(k * (ny + 1) + j) * (nx + 1) + i};
+    };
+    for (int k = 0; k <= nz; ++k)
+        for (int j = 0; j <= ny; ++j)
+            for (int i = 0; i <= nx; ++i)
+                mesh.addNode({double(i) / nx, double(j) / ny, lz * k / nz});
+    std::map<VolumeMesh::FaceKey, int> patches;
+    const auto patch = [&](const char* name, const std::vector<NodeId>& nodes) {
+        patches[VolumeMesh::keyOf(nodes)] = mesh.addPatch(name);
+    };
+    for (int k = 0; k < nz; ++k)
+        for (int j = 0; j < ny; ++j)
+            for (int i = 0; i < nx; ++i)
+            {
+                const std::vector<NodeId> c{id(i, j, k),         id(i + 1, j, k),
+                                            id(i + 1, j + 1, k), id(i, j + 1, k),
+                                            id(i, j, k + 1),     id(i + 1, j, k + 1),
+                                            id(i + 1, j + 1, k + 1), id(i, j + 1, k + 1)};
+                mesh.addCell(c);
+                if (i == 0)
+                    patch("left", {c[0], c[3], c[7], c[4]});
+                if (i == nx - 1)
+                    patch("right", {c[1], c[2], c[6], c[5]});
+                if (j == 0)
+                    patch("bottom", {c[0], c[1], c[5], c[4]});
+                if (j == ny - 1)
+                    patch("top", {c[3], c[2], c[6], c[7]});
+                if (k == 0)
+                    patch("back", {c[0], c[1], c[2], c[3]});
+                if (k == nz - 1)
+                    patch("front", {c[4], c[5], c[6], c[7]});
+            }
+    mesh.buildConnectivity(patches);
+    return mesh;
+}
+}  // namespace
+
+TEST(VolumeSolver, Couette_AlongY_IsExact)
+{
+    Config config = steadyConfig(0.1);
+    setPatch(config, "left", "WALL");
+    setPatch(config, "right", "WALL");
+    config.set("bc.right.value_z", 1.0);
+    for (const std::string side : {"bottom", "top"})
+        setPatch(config, side, "SYMMETRY");
+    setPatch(config, "back", "OUTLET");
+    setPatch(config, "front", "OUTLET");
+    VolumeNavierStokesSolver solver(config);
+    solver.initialize(box(5, 3, 4, 1.0));
+    for (int k = 0; k < 3000 && !solver.isConverged(); ++k)
+        solver.iterate();
+    ASSERT_TRUE(solver.isConverged());
+    for (int c = 0; c < solver.mesh().numCells(); ++c)
+    {
+        const double x = solver.mesh().cell(CellId{c}).centre.x();
+        EXPECT_NEAR((solver.velocity()[CellId{c}] - Eigen::Vector3d(0, 0, x)).norm(), 0.0, 1e-7);
+    }
+    for (const auto& force : solver.wallForces())
+        EXPECT_NEAR(std::abs(force.viscous.z()), 0.1, 1e-7) << force.wall;
+}
+
+// Not to round-off: the gradient of a cell at a symmetry side has neighbours on one side only,
+// so that curvature in the plane gives a small slope across it. That must vanish on finer meshes.
+TEST(VolumeSolver, Cavity_SymmetrySides_ApproachesTheFlatSolver)
+{
+    std::vector<double> difference;
+    for (const int n : {8, 16})
+    {
+        Config config = steadyConfig(0.01);
+        for (const std::string side : {"left", "right", "bottom"})
+            setPatch(config, side, "WALL");
+        setPatch(config, "top", "WALL", 1.0);
+        setPatch(config, "back", "SYMMETRY");
+        setPatch(config, "front", "SYMMETRY");
+        UnstructuredNavierStokesSolver flat(config);
+        flat.initialize(testmesh::rectangle(n, n, 1.0, 1.0, Cells::QUADS));
+        converge(flat);
+        VolumeNavierStokesSolver solver(config);
+        solver.initialize(box(n, n, 3, 3.0 / n));
+        for (int k = 0; k < 3000 && !solver.isConverged(); ++k)
+            solver.iterate();
+        ASSERT_TRUE(solver.isConverged());
+        double sum = 0.0;
+        for (int c = 0; c < solver.mesh().numCells(); ++c)
+        {
+            // The box is numbered along x first, the flat mesh along y.
+            const CellId below{(c % n) * n + (c / n) % n};
+            const auto   x = solver.mesh().cell(CellId{c}).centre;
+            ASSERT_NEAR((flat.mesh().cell(below).centre - x.head<2>()).norm(), 0.0, 1e-12);
+            const Eigen::Vector3d u = solver.velocity()[CellId{c}];
+            sum += (u.head<2>() - flat.velocity()[below]).squaredNorm() + u.z() * u.z();
+        }
+        difference.push_back(std::sqrt(sum / solver.mesh().numCells()));
+    }
+    EXPECT_LT(difference[1], 0.003);  // measured 0.0027 of the lid speed
+    EXPECT_LT(difference[1], difference[0] / 3.0);
+}
+
+TEST(VolumeSolver, UnsupportedPhysics_Throws)
+{
+    Config heat = steadyConfig(0.01);
+    heat.set("heat.enabled", std::string("true"));
+    EXPECT_THROW(VolumeNavierStokesSolver{heat}, std::invalid_argument);
+    Config turbulent = steadyConfig(0.01);
+    turbulent.set("solver.turbulence", std::string("SA"));
+    EXPECT_THROW(VolumeNavierStokesSolver{turbulent}, std::invalid_argument);
+    Config inlet = steadyConfig(0.01);
+    for (const std::string side : {"left", "right", "bottom", "top", "back", "front"})
+        setPatch(inlet, side, "WALL");
+    setPatch(inlet, "left", "PARABOLIC_INLET", 1.0);
+    VolumeNavierStokesSolver solver(inlet);
+    EXPECT_THROW(solver.initialize(box(3, 3, 3, 1.0)), std::invalid_argument);
+}

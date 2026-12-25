@@ -1276,3 +1276,16 @@ Rules:
 - Risks/TODOs:
   - The plan is to make the unstructured solver generic over the two meshes, so that there is
     one solver and the 2D results stay as they are.
+
+## 2026-12-25 (Europe/Warsaw) - One Unstructured Solver for 2D and 3D
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - The unstructured solver, its gradients and its face geometry take the number of dimensions as
+    a template parameter. `UnstructuredNavierStokesSolver` is the 2D version and
+    `VolumeNavierStokesSolver` the 3D one. All 2D tests pass unchanged.
+  - 3D Couette flow is exact. A 3D cavity between symmetry sides approaches the 2D result:
+    difference 0.0088, 0.0027 and 0.0010 of the lid speed on 8, 16 and 32 cells per side.
+- Risks/TODOs:
+  - In 3D: laminar flow only, no parabolic inlet, and not reachable from `lgflow` or the app yet.
+  - The 3D cavity at Re = 1000 is still to be compared with published values.

@@ -120,6 +120,9 @@ public:
      */
     [[nodiscard]] const MeshNode& node(NodeId id) const;
 
+    /** @brief Position of a node [m]. */
+    [[nodiscard]] const Eigen::Vector2d& position(NodeId id) const;
+
     /**
      * @brief Returns the face with the given ID.
      * @param id Face ID.

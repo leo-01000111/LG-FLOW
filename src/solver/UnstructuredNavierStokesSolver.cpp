@@ -65,7 +65,8 @@ constexpr int    PRESSURE_MAX_STEPS = 60;
 std::size_t at(int index) { return static_cast<std::size_t>(index); }
 }  // namespace
 
-UnstructuredNavierStokesSolver::UnstructuredNavierStokesSolver(const Config& config)
+template <int Dim>
+SimpleSolver<Dim>::SimpleSolver(const Config& config)
     : m_config(config)
 {
     m_meshFile            = config.get<std::string>("mesh.file", std::string("mesh.msh"));
@@ -112,6 +113,7 @@ UnstructuredNavierStokesSolver::UnstructuredNavierStokesSolver(const Config& con
     if (HeatTransfer::isEnabled(config))
         m_heat.emplace(config, m_convection == Convection::LINEAR_UPWIND);
     m_turbulence = TurbulenceModel::create(config, m_convection == Convection::LINEAR_UPWIND);
+    require(Dim == 2 || (!m_heat && !m_turbulence), "heat and turbulence only work in 2D");
     if (m_turbulence)
     {
         require(m_timeScheme == TimeScheme::STEADY,
@@ -120,34 +122,40 @@ UnstructuredNavierStokesSolver::UnstructuredNavierStokesSolver(const Config& con
     }
 }
 
-bool UnstructuredNavierStokesSolver::isNeeded(const Config& config)
+template <int Dim>
+bool SimpleSolver<Dim>::isNeeded(const Config& config)
 {
     return config.has("mesh.file") || ShapeMesher::hasShape(config)
            || HeatTransfer::isEnabled(config) || turbulenceKind(config) != TurbulenceKind::LAMINAR;
 }
 
-void UnstructuredNavierStokesSolver::initialize()
+template <int Dim>
+void SimpleSolver<Dim>::initialize()
 {
-    if (ShapeMesher::hasShape(m_config))
+    if constexpr (Dim == 2)
     {
-        const bool             solid = HeatTransfer::hasSolid(m_config);
-        const ShapeMesher::Meshes meshes = ShapeMesher::meshes(m_config, solid);
-        initialize(meshes.fluid, solid ? &meshes.solid : nullptr);
-        return;
+        if (ShapeMesher::hasShape(m_config))
+        {
+            const bool                solid  = HeatTransfer::hasSolid(m_config);
+            const ShapeMesher::Meshes meshes = ShapeMesher::meshes(m_config, solid);
+            initialize(meshes.fluid, solid ? &meshes.solid : nullptr);
+            return;
+        }
+        if (!m_config.has("mesh.file") && m_config.has("mesh.Nx"))
+        {
+            initialize(rectangleMesh(m_config));
+            return;
+        }
     }
-    if (!m_config.has("mesh.file") && m_config.has("mesh.Nx"))
-    {
-        initialize(rectangleMesh(m_config));
-        return;
-    }
-    UnstructuredMesh mesh;
+    Mesh       mesh;
     GmshReader       reader;
     reader.read(m_meshFile, mesh);
     initialize(mesh);
 }
 
-void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh,
-                                                const UnstructuredMesh* solid)
+template <int Dim>
+void SimpleSolver<Dim>::initialize(const Mesh& mesh,
+                                                const Mesh* solid)
 {
     m_mesh = mesh;
     m_geometry = faceGeometry(m_mesh);
@@ -168,28 +176,33 @@ void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh,
     m_reach.clear();
     for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
     {
-        const MeshFace& face = m_mesh.face(FaceId{f});
-        const auto      from = [&](CellId cell) -> Eigen::Vector2d {
-            const Eigen::Vector2d offset = face.centre - m_mesh.cell(cell).centre;
+        const Face& face = m_mesh.face(FaceId{f});
+        const auto      from = [&](CellId cell) -> Vector {
+            const Vector offset = face.centre - m_mesh.cell(cell).centre;
             return m_velocityGradient->safeShare(cell, offset) * offset;
         };
         m_reach.push_back({from(face.owner), from(face.neighbour)});
     }
-    if (m_heat)
-        m_heat->initialize(m_mesh, m_geometry, m_faceType, m_timeScheme == TimeScheme::STEADY,
-                           solid);
-    if (m_turbulence)
+    if constexpr (Dim == 2)
     {
-        double speed = 0.0;
-        for (const Eigen::Vector2d& u : m_faceVelocity)
-            speed = std::max(speed, u.norm());
-        m_turbulence->initialize(m_mesh, m_geometry, m_faceType, speed);
+        if (m_heat)
+            m_heat->initialize(m_mesh, m_geometry, m_faceType, m_timeScheme == TimeScheme::STEADY,
+                               solid);
+        if (m_turbulence)
+        {
+            double speed = 0.0;
+            for (const Vector& u : m_faceVelocity)
+                speed = std::max(speed, u.norm());
+            m_turbulence->initialize(m_mesh, m_geometry, m_faceType, speed);
+        }
     }
+    else
+        require(!solid, "a solid body only works in 2D");
 
     m_pressure.emplace(m_mesh, 0.0);
-    m_velocity.emplace(m_mesh, Eigen::Vector2d::Zero());
-    m_gradP.emplace(m_mesh, Eigen::Vector2d::Zero());
-    m_gradU.emplace(m_mesh, Eigen::Matrix2d::Zero());
+    m_velocity.emplace(m_mesh, Vector::Zero());
+    m_gradP.emplace(m_mesh, Vector::Zero());
+    m_gradU.emplace(m_mesh, Tensor::Zero());
     m_response.assign(at(m_mesh.numCells()), 0.0);
     m_oldVelocity.clear();
     m_oldFluxExcess.clear();
@@ -208,8 +221,9 @@ void UnstructuredNavierStokesSolver::initialize(const UnstructuredMesh& mesh,
                        + std::to_string(m_mesh.numFaces()) + " faces");
 }
 
-void UnstructuredNavierStokesSolver::setVelocity(
-    const UnstructuredField<Eigen::Vector2d>& velocity)
+template <int Dim>
+void SimpleSolver<Dim>::setVelocity(
+    const CellField<Vector>& velocity)
 {
     checkInitialized("setVelocity");
     require(velocity.size() == m_mesh.numCells(), "setVelocity: wrong number of cells");
@@ -223,25 +237,29 @@ void UnstructuredNavierStokesSolver::setVelocity(
                             .dot(m_geometry[at(f)].area);
 }
 
-void UnstructuredNavierStokesSolver::setTemperature(const UnstructuredField<double>& temperature)
+template <int Dim>
+void SimpleSolver<Dim>::setTemperature(const CellField<double>& temperature)
 {
     checkInitialized("setTemperature");
     if (!m_heat)
         throw std::logic_error("UnstructuredNavierStokesSolver::setTemperature: no heat");
-    m_heat->setTemperature(temperature);
+    if constexpr (Dim == 2)
+        m_heat->setTemperature(temperature);
 }
 
-void UnstructuredNavierStokesSolver::checkInitialized(const char* caller) const
+template <int Dim>
+void SimpleSolver<Dim>::checkInitialized(const char* caller) const
 {
     if (!m_initialized)
         throw std::logic_error(std::string("UnstructuredNavierStokesSolver::") + caller
                                + "() called before initialize()");
 }
 
-void UnstructuredNavierStokesSolver::readBoundaries()
+template <int Dim>
+void SimpleSolver<Dim>::readBoundaries()
 {
     m_faceType.assign(at(m_mesh.numFaces()), BoundaryType::WALL);
-    m_faceVelocity.assign(at(m_mesh.numFaces()), Eigen::Vector2d::Zero());
+    m_faceVelocity.assign(at(m_mesh.numFaces()), Vector::Zero());
     m_facePressure.assign(at(m_mesh.numFaces()), 0.0);
 
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
@@ -259,50 +277,66 @@ void UnstructuredNavierStokesSolver::readBoundaries()
                                         + ".type");
         const BoundaryType    type = parseBCType(
             m_config.get<std::string>(key + ".type", std::string("WALL")));
-        const Eigen::Vector2d value(
-            m_config.get<double>(key + ".value_x", m_config.get<double>(key + ".value", 0.0)),
-            m_config.get<double>(key + ".value_y", 0.0));
-
-        // Ends of the patch, for the parabola of a PARABOLIC_INLET on a straight edge.
-        const MeshFace&       first = m_mesh.face(m_mesh.patchFaces(p).front());
-        const Eigen::Vector2d along(-first.normal.y(), first.normal.x());
-        double low  = std::numeric_limits<double>::max();
-        double high = std::numeric_limits<double>::lowest();
-        for (FaceId id : m_mesh.patchFaces(p))
-            for (NodeId n : m_mesh.face(id).nodes)
-            {
-                low  = std::min(low, m_mesh.node(n).position.dot(along));
-                high = std::max(high, m_mesh.node(n).position.dot(along));
-            }
+        Vector value;
+        value[0] = m_config.get<double>(key + ".value_x",
+                                        m_config.get<double>(key + ".value", 0.0));
+        value[1] = m_config.get<double>(key + ".value_y", 0.0);
+        if constexpr (Dim == 3)
+            value[2] = m_config.get<double>(key + ".value_z", 0.0);
 
         for (FaceId id : m_mesh.patchFaces(p))
         {
-            const MeshFace& face    = m_mesh.face(id);
             m_faceType[at(toInt(id))] = type;
             if (type == BoundaryType::WALL || type == BoundaryType::INLET)
                 m_faceVelocity[at(toInt(id))] = value;
-            if (type == BoundaryType::PARABOLIC_INLET)
+        }
+        if (type == BoundaryType::PARABOLIC_INLET)
+            setParabola(p, value);
+    }
+}
+
+template <int Dim>
+void SimpleSolver<Dim>::setParabola(int patch, const Vector& mean)
+{
+    if constexpr (Dim == 3)
+        throw std::invalid_argument(
+            "UnstructuredNavierStokesSolver: a parabolic inlet only works in 2D");
+    else
+    {
+        // Ends of the patch, which must be straight.
+        const Face&  first = m_mesh.face(m_mesh.patchFaces(patch).front());
+        const Vector along(-first.normal.y(), first.normal.x());
+        double       low  = std::numeric_limits<double>::max();
+        double       high = std::numeric_limits<double>::lowest();
+        for (FaceId id : m_mesh.patchFaces(patch))
+            for (NodeId n : m_mesh.face(id).nodes)
             {
-                // Average of 6 s (1 − s) over the face; `value` is the mean velocity.
-                const double a = (m_mesh.node(face.nodes[0]).position.dot(along) - low) / (high - low);
-                const double b = (m_mesh.node(face.nodes[1]).position.dot(along) - low) / (high - low);
-                m_faceVelocity[at(toInt(id))] =
-                    6.0 * (0.5 * (a + b) - (a * a + a * b + b * b) / 3.0) * value;
+                low  = std::min(low, m_mesh.position(n).dot(along));
+                high = std::max(high, m_mesh.position(n).dot(along));
             }
+        for (FaceId id : m_mesh.patchFaces(patch))
+        {
+            // Average of 6 s (1 − s) over the face.
+            const Face&  face = m_mesh.face(id);
+            const double a = (m_mesh.position(face.nodes[0]).dot(along) - low) / (high - low);
+            const double b = (m_mesh.position(face.nodes[1]).dot(along) - low) / (high - low);
+            m_faceVelocity[at(toInt(id))] =
+                6.0 * (0.5 * (a + b) - (a * a + a * b + b * b) / 3.0) * mean;
         }
     }
 }
 
-void UnstructuredNavierStokesSolver::updateBoundaryValues()
+template <int Dim>
+void SimpleSolver<Dim>::updateBoundaryValues()
 {
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
     {
-        const MeshFace&       face = m_mesh.face(FaceId{f});
-        const Eigen::Vector2d uP   = (*m_velocity)[face.owner];
+        const Face&       face = m_mesh.face(FaceId{f});
+        const Vector uP   = (*m_velocity)[face.owner];
         if (m_faceType[at(f)] == BoundaryType::OUTLET)
         {
             // No change along the normal, but the face centre may lie beside the cell centre.
-            const Eigen::Vector2d d = m_geometry[at(f)].d;
+            const Vector d = m_geometry[at(f)].d;
             m_faceVelocity[at(f)] =
                 uP + (*m_gradU)[face.owner] * (d - d.dot(face.normal) * face.normal);
         }
@@ -311,32 +345,35 @@ void UnstructuredNavierStokesSolver::updateBoundaryValues()
     }
 }
 
-Eigen::Vector2d UnstructuredNavierStokesSolver::interpolate(
-    const UnstructuredField<Eigen::Vector2d>& field, int face) const
+template <int Dim>
+auto SimpleSolver<Dim>::interpolate(
+    const CellField<Vector>& field, int face) const -> Vector
 {
-    const MeshFace& f = m_mesh.face(FaceId{face});
+    const Face& f = m_mesh.face(FaceId{face});
     const double    w = m_geometry[at(face)].weight;
     return (1.0 - w) * field[f.owner] + w * field[f.neighbour];
 }
 
-double UnstructuredNavierStokesSolver::interpolatedFlux(
-    const UnstructuredField<Eigen::Vector2d>& velocity, int face) const
+template <int Dim>
+double SimpleSolver<Dim>::interpolatedFlux(
+    const CellField<Vector>& velocity, int face) const
 {
-    const MeshFace&       f = m_mesh.face(FaceId{face});
-    const FaceGeometry&   g = m_geometry[at(face)];
-    const Eigen::Matrix2d gradient =
+    const Face&       f = m_mesh.face(FaceId{face});
+    const FaceGeometryIn<Dim>&   g = m_geometry[at(face)];
+    const Tensor gradient =
         (1.0 - g.weight) * (*m_gradU)[f.owner] + g.weight * (*m_gradU)[f.neighbour];
     return (interpolate(velocity, face) + gradient * g.skew).dot(g.area);
 }
 
-std::vector<double> UnstructuredNavierStokesSolver::facePressures() const
+template <int Dim>
+std::vector<double> SimpleSolver<Dim>::facePressures() const
 {
-    const UnstructuredField<double>& p = *m_pressure;
+    const CellField<double>& p = *m_pressure;
     std::vector<double>              result(at(m_mesh.numFaces()), 0.0);
     for (int f = 0; f < m_mesh.numFaces(); ++f)
     {
-        const MeshFace&     face = m_mesh.face(FaceId{f});
-        const FaceGeometry& g    = m_geometry[at(f)];
+        const Face&     face = m_mesh.face(FaceId{f});
+        const FaceGeometryIn<Dim>& g    = m_geometry[at(f)];
         if (f < m_mesh.numInteriorFaces())
             result[at(f)] = (1.0 - g.weight) * p[face.owner] + g.weight * p[face.neighbour]
                             + interpolate(*m_gradP, f).dot(g.skew);
@@ -348,36 +385,39 @@ std::vector<double> UnstructuredNavierStokesSolver::facePressures() const
     return result;
 }
 
-double UnstructuredNavierStokesSolver::viscosity(int face) const
+template <int Dim>
+double SimpleSolver<Dim>::viscosity(int face) const
 {
     return m_nu + (m_turbulence ? m_turbulence->atFace(face) : 0.0);
 }
 
 /// ν ∇u·S through a face: the part along d from the cell values, the rest from gradients.
-Eigen::Vector2d UnstructuredNavierStokesSolver::viscousFlux(int face) const
+template <int Dim>
+auto SimpleSolver<Dim>::viscousFlux(int face) const -> Vector
 {
-    const MeshFace&     f = m_mesh.face(FaceId{face});
-    const FaceGeometry& g = m_geometry[at(face)];
+    const Face&     f = m_mesh.face(FaceId{face});
+    const FaceGeometryIn<Dim>& g = m_geometry[at(face)];
     const auto&         u = *m_velocity;
     if (face < m_mesh.numInteriorFaces())
     {
-        const Eigen::Matrix2d gradient =
+        const Tensor gradient =
             (1.0 - g.weight) * (*m_gradU)[f.owner] + g.weight * (*m_gradU)[f.neighbour];
-        Eigen::Vector2d result =
+        Vector result =
             viscosity(face) * (g.diffusion * (u[f.neighbour] - u[f.owner]) + gradient * g.oblique);
         if (m_turbulence)  // ν_t (∇u)ᵀ·S does not cancel, because ν_t varies
             result += m_turbulence->atFace(face) * gradient.transpose() * g.area;
         return result;
     }
     if (m_faceType[at(face)] == BoundaryType::OUTLET)
-        return Eigen::Vector2d::Zero();
-    const Eigen::Vector2d direct = g.diffusion * (m_faceVelocity[at(face)] - u[f.owner]);
+        return Vector::Zero();
+    const Vector direct = g.diffusion * (m_faceVelocity[at(face)] - u[f.owner]);
     if (m_faceType[at(face)] == BoundaryType::SYMMETRY)
         return viscosity(face) * direct;  // normal component only: no shear stress
     return viscosity(face) * (direct + (*m_gradU)[f.owner] * g.oblique);
 }
 
-void UnstructuredNavierStokesSolver::solveMomentum()
+template <int Dim>
+void SimpleSolver<Dim>::solveMomentum()
 {
     const int   N = m_mesh.numCells();
     const auto& u = *m_velocity;
@@ -386,20 +426,20 @@ void UnstructuredNavierStokesSolver::solveMomentum()
     std::vector<Eigen::Triplet<double>> entries;
     entries.reserve(at(N + 2 * m_mesh.numInteriorFaces()));
     // Residual of the full scheme at the current state: what flows in minus what flows out.
-    std::vector<Eigen::Vector2d> residual(at(N), Eigen::Vector2d::Zero());
+    std::vector<Vector> residual(at(N), Vector::Zero());
 
     const double secondOrder =
         m_turbulence ? std::min(1.0, static_cast<double>(m_iteration) / TURBULENT_START) : 1.0;
     const std::vector<double> pressures = facePressures();
     for (int f = 0; f < m_mesh.numFaces(); ++f)
     {
-        const MeshFace&     face     = m_mesh.face(FaceId{f});
-        const FaceGeometry& g        = m_geometry[at(f)];
+        const Face&     face     = m_mesh.face(FaceId{f});
+        const FaceGeometryIn<Dim>& g        = m_geometry[at(f)];
         const double        flux     = m_flux[at(f)];
         const bool          interior = f < m_mesh.numInteriorFaces();
         const int           P        = toInt(face.owner);
 
-        Eigen::Vector2d carried = m_faceVelocity[at(f)];
+        Vector carried = m_faceVelocity[at(f)];
         if (interior)
         {
             const CellId up = flux >= 0.0 ? face.owner : face.neighbour;
@@ -408,7 +448,7 @@ void UnstructuredNavierStokesSolver::solveMomentum()
                 carried += secondOrder * (*m_gradU)[up] * m_reach[at(f)][flux >= 0.0 ? 0 : 1];
         }
         // Subtracting u_P Σ F leaves a uniform flow unchanged before mass is conserved.
-        const Eigen::Vector2d common = viscousFlux(f) - pressures[at(f)] / m_rho * g.area;
+        const Vector common = viscousFlux(f) - pressures[at(f)] / m_rho * g.area;
         residual[at(P)] += common - flux * (carried - u[face.owner]);
 
         const double diffusion = viscosity(f) * g.diffusion;
@@ -427,8 +467,8 @@ void UnstructuredNavierStokesSolver::solveMomentum()
             diagonal[at(P)] += diffusion + std::max(-flux, 0.0);
     }
 
-    if (m_heat)
-        for (int c = 0; c < N; ++c)
+    if constexpr (Dim == 2)
+        for (int c = 0; m_heat && c < N; ++c)
             residual[at(c)] += m_mesh.cell(CellId{c}).volume * m_heat->buoyancy(CellId{c});
 
     if (m_timeScheme == TimeScheme::BDF2)
@@ -440,21 +480,20 @@ void UnstructuredNavierStokesSolver::solveMomentum()
             const CellId id{c};
             const double inertia = m_mesh.cell(id).volume / m_dt;
             residual[at(c)] -= inertia
-                               * (second ? Eigen::Vector2d(1.5 * u[id] - 2.0 * m_oldVelocity[0][id]
+                               * (second ? Vector(1.5 * u[id] - 2.0 * m_oldVelocity[0][id]
                                                            + 0.5 * m_oldVelocity[1][id])
-                                         : Eigen::Vector2d(u[id] - m_oldVelocity[0][id]));
+                                         : Vector(u[id] - m_oldVelocity[0][id]));
             diagonal[at(c)] += (second ? 1.5 : 1.0) * inertia;
         }
     }
 
-    Eigen::VectorXd rhsX(N), rhsY(N);
+    Eigen::Matrix<double, Eigen::Dynamic, Dim> rhs(N, Dim);
     for (int c = 0; c < N; ++c)
     {
         diagonal[at(c)] /= m_alphaU;  // implicit relaxation, Patankar (1980) eq. 6.36
         entries.emplace_back(c, c, diagonal[at(c)]);
         m_response[at(c)] = m_mesh.cell(CellId{c}).volume / diagonal[at(c)];
-        rhsX[c]           = residual[at(c)].x();
-        rhsY[c]           = residual[at(c)].y();
+        rhs.row(c)        = residual[at(c)];
     }
     Eigen::SparseMatrix<double, Eigen::RowMajor> matrix(N, N);
     matrix.setFromTriplets(entries.begin(), entries.end());
@@ -462,30 +501,30 @@ void UnstructuredNavierStokesSolver::solveMomentum()
     // Solved for the change of u, so that a loose tolerance still converges fully.
     // Eigen 5 compares the residual norm with the tolerance itself, not relative to the
     // right-hand side as documented, so every system is scaled to a unit right-hand side.
-    Eigen::VectorXd dx = Eigen::VectorXd::Zero(N), dy = Eigen::VectorXd::Zero(N);
-    const auto      solveWith = [&](auto&& solver) {
+    Eigen::Matrix<double, Eigen::Dynamic, Dim> change = decltype(change)::Zero(N, Dim);
+    const auto solveWith = [&](auto&& solver) {
         solver.setTolerance(MOMENTUM_REDUCTION);
         solver.setMaxIterations(MOMENTUM_MAX_STEPS);
         solver.compute(matrix);
-        if (const double scale = rhsX.norm(); scale >= TINY)
-            dx = scale * solver.solve(rhsX / scale);
-        if (const double scale = rhsY.norm(); scale >= TINY)
-            dy = scale * solver.solve(rhsY / scale);
+        for (int i = 0; i < Dim; ++i)
+            if (const double scale = rhs.col(i).norm(); scale >= TINY)
+                change.col(i) = scale * solver.solve(rhs.col(i) / scale);
     };
     using Matrix = Eigen::SparseMatrix<double, Eigen::RowMajor>;
     if (m_turbulence)  // thin cells at the walls need more than a diagonal preconditioner
         solveWith(Eigen::BiCGSTAB<Matrix, Eigen::IncompleteLUT<double>>());
     else
         solveWith(Eigen::BiCGSTAB<Matrix>());
-    if (!dx.allFinite() || !dy.allFinite())
+    if (!change.allFinite())
         throw std::runtime_error(
             "UnstructuredNavierStokesSolver: non-finite velocity in the momentum equation");
     for (int c = 0; c < N; ++c)
-        (*m_velocity)[CellId{c}] += Eigen::Vector2d(dx[c], dy[c]);
+        (*m_velocity)[CellId{c}] += change.row(c).transpose();
 }
 
+template <int Dim>
 Eigen::VectorXd
-UnstructuredNavierStokesSolver::solvePressure(const AlgebraicMultigrid::Matrix& matrix,
+SimpleSolver<Dim>::solvePressure(const AlgebraicMultigrid::Matrix& matrix,
                                               const Eigen::VectorXd&            imbalance)
 {
     if (m_pressureMethod == PressureMethod::MULTIGRID
@@ -511,7 +550,8 @@ UnstructuredNavierStokesSolver::solvePressure(const AlgebraicMultigrid::Matrix& 
     return m_pressureSolver.solve(imbalance);
 }
 
-void UnstructuredNavierStokesSolver::correctPressure()
+template <int Dim>
+void SimpleSolver<Dim>::correctPressure()
 {
     const int N = m_mesh.numCells();
     auto&     u = *m_velocity;
@@ -524,8 +564,8 @@ void UnstructuredNavierStokesSolver::correctPressure()
     std::vector<Eigen::Triplet<double>> entries;
     for (int f = 0; f < m_mesh.numFaces(); ++f)
     {
-        const MeshFace&     face     = m_mesh.face(FaceId{f});
-        const FaceGeometry& g        = m_geometry[at(f)];
+        const Face&     face     = m_mesh.face(FaceId{f});
+        const FaceGeometryIn<Dim>& g        = m_geometry[at(f)];
         const bool          interior = f < m_mesh.numInteriorFaces();
         const int           P        = toInt(face.owner);
         if (interior)
@@ -576,12 +616,12 @@ void UnstructuredNavierStokesSolver::correctPressure()
     if (!correction.allFinite())
         throw std::runtime_error("UnstructuredNavierStokesSolver: non-finite pressure correction");
 
-    UnstructuredField<double> pPrime(m_mesh, 0.0);
+    CellField<double> pPrime(m_mesh, 0.0);
     for (int c = 0; c < N; ++c)
         pPrime[CellId{c}] = correction[c];
     for (int f = 0; f < m_mesh.numFaces(); ++f)
     {
-        const MeshFace& face  = m_mesh.face(FaceId{f});
+        const Face& face  = m_mesh.face(FaceId{f});
         const double    other = f < m_mesh.numInteriorFaces() ? pPrime[face.neighbour] : 0.0;
         m_flux[at(f)] -= conductance[at(f)] * (other - pPrime[face.owner]);
     }
@@ -594,12 +634,13 @@ void UnstructuredNavierStokesSolver::correctPressure()
     }
 }
 
-void UnstructuredNavierStokesSolver::iterate()
+template <int Dim>
+void SimpleSolver<Dim>::iterate()
 {
     checkInitialized("iterate");
     if (m_timeScheme == TimeScheme::BDF2 && m_oldVelocity.empty())
         storeOldState();
-    const UnstructuredField<Eigen::Vector2d> before = *m_velocity;
+    const CellField<Vector> before = *m_velocity;
 
     // The gradient uses walls and inlets only, whose values are fixed.
     *m_gradU = m_velocityGradient->compute(*m_velocity, m_faceVelocity);
@@ -615,7 +656,7 @@ void UnstructuredNavierStokesSolver::iterate()
     const bool second = m_oldVelocity.size() > 1;
     for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
     {
-        const MeshFace& face = m_mesh.face(FaceId{f});
+        const Face& face = m_mesh.face(FaceId{f});
         double          flux = interpolatedFlux(*m_velocity, f)
                       + (1.0 - m_alphaU) * (m_flux[at(f)] - interpolatedFlux(before, f));
         if (m_timeScheme == TimeScheme::BDF2)
@@ -631,20 +672,24 @@ void UnstructuredNavierStokesSolver::iterate()
         m_flux[at(f)] = flux;
     }
     correctPressure();
-    if (m_heat)  // last, because it needs fluxes that conserve mass
-        m_heat->solve(m_flux, m_timeScheme == TimeScheme::BDF2 ? std::optional(m_dt)
-                                                               : std::nullopt);
-    if (m_turbulence)
-        m_turbulence->solve(m_flux, m_velocityGradient->compute(*m_velocity, m_faceVelocity));
+    if constexpr (Dim == 2)
+    {
+        if (m_heat)  // last, because it needs fluxes that conserve mass
+            m_heat->solve(m_flux, m_timeScheme == TimeScheme::BDF2 ? std::optional(m_dt)
+                                                                   : std::nullopt);
+        if (m_turbulence)
+            m_turbulence->solve(m_flux, m_velocityGradient->compute(*m_velocity, m_faceVelocity));
+    }
     ++m_iteration;
 
-    const UnstructuredField<Eigen::Vector2d> change = *m_velocity + before * (-1.0);
+    const CellField<Vector> change = *m_velocity + before * (-1.0);
     m_velResidual = change.norm() / std::max(m_velocity->norm(), TINY);
     if (!std::isfinite(m_velResidual))
         throw std::runtime_error("UnstructuredNavierStokesSolver: velocity residual is non-finite");
 }
 
-void UnstructuredNavierStokesSolver::storeOldState()
+template <int Dim>
+void SimpleSolver<Dim>::storeOldState()
 {
     *m_gradU = m_velocityGradient->compute(*m_velocity, m_faceVelocity);
     std::vector<double> excess(at(m_mesh.numInteriorFaces()));
@@ -661,7 +706,8 @@ void UnstructuredNavierStokesSolver::storeOldState()
     }
 }
 
-int UnstructuredNavierStokesSolver::advance()
+template <int Dim>
+int SimpleSolver<Dim>::advance()
 {
     checkInitialized("advance");
     if (m_timeScheme != TimeScheme::BDF2)
@@ -676,7 +722,8 @@ int UnstructuredNavierStokesSolver::advance()
     return m_iteration;
 }
 
-void UnstructuredNavierStokesSolver::run(int maxIter)
+template <int Dim>
+void SimpleSolver<Dim>::run(int maxIter)
 {
     checkInitialized("run");
     require(maxIter >= 0, "run: maxIter must be >= 0");
@@ -693,7 +740,7 @@ void UnstructuredNavierStokesSolver::run(int maxIter)
     if (!steady)
     {
         forces.open(m_outputDir + "/forces_history.csv");
-        forces << "time_s,wall,fx_n_per_m,fy_n_per_m\n" << std::scientific << std::setprecision(8);
+        forces << (Dim == 2 ? "time_s,wall,fx_n_per_m,fy_n_per_m\n" : "time_s,wall,fx_n,fy_n,fz_n\n") << std::scientific << std::setprecision(8);
     }
     for (int k = 1; k <= maxIter; ++k)
     {
@@ -703,17 +750,26 @@ void UnstructuredNavierStokesSolver::run(int maxIter)
             Logger::get().warn("time step " + std::to_string(k)
                                + " stopped at solver.max_inner before converging");
         if (!steady)
-            for (const WallForce& f : wallForces())
-                forces << time() << ',' << f.wall << ',' << f.total().x() << ',' << f.total().y()
-                       << '\n';
+            for (const WallForceIn<Dim>& f : wallForces())
+            {
+                forces << time() << ',' << f.wall;
+                for (const double component : f.total())
+                    forces << ',' << component;
+                forces << '\n';
+            }
         history << k << ',' << m_velResidual << ',' << m_contResidual;
         if (m_heat)
             history << ',' << m_heat->residual();
         history << '\n';
         if (k % m_vtkInterval == 0)
-            m_vtkWriter.write(m_outputDir + "/iter_" + std::to_string(k) + ".vtk", m_mesh,
-                              *m_pressure, *m_velocity,
-                              m_heat ? &m_heat->temperature() : nullptr);
+        {
+            const std::string file = m_outputDir + "/iter_" + std::to_string(k) + ".vtk";
+            if constexpr (Dim == 2)
+                m_vtkWriter.write(file, m_mesh, *m_pressure, *m_velocity,
+                                  m_heat ? &m_heat->temperature() : nullptr);
+            else
+                m_vtkWriter.write(file, m_mesh, *m_pressure, *m_velocity);
+        }
         if (steady && isConverged())
         {
             Logger::get().info("Converged at iteration " + std::to_string(k));
@@ -725,11 +781,14 @@ void UnstructuredNavierStokesSolver::run(int maxIter)
                            + " without convergence");
 }
 
-double UnstructuredNavierStokesSolver::velocityResidual() const { return m_velResidual; }
+template <int Dim>
+double SimpleSolver<Dim>::velocityResidual() const { return m_velResidual; }
 
-double UnstructuredNavierStokesSolver::continuityResidual() const { return m_contResidual; }
+template <int Dim>
+double SimpleSolver<Dim>::continuityResidual() const { return m_contResidual; }
 
-bool UnstructuredNavierStokesSolver::isConverged() const
+template <int Dim>
+bool SimpleSolver<Dim>::isConverged() const
 {
     return m_velResidual < m_tolerance && m_contResidual < m_toleranceContinuity
            && temperatureResidual() < m_tolerance
@@ -737,68 +796,80 @@ bool UnstructuredNavierStokesSolver::isConverged() const
                || (m_iteration > TURBULENT_START && m_turbulence->residual() < m_tolerance));
 }
 
-double UnstructuredNavierStokesSolver::temperatureResidual() const
+template <int Dim>
+double SimpleSolver<Dim>::temperatureResidual() const
 {
     return m_heat ? m_heat->residual() : 0.0;
 }
 
-const HeatTransfer* UnstructuredNavierStokesSolver::heat() const
+template <int Dim>
+const HeatTransfer* SimpleSolver<Dim>::heat() const
 {
     checkInitialized("heat");
     return m_heat ? &*m_heat : nullptr;
 }
 
-const TurbulenceModel* UnstructuredNavierStokesSolver::turbulence() const
+template <int Dim>
+const TurbulenceModel* SimpleSolver<Dim>::turbulence() const
 {
     checkInitialized("turbulence");
     return m_turbulence.get();
 }
 
-bool UnstructuredNavierStokesSolver::isTransient() const
+template <int Dim>
+bool SimpleSolver<Dim>::isTransient() const
 {
     return m_timeScheme == TimeScheme::BDF2;
 }
 
-double UnstructuredNavierStokesSolver::time() const { return m_timeStep * m_dt; }
+template <int Dim>
+double SimpleSolver<Dim>::time() const { return m_timeStep * m_dt; }
 
-const UnstructuredField<double>& UnstructuredNavierStokesSolver::pressure() const
+template <int Dim>
+auto SimpleSolver<Dim>::pressure() const -> const CellField<double>&
 {
     checkInitialized("pressure");
     return *m_pressure;
 }
 
-const UnstructuredField<Eigen::Vector2d>& UnstructuredNavierStokesSolver::velocity() const
+template <int Dim>
+auto SimpleSolver<Dim>::velocity() const -> const CellField<Vector>&
 {
     checkInitialized("velocity");
     return *m_velocity;
 }
 
-Eigen::Vector2d UnstructuredNavierStokesSolver::velocityAt(CellId                 cell,
-                                                           const Eigen::Vector2d& point) const
+template <int Dim>
+auto SimpleSolver<Dim>::velocityAt(CellId                 cell,
+                                                           const Vector& point) const -> Vector
 {
     checkInitialized("velocityAt");
     return (*m_velocity)[cell] + (*m_gradU)[cell] * (point - m_mesh.cell(cell).centre);
 }
 
-double UnstructuredNavierStokesSolver::pressureAt(CellId cell, const Eigen::Vector2d& point) const
+template <int Dim>
+double SimpleSolver<Dim>::pressureAt(CellId cell, const Vector& point) const
 {
     checkInitialized("pressureAt");
     return (*m_pressure)[cell] + (*m_gradP)[cell].dot(point - m_mesh.cell(cell).centre);
 }
 
-const UnstructuredMesh& UnstructuredNavierStokesSolver::mesh() const
+template <int Dim>
+auto SimpleSolver<Dim>::mesh() const -> const Mesh&
 {
     checkInitialized("mesh");
     return m_mesh;
 }
 
-const std::vector<double>& UnstructuredNavierStokesSolver::faceFluxes() const
+template <int Dim>
+const std::vector<double>& SimpleSolver<Dim>::faceFluxes() const
 {
     checkInitialized("faceFluxes");
     return m_flux;
 }
 
-double UnstructuredNavierStokesSolver::boundaryPressure(FaceId face) const
+template <int Dim>
+double SimpleSolver<Dim>::boundaryPressure(FaceId face) const
 {
     checkInitialized("boundaryPressure");
     require(m_mesh.isBoundaryFace(face), "boundaryPressure: not a boundary face");
@@ -808,7 +879,8 @@ double UnstructuredNavierStokesSolver::boundaryPressure(FaceId face) const
     return (*m_pressure)[owner] + (*m_gradP)[owner].dot(m_geometry[at(toInt(face))].d);
 }
 
-double UnstructuredNavierStokesSolver::largestYPlus() const
+template <int Dim>
+double SimpleSolver<Dim>::largestYPlus() const
 {
     checkInitialized("largestYPlus");
     double largest = 0.0;
@@ -816,24 +888,25 @@ double UnstructuredNavierStokesSolver::largestYPlus() const
     {
         if (m_faceType[at(f)] != BoundaryType::WALL)
             continue;
-        const MeshFace&       face   = m_mesh.face(FaceId{f});
-        const Eigen::Vector2d along(-face.normal.y(), face.normal.x());
-        const double          stress = std::abs(viscousFlux(f).dot(along)) / face.area;
+        const Face&       face   = m_mesh.face(FaceId{f});
+        const Vector flux   = viscousFlux(f);
+        const double stress = (flux - flux.dot(face.normal) * face.normal).norm() / face.area;
         largest = std::max(largest, m_geometry[at(f)].d.dot(face.normal) * std::sqrt(stress) / m_nu);
     }
     return largest;
 }
 
-std::vector<WallForce> UnstructuredNavierStokesSolver::wallForces() const
+template <int Dim>
+std::vector<WallForceIn<Dim>> SimpleSolver<Dim>::wallForces() const
 {
     checkInitialized("wallForces");
-    std::vector<WallForce> forces;
+    std::vector<WallForceIn<Dim>> forces;
     for (int p = 0; p < m_mesh.numPatches(); ++p)
     {
         const std::vector<FaceId>& faces = m_mesh.patchFaces(p);
         if (faces.empty() || m_faceType[at(toInt(faces.front()))] != BoundaryType::WALL)
             continue;
-        WallForce force;
+        WallForceIn<Dim> force;
         force.wall = m_mesh.patchName(p);
         for (FaceId f : faces)
         {
@@ -844,3 +917,6 @@ std::vector<WallForce> UnstructuredNavierStokesSolver::wallForces() const
     }
     return forces;
 }
+
+template class SimpleSolver<2>;
+template class SimpleSolver<3>;

@@ -1,7 +1,6 @@
 #pragma once
 
-#include "mesh/UnstructuredField.hpp"
-#include "mesh/UnstructuredMesh.hpp"
+#include "mesh/MeshTraits.hpp"
 
 #include <Eigen/Dense>
 #include <span>
@@ -15,16 +14,23 @@
  * mesh only and are computed once.
  * Reference: Ferziger, Perić & Street (2020) Ch. 9 (gradients on unstructured grids).
  */
-class LeastSquaresGradient
+template <int Dim>
+class LeastSquaresGradientIn
 {
 public:
+    using Mesh   = typename MeshTraits<Dim>::Mesh;
+    using Vector = typename MeshTraits<Dim>::Vector;
+    using Tensor = typename MeshTraits<Dim>::Tensor;
+    template <typename T>
+    using Field = typename MeshTraits<Dim>::template Field<T>;
+
     /**
      * @brief Prepares the weights.
      * @param mesh       Mesh with connectivity (must outlive this object).
      * @param knownFaces For every face, whether a boundary value is given there.
      * @throws std::runtime_error if a cell has too few neighbours for a gradient.
      */
-    LeastSquaresGradient(const UnstructuredMesh& mesh, const std::vector<bool>& knownFaces);
+    LeastSquaresGradientIn(const Mesh& mesh, const std::vector<bool>& knownFaces);
 
     /**
      * @brief Gradient of a scalar field.
@@ -32,16 +38,16 @@ public:
      * @param faceValues Value at every face; only the known boundary faces are read.
      * @return Gradient per cell.
      */
-    [[nodiscard]] UnstructuredField<Eigen::Vector2d>
-    compute(const UnstructuredField<double>& field, std::span<const double> faceValues) const;
+    [[nodiscard]] Field<Vector>
+    compute(const Field<double>& field, std::span<const double> faceValues) const;
 
     /**
      * @brief Gradient of a vector field.
      * @return Matrix G per cell with G(i, j) = ∂u_i/∂x_j.
      */
-    [[nodiscard]] UnstructuredField<Eigen::Matrix2d>
-    compute(const UnstructuredField<Eigen::Vector2d>& field,
-            std::span<const Eigen::Vector2d>          faceValues) const;
+    [[nodiscard]] Field<Tensor>
+    compute(const Field<Vector>& field,
+            std::span<const Vector>          faceValues) const;
 
     /**
      * @brief Part of the step gradient·offset that is safe to use when extrapolating from a
@@ -50,7 +56,7 @@ public:
      * It is 1 unless the step would change by more than the neighbour values do. That happens
      * in thin cells along a curved wall, where the offset crosses several layers.
      */
-    [[nodiscard]] double safeShare(CellId cell, const Eigen::Vector2d& offset) const;
+    [[nodiscard]] double safeShare(CellId cell, const Vector& offset) const;
 
 private:
     /// One term c (φ_j − φ_P) of a cell's gradient.
@@ -58,10 +64,12 @@ private:
     {
         int             index{0};         ///< Cell, or face when onFace.
         bool            onFace{false};
-        Eigen::Vector2d weight{Eigen::Vector2d::Zero()};
+        Vector weight{Vector::Zero()};
     };
 
-    const UnstructuredMesh*  m_mesh;
+    const Mesh*  m_mesh;
     std::vector<Entry>       m_entries;
     std::vector<std::size_t> m_start;  ///< First entry of each cell, plus the end.
 };
+
+using LeastSquaresGradient = LeastSquaresGradientIn<2>;

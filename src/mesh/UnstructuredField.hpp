@@ -9,15 +9,16 @@
 #include <vector>
 
 /**
- * @brief Cell-centred scalar or vector field on an unstructured 2D mesh.
+ * @brief Cell-centred scalar or vector field on an unstructured mesh.
  *
  * Stores one value of type T per cell, indexed by CellId.
  * Mirrors the interface of Field<T> (structured), but uses unstructured
  * mesh topology and CellId-based access.
  *
- * @tparam T Value type (double or Eigen::Vector2d).
+ * @tparam T        Value type, a number or a small Eigen vector or matrix.
+ * @tparam MeshType UnstructuredMesh (2D) or VolumeMesh (3D).
  */
-template <typename T>
+template <typename T, typename MeshType = UnstructuredMesh>
 class UnstructuredField
 {
 public:
@@ -25,7 +26,7 @@ public:
      * @brief Constructs an uninitialised field associated with a mesh.
      * @param mesh Reference to the unstructured mesh (must outlive this object).
      */
-    explicit UnstructuredField(const UnstructuredMesh& mesh)
+    explicit UnstructuredField(const MeshType& mesh)
         : m_mesh(&mesh)
         , m_data(static_cast<std::size_t>(mesh.numCells()))
     {
@@ -36,7 +37,7 @@ public:
      * @param mesh         Reference to the mesh.
      * @param initialValue Value assigned to every cell at construction.
      */
-    UnstructuredField(const UnstructuredMesh& mesh, const T& initialValue)
+    UnstructuredField(const MeshType& mesh, const T& initialValue)
         : m_mesh(&mesh)
         , m_data(static_cast<std::size_t>(mesh.numCells()), initialValue)
     {
@@ -97,7 +98,7 @@ public:
     }
 
     /** @brief Reference to the mesh this field lives on. */
-    [[nodiscard]] const UnstructuredMesh& mesh() const
+    [[nodiscard]] const MeshType& mesh() const
     {
         return *m_mesh;
     }
@@ -108,13 +109,13 @@ public:
      * @return New field with (*this)[c] + other[c].
      * @throws std::invalid_argument if mesh pointers differ.
      */
-    [[nodiscard]] UnstructuredField<T> operator+(const UnstructuredField<T>& other) const
+    [[nodiscard]] UnstructuredField operator+(const UnstructuredField& other) const
     {
         if (m_mesh != other.m_mesh || size() != other.size())
             throw std::invalid_argument(
                 "UnstructuredField::operator+: fields must be on the same mesh");
 
-        UnstructuredField<T> result(*m_mesh);
+        UnstructuredField result(*m_mesh);
         const std::size_t n = m_data.size();
         for (std::size_t k = 0; k < n; ++k)
             result.m_data[k] = m_data[k] + other.m_data[k];
@@ -126,9 +127,9 @@ public:
      * @param scalar Multiplier applied to every cell value.
      * @return New field with scalar * (*this)[c].
      */
-    [[nodiscard]] UnstructuredField<T> operator*(double scalar) const
+    [[nodiscard]] UnstructuredField operator*(double scalar) const
     {
-        UnstructuredField<T> result(*m_mesh);
+        UnstructuredField result(*m_mesh);
         const std::size_t n = m_data.size();
         for (std::size_t k = 0; k < n; ++k)
             result.m_data[k] = m_data[k] * scalar;
@@ -136,6 +137,6 @@ public:
     }
 
 private:
-    const UnstructuredMesh* m_mesh;
+    const MeshType* m_mesh;
     std::vector<T>          m_data;
 };

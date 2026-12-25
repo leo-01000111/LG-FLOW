@@ -2,8 +2,7 @@
 
 #include "core/BoundaryCondition.hpp"
 #include "io/VTKWriter.hpp"
-#include "mesh/UnstructuredField.hpp"
-#include "mesh/UnstructuredMesh.hpp"
+#include "mesh/MeshTraits.hpp"
 #include "solver/AlgebraicMultigrid.hpp"
 #include "solver/TurbulenceModel.hpp"
 #include "solver/FaceGeometry.hpp"
@@ -21,9 +20,10 @@
 #include <vector>
 
 /**
- * @brief SIMPLE solver for 2D incompressible laminar flow on unstructured meshes.
+ * @brief SIMPLE solver for incompressible flow on unstructured meshes in 2 or 3 dimensions.
  *
- * Collocated finite volumes on triangles and quadrilaterals. One iteration:
+ * Collocated finite volumes. Shapes, plain rectangles, heat, turbulence and parabolic inlets
+ * only work in 2D. One iteration:
  *   1. momentum predictor: implicit upwind convection and diffusion, with the rest of the
  *      second-order scheme on the right-hand side (deferred correction);
  *   2. pressure correction from the Rhie-Chow face fluxes;
@@ -47,13 +47,22 @@
  * `solver.tolerance_continuity`, `solver.pressure_solver` (`direct`, `multigrid`, or `auto`:
  * multigrid above 40 000 cells), `solver.time_scheme` (`steady` or `bdf2`), `solver.dt` and
  * `solver.max_inner` (bdf2 only), `output.dir`, `output.vtk_interval`, and for every patch
- * of the mesh `bc.<patch>.type` (a wall if absent for the patch `shape`) with `.value_x` (or `.value`) and `.value_y`.
+ * of the mesh `bc.<patch>.type` (a wall if absent for the patch `shape`) with `.value_x` (or `.value`),
+ * `.value_y` and `.value_z`.
  *
  * References: Patankar (1980); Rhie & Chow (1983); Ferziger, Perić & Street (2020) Ch. 7-9.
  */
-class UnstructuredNavierStokesSolver
+template <int Dim>
+class SimpleSolver
 {
 public:
+    using Mesh   = typename MeshTraits<Dim>::Mesh;
+    using Face   = typename MeshTraits<Dim>::Face;
+    using Vector = typename MeshTraits<Dim>::Vector;
+    using Tensor = typename MeshTraits<Dim>::Tensor;
+    template <typename T>
+    using CellField = typename MeshTraits<Dim>::template Field<T>;
+
     /** @brief True for a case only this solver runs: a mesh file, a shape or heat. */
     [[nodiscard]] static bool isNeeded(const Config& config);
 
@@ -61,7 +70,7 @@ public:
      * @brief Reads the settings; the patches are read in initialize().
      * @throws std::invalid_argument on invalid parameter values.
      */
-    explicit UnstructuredNavierStokesSolver(const Config& config);
+    explicit SimpleSolver(const Config& config);
 
     /**
      * @brief Meshes the domain around `shape.type`, loads `mesh.file` or divides the rectangle
@@ -76,16 +85,16 @@ public:
      * @throws std::invalid_argument if a patch of the mesh has no boundary condition, or a
      *         boundary face has no patch.
      */
-    void initialize(const UnstructuredMesh& mesh, const UnstructuredMesh* solid = nullptr);
+    void initialize(const Mesh& mesh, const Mesh* solid = nullptr);
 
     /** @brief Sets the velocity, for example as the initial state of a transient run. */
-    void setVelocity(const UnstructuredField<Eigen::Vector2d>& velocity);
+    void setVelocity(const CellField<Vector>& velocity);
 
     /**
      * @brief Sets the temperature, for example as the initial state of a transient run.
      * @throws std::logic_error without heat.
      */
-    void setTemperature(const UnstructuredField<double>& temperature);
+    void setTemperature(const CellField<double>& temperature);
 
     /** @brief One SIMPLE iteration; within a time step when the scheme is bdf2. */
     void iterate();
@@ -120,19 +129,19 @@ public:
     [[nodiscard]] double time() const;
 
     /** @brief Pressure [Pa], 0 at outlets. */
-    [[nodiscard]] const UnstructuredField<double>& pressure() const;
+    [[nodiscard]] const CellField<double>& pressure() const;
     /** @brief Velocity [m/s]. */
-    [[nodiscard]] const UnstructuredField<Eigen::Vector2d>& velocity() const;
+    [[nodiscard]] const CellField<Vector>& velocity() const;
     /** @brief Velocity at a point of a cell, from the cell value and its gradient. */
-    [[nodiscard]] Eigen::Vector2d velocityAt(CellId cell, const Eigen::Vector2d& point) const;
+    [[nodiscard]] Vector velocityAt(CellId cell, const Vector& point) const;
     /** @brief Pressure at a point of a cell, from the cell value and its gradient. */
-    [[nodiscard]] double pressureAt(CellId cell, const Eigen::Vector2d& point) const;
+    [[nodiscard]] double pressureAt(CellId cell, const Vector& point) const;
     /** @brief The temperature equation; null without `heat.enabled`. */
     [[nodiscard]] const HeatTransfer* heat() const;
     /** @brief The turbulence model; null in laminar flow. */
     [[nodiscard]] const TurbulenceModel* turbulence() const;
     /** @brief The mesh in use. */
-    [[nodiscard]] const UnstructuredMesh& mesh() const;
+    [[nodiscard]] const Mesh& mesh() const;
     /** @brief Volume flux of every face, from owner to neighbour or outwards [m²/s]. */
     [[nodiscard]] const std::vector<double>& faceFluxes() const;
 
@@ -142,8 +151,8 @@ public:
     /** @brief Largest y+ of the cell centres next to walls. Turbulent runs need about 1 or less. */
     [[nodiscard]] double largestYPlus() const;
 
-    /** @brief Force of the fluid on every WALL patch, per metre of depth [N/m]. */
-    [[nodiscard]] std::vector<WallForce> wallForces() const;
+    /** @brief Force of the fluid on every WALL patch, [N], or per metre of depth [N/m] in 2D. */
+    [[nodiscard]] std::vector<WallForceIn<Dim>> wallForces() const;
 
 private:
     enum class Convection { UPWIND, LINEAR_UPWIND };
@@ -151,19 +160,20 @@ private:
 
     void checkInitialized(const char* caller) const;
     void readBoundaries();
+    void setParabola(int patch, const Vector& mean);
     void updateBoundaryValues();
     void solveMomentum();
     void correctPressure();
     void storeOldState();
     [[nodiscard]] std::vector<double> facePressures() const;
-    [[nodiscard]] Eigen::Vector2d interpolate(const UnstructuredField<Eigen::Vector2d>& field,
+    [[nodiscard]] Vector interpolate(const CellField<Vector>& field,
                                               int face) const;
     /// Flux of the interpolated velocity, corrected for skewness with the current gradient.
-    [[nodiscard]] double interpolatedFlux(const UnstructuredField<Eigen::Vector2d>& velocity,
+    [[nodiscard]] double interpolatedFlux(const CellField<Vector>& velocity,
                                           int face) const;
     /// Molecular plus eddy viscosity at a face [m²/s].
     [[nodiscard]] double viscosity(int face) const;
-    [[nodiscard]] Eigen::Vector2d viscousFlux(int face) const;
+    [[nodiscard]] Vector viscousFlux(int face) const;
 
     Config      m_config;
     std::string m_meshFile;
@@ -187,29 +197,29 @@ private:
     double m_contResidual{1.0};
     double m_contReference{0.0};
 
-    UnstructuredMesh                    m_mesh;
-    std::vector<FaceGeometry>           m_geometry;
+    Mesh                                m_mesh;
+    std::vector<FaceGeometryIn<Dim>>    m_geometry;
     std::vector<BoundaryType>           m_faceType;       ///< Read for boundary faces only.
-    std::vector<Eigen::Vector2d>        m_faceVelocity;   ///< At boundary faces.
+    std::vector<Vector>        m_faceVelocity;   ///< At boundary faces.
     std::vector<double>                 m_facePressure;   ///< At outlets (0).
     std::vector<double>                 m_flux;
-    std::optional<LeastSquaresGradient> m_velocityGradient;
-    std::optional<LeastSquaresGradient> m_pressureGradient;
+    std::optional<LeastSquaresGradientIn<Dim>> m_velocityGradient;
+    std::optional<LeastSquaresGradientIn<Dim>> m_pressureGradient;
     std::optional<HeatTransfer>         m_heat;
     /// From the owner and the neighbour of an interior face to its centre, cut to what is safe
     /// to extrapolate over.
-    std::vector<std::array<Eigen::Vector2d, 2>> m_reach;
+    std::vector<std::array<Vector, 2>> m_reach;
     std::unique_ptr<TurbulenceModel>    m_turbulence;
 
-    std::optional<UnstructuredField<double>>          m_pressure;
-    std::optional<UnstructuredField<Eigen::Vector2d>> m_velocity;
-    std::optional<UnstructuredField<Eigen::Vector2d>> m_gradP;
-    std::optional<UnstructuredField<Eigen::Matrix2d>> m_gradU;
+    std::optional<CellField<double>>          m_pressure;
+    std::optional<CellField<Vector>> m_velocity;
+    std::optional<CellField<Vector>> m_gradP;
+    std::optional<CellField<Tensor>> m_gradU;
     std::vector<double>                               m_response;  ///< V/a_P per cell [s].
 
     /// Velocity of the last two time steps, newest first, and by how much the face fluxes
     /// differed from the interpolated velocity.
-    std::vector<UnstructuredField<Eigen::Vector2d>> m_oldVelocity;
+    std::vector<CellField<Vector>> m_oldVelocity;
     std::vector<std::vector<double>>                m_oldFluxExcess;
 
     bool      m_hasOutlet{false};
@@ -233,3 +243,6 @@ private:
     Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> m_pressureSolver;
     bool                                               m_patternKnown{false};
 };
+
+using UnstructuredNavierStokesSolver = SimpleSolver<2>;
+using VolumeNavierStokesSolver       = SimpleSolver<3>;

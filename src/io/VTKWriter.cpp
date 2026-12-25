@@ -371,3 +371,59 @@ void VTKWriter::write(const std::string&                        filename,
         out << v.x() << " " << v.y() << " 0.0\n";
     }
 }
+
+void VTKWriter::write(const std::string& filename, const VolumeMesh& mesh,
+                      const UnstructuredField<double, VolumeMesh>&          pressureField,
+                      const UnstructuredField<Eigen::Vector3d, VolumeMesh>& velocityField)
+{
+    const int cells = mesh.numCells();
+    if (pressureField.size() != cells || velocityField.size() != cells)
+        throw std::invalid_argument("VTKWriter::write(3D): field and mesh sizes differ");
+    std::ofstream out(filename);
+    if (!out)
+        throw std::runtime_error("VTKWriter::write(3D): cannot create file: " + filename);
+
+    out << std::scientific << std::setprecision(8)
+        << "# vtk DataFile Version 3.0\nLG-Flow 3D\nASCII\nDATASET UNSTRUCTURED_GRID\nPOINTS "
+        << mesh.numNodes() << " double\n";
+    for (int n = 0; n < mesh.numNodes(); ++n)
+    {
+        const Eigen::Vector3d& x = mesh.position(NodeId{n});
+        out << x.x() << ' ' << x.y() << ' ' << x.z() << '\n';
+    }
+    std::size_t entries = 0;
+    for (int c = 0; c < cells; ++c)
+        entries += 1 + mesh.cell(CellId{c}).nodes.size();
+    out << "CELLS " << cells << ' ' << entries << '\n';
+    for (int c = 0; c < cells; ++c)
+    {
+        // Gmsh and VTK number the corners of these shapes alike, but for the direction
+        // around the prism, which only matters for its orientation.
+        const std::vector<NodeId>& nodes = mesh.cell(CellId{c}).nodes;
+        out << nodes.size();
+        for (NodeId n : nodes)
+            out << ' ' << toInt(n);
+        out << '\n';
+    }
+    out << "CELL_TYPES " << cells << '\n';
+    for (int c = 0; c < cells; ++c)
+        switch (mesh.cell(CellId{c}).nodes.size())
+        {
+            case 4:  out << "10\n"; break;  // VTK_TETRA
+            case 5:  out << "14\n"; break;  // VTK_PYRAMID
+            case 6:  out << "13\n"; break;  // VTK_WEDGE
+            default: out << "12\n"; break;  // VTK_HEXAHEDRON
+        }
+    out << "CELL_DATA " << cells << "\nSCALARS pressure double 1\nLOOKUP_TABLE default\n";
+    for (int c = 0; c < cells; ++c)
+        out << pressureField[CellId{c}] << '\n';
+    out << "VECTORS velocity double\n";
+    for (int c = 0; c < cells; ++c)
+    {
+        const Eigen::Vector3d& u = velocityField[CellId{c}];
+        out << u.x() << ' ' << u.y() << ' ' << u.z() << '\n';
+    }
+    out.close();
+    if (!out)
+        throw std::runtime_error("VTKWriter::write(3D): cannot write file: " + filename);
+}

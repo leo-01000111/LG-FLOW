@@ -5,8 +5,6 @@
 #include <iomanip>
 #include <stdexcept>
 
-Eigen::Vector2d WallForce::total() const { return pressure + viscous; }
-
 std::vector<WallForce>
 computeWallForces(std::span<const VelocityBoundaryFace> velocityFaces,
                   std::span<const PressureBoundaryFace> pressureFaces,
