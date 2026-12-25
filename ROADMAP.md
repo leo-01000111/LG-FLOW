@@ -114,8 +114,22 @@ integrated title bar and a Windows installer (`packaging/windows/`) followed the
 
 The front page is in `site/`, published by `.github/workflows/pages.yml`.
 
-- [ ] **Documentation pages:** install, first case, the config reference, and a validation
+- [x] **Install page:** done 2026-12-26 (`site/install.html`), with the first run in `guide.html`.
+- [ ] **Documentation pages:** the config reference, a tutorial per example, and a validation
       page with the Ghia and Poiseuille plots and the manufactured-solution result. **M**
+
+### Around the program (*proposed 2026-12-26, not agreed*)
+
+From a comparison with Evans, SimFlow, SimScale, SU2, FEATool, Energy2D and AirShaper.
+
+- [ ] **Known issues and patch notes** as pages, and a form to report a problem without a GitHub
+      account. **S**
+- [ ] **Double-click a case:** an own file extension for cases, registered by the installer. **S**
+- [ ] **Mac and Linux packages.** SimFlow, SU2 and Energy2D have all three systems. **M**
+- [ ] **A report of a run:** settings, mesh, residuals, forces and pictures in one PDF or HTML
+      file. **M**
+- [ ] **Import STL and STEP** for 3D shapes. **L**
+- [ ] **A promise about case files:** which versions open which files, from 1.0 on. **S**
 
 ## 8. Towards an open workbench (*Decided 2026-12-24*)
 

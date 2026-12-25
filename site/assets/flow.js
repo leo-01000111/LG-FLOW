@@ -1,26 +1,13 @@
 // The solved flow on the front page. cavity.bin holds u, v and p of LG-Flow's own
 // 128 x 128 run (site/make_field.py), as 16-bit integers from the floor upwards.
-const N = 128, root = document.documentElement, $ = s => document.querySelector(s);
+const N = 128, $ = s => document.querySelector(s);
 const MAP = { cool: ['#0d1b3e', '#173f6b', '#1d6a86', '#3f9490', '#7fba95', '#c5dba2', '#fbf6cf'], warm: ['#1b1112', '#4d1b20', '#8b2d22', '#bf5222', '#e18733', '#f3c066', '#fff3cf'] };
 const DIV = { cool: ['#123a63', '#4b86a8', '#a9c6cf', '#eceee9', '#d9c08f', '#a97a2c', '#5e3c06'], warm: ['#0f4f4a', '#4f9a90', '#aed3cb', '#f1f0ec', '#e3b995', '#b8683a', '#6b2c12'] };
 const NAMES = { speed: 'Speed, m/s', u: 'Horizontal, m/s', v: 'Vertical, m/s', p: 'Pressure, Pa' };
 // Ghia, Ghia and Shin (1982), Table I, Re = 1000: height, horizontal velocity.
 const GHIA = [[0, 0], [.0547, -.18109], [.0625, -.20196], [.0703, -.2222], [.1016, -.2973], [.1719, -.38289], [.2813, -.27805], [.4531, -.10648], [.5, -.0608], [.6172, .05702], [.7344, .18719], [.8516, .33304], [.9531, .46604], [.9609, .51117], [.9688, .57492], [.9766, .65928], [1, 1]];
-const calm = matchMedia('(prefers-reduced-motion: reduce)'), night = matchMedia('(prefers-color-scheme: dark)');
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
 let F = null, shown = 'speed', x = 0.5;
-
-const isDark = () => (root.dataset.mode || (night.matches ? 'dark' : 'light')) === 'dark';
-const store = (k, v) => { try { localStorage[k] = v; } catch { /* private window */ } };
-
-function look() {
-  $('#mode').textContent = isDark() ? 'Light' : 'Dark';
-  $('#shot').src = `assets/app-${root.dataset.pal}-${isDark() ? 'dark' : 'light'}.webp`;
-  document.querySelectorAll('[name=pal]').forEach(i => { i.checked = i.value === root.dataset.pal; });
-  if (F) paint();
-}
-document.querySelectorAll('[name=pal]').forEach(i => i.addEventListener('change', () => { root.dataset.pal = i.value; store('pal', i.value); look(); }));
-$('#mode').addEventListener('click', () => { root.dataset.mode = isDark() ? 'light' : 'dark'; store('mode', root.dataset.mode); look(); });
-night.addEventListener('change', look);
 
 // Bilinear between cell centres; outside the first centre it holds the nearest cell.
 function sample(a, px, py) {
@@ -134,7 +121,7 @@ line.textContent = TITLES[Math.random() * TITLES.length | 0];
 title.addEventListener('click', () => { clearInterval(timer); next(); });
 if (!calm.matches) timer = setInterval(() => { if (!document.hidden && !title.matches(':hover,:focus-visible')) next(); }, 6000);
 
-look();
+addEventListener('look', () => { if (F) paint(); });
 fetch('assets/cavity.bin').then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(buf => {
   const raw = new Int16Array(buf), part = k => Float32Array.from(raw.subarray(k * N * N, (k + 1) * N * N), v => v / 30000);
   F = { u: part(0), v: part(1), p: part(2) }; F.speed = F.u.map((u, i) => Math.hypot(u, F.v[i]));
@@ -173,3 +160,8 @@ fetch('assets/cavity.bin').then(r => { if (!r.ok) throw new Error(r.status); ret
   button.addEventListener('click', () => { wanted = !wanted; update(); });
   new IntersectionObserver(([e]) => { near = e.isIntersecting; if (near && !still.src) still.src = 'assets/shedding.webp'; update(); }, { rootMargin: '200px' }).observe(box);
 }
+
+// Which case the picture of the app shows.
+document.querySelectorAll('[data-shot]').forEach(b => b.addEventListener('click', () => {
+  $('#shot').dataset.look = b.dataset.shot; document.querySelectorAll('[data-shot]').forEach(o => o.setAttribute('aria-pressed', o === b)); look();
+}));
