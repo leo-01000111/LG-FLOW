@@ -19,6 +19,7 @@ jobs:
   windows-zip:
     name: windows installer and zip
     runs-on: windows-latest
+    timeout-minutes: 120
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
@@ -72,7 +73,7 @@ jobs:
       - name: Build
         run: cmake --build build --config Release
       - name: Test
-        run: ctest --test-dir build -C Release -LE slow --output-on-failure
+        run: ctest --test-dir build -C Release -LE slow --output-on-failure --timeout 300
 
       - name: Install Inno Setup
         shell: pwsh

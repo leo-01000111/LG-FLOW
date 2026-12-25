@@ -17,6 +17,7 @@ jobs:
     if: github.event_name != 'schedule'
     name: linux (${{ matrix.compiler }})
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -60,6 +61,7 @@ jobs:
     if: github.event_name != 'schedule'
     name: windows (MSVC)
     runs-on: windows-latest
+    timeout-minutes: 120
     env:
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}\vcpkg-cache
     steps:
@@ -67,8 +69,9 @@ jobs:
       - name: Create vcpkg binary cache directory
         shell: pwsh
         run: New-Item -ItemType Directory -Force $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
-      - name: Cache vcpkg binaries
-        uses: actions/cache@v4
+      - name: Restore vcpkg binaries
+        id: vcpkg
+        uses: actions/cache/restore@v4
         with:
           path: vcpkg-cache
           key: vcpkg-x64-windows-eigen3-gtest-gmsh-vtk-${{ hashFiles('packaging/vcpkg/**') }}
@@ -76,6 +79,13 @@ jobs:
       - name: Install dependencies with vcpkg
         shell: pwsh
         run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install eigen3:x64-windows gtest:x64-windows gmsh:x64-windows vtk:x64-windows --overlay-ports=packaging/vcpkg'
+      # Before the tests: building VTK takes 50 minutes, which a failed test must not lose.
+      - name: Save vcpkg binaries
+        if: steps.vcpkg.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: vcpkg-cache
+          key: ${{ steps.vcpkg.outputs.cache-primary-key }}
       - name: Install Qt
         uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
         with:
@@ -92,7 +102,7 @@ jobs:
       - name: Build
         run: cmake --build build --config Release
       - name: Test
-        run: ctest --test-dir build -C Release -LE slow --output-on-failure
+        run: ctest --test-dir build -C Release -LE slow --output-on-failure --timeout 300
       # Runs started by hand also leave an installer to try the branch with.
       - name: Package
         if: github.event_name == 'workflow_dispatch'

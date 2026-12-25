@@ -64,6 +64,8 @@ add_library(lgflow_app_ui STATIC
     ui/FlowView.hpp
     ui/MainWindow.cpp
     ui/MainWindow.hpp
+    ui/OpenGLSupport.cpp
+    ui/OpenGLSupport.hpp
     ui/PreferencesDialog.cpp
     ui/PreferencesDialog.hpp
     ui/ResidualPlot.cpp
@@ -100,7 +102,7 @@ else()
     message(STATUS "LG-Flow: VTK not found, so the app has no 3D view")
 endif()
 if(WIN32)
-    target_link_libraries(lgflow_app_ui PRIVATE dwmapi shell32 user32)
+    target_link_libraries(lgflow_app_ui PRIVATE dwmapi gdi32 opengl32 shell32 user32)
 endif()
 
 add_executable(lgflow_app WIN32 ui/main.cpp)

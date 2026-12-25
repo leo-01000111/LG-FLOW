@@ -2,6 +2,8 @@
 
 #include "ui/VolumeScene.hpp"
 
+#include "ui/OpenGLSupport.hpp"
+
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkCellArray.h>
@@ -431,7 +433,7 @@ QImage VolumeScene::render(const QSize& pixels, const Theme& theme)
     p.renderer->SetBackground(theme.field.redF(), theme.field.greenF(), theme.field.blueF());
 
     if (!p.supported)
-        p.supported = p.window->SupportsOpenGL() != 0;
+        p.supported = hasModernOpenGL() && p.window->SupportsOpenGL() != 0;
     if (!*p.supported)
         return {};
     p.window->SetSize(pixels.width(), pixels.height());
