@@ -9,7 +9,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.5.0.
 ### Added
 
 - The k-omega SST turbulence model (`solver.turbulence = SST`, `turbulence.intensity`), compared
-  with NASA's flat plate and NACA 0012.
+  with NASA's flat plate, bump and NACA 0012.
+- The first part of three dimensions, in the library only: 3D meshes and laminar flow on them.
 - A multigrid pressure solver for meshes above 40 000 cells (`solver.pressure_solver`).
 
 ### Removed
@@ -19,6 +20,7 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.5.0.
 
 ### Fixed
 
+- Turbulent runs could diverge in thin cells along a curved wall.
 - The Windows downloads left out `cases/flat_plate` and `cases/channel_unstruct`.
 
 ## [0.5.0] - 2026-12-25

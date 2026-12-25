@@ -1289,3 +1289,17 @@ Rules:
 - Risks/TODOs:
   - In 3D: laminar flow only, no parabolic inlet, and not reachable from `lgflow` or the app yet.
   - The 3D cavity at Re = 1000 is still to be compared with published values.
+
+## 2026-12-25 (Europe/Warsaw) - Bump and Cube Benchmarks
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `Bump`: NASA's bump with both turbulence models. The lift needs about 20 000 iterations to
+    settle, since the wake behind the wall changes slowly in the thin cells. The test therefore
+    runs 8 000 on 4 032 cells, with limits of 5 % for lift and drag and 20 % for friction.
+  - Spalart-Allmaras with `turbulence.alpha` 0.9 did not settle (residual 1e-3); 0.7 does.
+  - `CubeCavity`: 3D cavity at Re = 100, 400 and 1000.
+  - In 3D `solver.pressure_solver = auto` uses multigrid from 2 000 cells: 16 384 cells took 20 s
+    instead of 224 s.
+- Risks/TODOs:
+  - A way to settle thin cells in a wake faster would help every turbulent case.

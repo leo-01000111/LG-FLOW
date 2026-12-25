@@ -277,7 +277,7 @@ conflicts.
 | `mesh.file` | none | Path to a Gmsh `.msh` file (format 2, ASCII) of triangles and quadrilaterals |
 | `solver.rho`, `solver.nu`, `solver.tolerance`, `solver.tolerance_continuity`, `solver.alpha_u`, `solver.alpha_p` | as above | Same meaning as in the structured solver |
 | `solver.convection_scheme` | `linear_upwind` | `linear_upwind` (second order) or `upwind` (first order) |
-| `solver.pressure_solver` | `auto` | Unstructured solver: `direct`, `multigrid`, or `auto` (multigrid above 40 000 cells) |
+| `solver.pressure_solver` | `auto` | Unstructured solver: `direct`, `multigrid`, or `auto` (multigrid above 40 000 cells, 2 000 in 3D) |
 | `solver.time_scheme` | `steady` | `steady`, or `bdf2` for a time-accurate run (second-order backward differences) |
 | `solver.dt` | `0.01` | Time step, `bdf2` only |
 | `solver.max_inner` | `50` | Most iterations per time step, `bdf2` only |
@@ -551,7 +551,7 @@ unstructured solver with heat and turbulence. When Qt is found,
 its window with clicks and key presses, without needing a screen.
 
 A Release `ctest` run on 2026-12-25 (Windows, MSVC, default options, with Qt)
-passed all 364 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
+passed all 383 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
 `ctest -LE validation` skips every validation case, which is what the Debug CI jobs
 do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
@@ -633,6 +633,33 @@ CTest `Naca0012`, slow. NASA's meshes reach about 500 chords away, this one 50.
 | Seven codes, SA | 0.00812 to 0.00830 | 1.089 to 1.100 | 0.01225 to 0.01245 |
 | LG-Flow, SST | 0.00805 | 1.070 | 0.01220 |
 | Three codes, SST | 0.00808 to 0.00809 | 1.077 to 1.084 | 0.01236 to 0.01253 |
+
+### Bump on a channel floor, turbulent
+
+Re = 3 million per unit length, compared with the finest grid of the
+[NASA Turbulence Modeling Resource](https://tmbwg.github.io/turbmodels/bump.html). CTest `Bump`,
+slow, runs the small mesh for 8 000 iterations; the values below are after 20 000, because the
+lift settles slowly. Friction is the coefficient on top of the bump, x = 0.75.
+
+| | Cells | Lift | Drag | Friction |
+|---|---|---|---|---|
+| LG-Flow, SA | 4 032 | 0.02488 | 0.003699 | 0.007146 |
+| LG-Flow, SA | 16 128 | 0.02538 | 0.003601 | 0.006455 |
+| NASA, SA | | 0.0249 | 0.003567 | 0.00615 |
+| LG-Flow, SST | 16 128 | 0.02521 | 0.003544 | 0.006059 |
+| NASA, SST | | 0.02506 | 0.003598 | 0.005851 |
+
+### Cube with a moving lid, 3D
+
+Smallest velocities on the centrelines of the middle plane, compared with Table 1 of Oueslati,
+Ben Beya and Lili (2011), [C. R. Mecanique 339, 655-665](https://doi.org/10.1016/j.crme.2011.06.002).
+CTest `CubeCavity`, slow. LG-Flow solves half the cube with symmetry in the middle.
+
+| Re | Cells | Along the lid | Reference | Across the lid | Reference |
+|---|---|---|---|---|---|
+| 100 | 16 384 | -0.2156 | -0.2136 | -0.2525 | -0.2497 |
+| 400 | 16 384 | -0.2302 | -0.2298 | -0.3855 | -0.3769 |
+| 1000 | 55 296 | -0.2763 | -0.2745 | -0.4385 | -0.4295 |
 
 ## Desktop app (`lgflow_app`)
 
@@ -755,10 +782,9 @@ generated from the `mesh.*` keys instead.
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
-| Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`) |
+| Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`), lift and drag over a bump within 2 % (`Bump`) |
+| Three dimensions | Laminar flow on tetrahedra, pyramids, prisms and hexahedra. Library only: `lgflow` and the desktop app do not offer it yet. Cube with a moving lid within 2.5 % of published values (`CubeCavity`) |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
-
-<!-- TODO: author to add measured results for flat_plate once it has been run and checked against a reference. -->
 
 `HISTORY.md` is the engineering log, with one entry per change. Open work and
 decisions are in [ROADMAP.md](ROADMAP.md); released versions are listed in

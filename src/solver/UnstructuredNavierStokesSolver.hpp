@@ -45,7 +45,7 @@
  * `mesh.Ny`, `mesh.Lx` and `mesh.Ly` for a plain rectangle; `solver.{rho,nu,alpha_u,alpha_p}`,
  * `solver.convection_scheme` (`linear_upwind` by default), `solver.tolerance`,
  * `solver.tolerance_continuity`, `solver.pressure_solver` (`direct`, `multigrid`, or `auto`:
- * multigrid above 40 000 cells), `solver.time_scheme` (`steady` or `bdf2`), `solver.dt` and
+ * multigrid above 40 000 cells, 2 000 in 3D), `solver.time_scheme` (`steady` or `bdf2`), `solver.dt` and
  * `solver.max_inner` (bdf2 only), `output.dir`, `output.vtk_interval`, and for every patch
  * of the mesh `bc.<patch>.type` (a wall if absent for the patch `shape`) with `.value_x` (or `.value`),
  * `.value_y` and `.value_z`.

@@ -55,8 +55,10 @@ void require(bool ok, const char* message)
         throw std::invalid_argument(std::string("UnstructuredNavierStokesSolver: ") + message);
 }
 
-/// Up to this size `auto` factorises the pressure matrix, which is faster there.
-constexpr Eigen::Index DIRECT_MAX_CELLS = 40000;
+/// Up to this size `auto` factorises the pressure matrix, which is faster there. In 3D the
+/// factors fill up much sooner.
+template <int Dim>
+constexpr Eigen::Index DIRECT_MAX_CELLS = Dim == 2 ? 40000 : 2000;
 
 /// Multigrid leaves this share of the mass imbalance; the next iteration sees the rest.
 constexpr double PRESSURE_REDUCTION = 1e-4;
@@ -528,7 +530,7 @@ SimpleSolver<Dim>::solvePressure(const AlgebraicMultigrid::Matrix& matrix,
                                               const Eigen::VectorXd&            imbalance)
 {
     if (m_pressureMethod == PressureMethod::MULTIGRID
-        || (m_pressureMethod == PressureMethod::AUTO && matrix.rows() > DIRECT_MAX_CELLS))
+        || (m_pressureMethod == PressureMethod::AUTO && matrix.rows() > DIRECT_MAX_CELLS<Dim>))
     {
         m_multigrid.compute(matrix);
         if (auto found = m_multigrid.solve(imbalance, PRESSURE_REDUCTION, PRESSURE_MAX_STEPS))

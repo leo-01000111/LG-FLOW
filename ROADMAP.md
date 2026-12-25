@@ -182,7 +182,8 @@ are not planned.
 - [x] **Turbulence in the app:** done 2026-12-25, with the eddy viscosity and y+.
 - [x] **NACA 0012:** done 2026-12-25 at 0 and 10 degrees. Lift and drag within 2 % of the range
       of NASA's codes (`Naca0012`).
-- [ ] **NASA bump.** **S**
+- [x] **NASA bump:** done 2026-12-25 with both models. Lift and drag within 2 %, friction on top
+      5 % high on 16 128 cells and falling with the mesh (`Bump`).
 - [x] **k-omega SST:** done 2026-12-25, on the flat plate and the NACA 0012.
 - [x] **Remove the experimental model** of the structured solver: done 2026-12-25.
 
@@ -193,7 +194,10 @@ are not planned.
       factorising that matrix takes 68 s.
 - [x] **3D meshes:** done 2026-12-25 (`VolumeMesh`): tetrahedra, pyramids, prisms and
       hexahedra, read from Gmsh.
-- [ ] **The solver in three dimensions**, checked on a 3D lid-driven cavity. **L**
+- [x] **The solver in three dimensions:** done 2026-12-25 for laminar flow. Cube with a moving
+      lid at Re = 100, 400 and 1000 within 2.5 % of Oueslati et al. (2011) (`CubeCavity`).
+- [ ] **3D cases in `lgflow`:** choose 3D for a mesh file, plain boxes, forces. **S**
+- [ ] **Heat, turbulence and wall layers in 3D**, with the benchmarks of stages 1 to 3. **L**
 - [ ] **Several cores** for assembly, gradients and the linear solvers. **M**
 - [ ] **3D view** in the app (see below). **L**
 

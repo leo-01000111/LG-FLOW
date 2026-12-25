@@ -258,45 +258,13 @@ TEST(GmshReader, Read_TwoCellFile_KeepsCellsAndPatches)
 
 namespace
 {
-/// Box of nx x ny x nz hexahedra with the patches left, right, bottom, top, back and front.
-VolumeMesh box(int nx, int ny, int nz, double lz)
+/// n equal steps from 0 to length.
+std::vector<double> steps(int n, double length)
 {
-    VolumeMesh mesh;
-    const auto id = [=](int i, int j, int k) {
-        return NodeId{(k * (ny + 1) + j) * (nx + 1) + i};
-    };
-    for (int k = 0; k <= nz; ++k)
-        for (int j = 0; j <= ny; ++j)
-            for (int i = 0; i <= nx; ++i)
-                mesh.addNode({double(i) / nx, double(j) / ny, lz * k / nz});
-    std::map<VolumeMesh::FaceKey, int> patches;
-    const auto patch = [&](const char* name, const std::vector<NodeId>& nodes) {
-        patches[VolumeMesh::keyOf(nodes)] = mesh.addPatch(name);
-    };
-    for (int k = 0; k < nz; ++k)
-        for (int j = 0; j < ny; ++j)
-            for (int i = 0; i < nx; ++i)
-            {
-                const std::vector<NodeId> c{id(i, j, k),         id(i + 1, j, k),
-                                            id(i + 1, j + 1, k), id(i, j + 1, k),
-                                            id(i, j, k + 1),     id(i + 1, j, k + 1),
-                                            id(i + 1, j + 1, k + 1), id(i, j + 1, k + 1)};
-                mesh.addCell(c);
-                if (i == 0)
-                    patch("left", {c[0], c[3], c[7], c[4]});
-                if (i == nx - 1)
-                    patch("right", {c[1], c[2], c[6], c[5]});
-                if (j == 0)
-                    patch("bottom", {c[0], c[1], c[5], c[4]});
-                if (j == ny - 1)
-                    patch("top", {c[3], c[2], c[6], c[7]});
-                if (k == 0)
-                    patch("back", {c[0], c[1], c[2], c[3]});
-                if (k == nz - 1)
-                    patch("front", {c[4], c[5], c[6], c[7]});
-            }
-    mesh.buildConnectivity(patches);
-    return mesh;
+    std::vector<double> x;
+    for (int i = 0; i <= n; ++i)
+        x.push_back(length * i / n);
+    return x;
 }
 }  // namespace
 
@@ -311,7 +279,7 @@ TEST(VolumeSolver, Couette_AlongY_IsExact)
     setPatch(config, "back", "OUTLET");
     setPatch(config, "front", "OUTLET");
     VolumeNavierStokesSolver solver(config);
-    solver.initialize(box(5, 3, 4, 1.0));
+    solver.initialize(testmesh::box(steps(5, 1.0), steps(3, 1.0), steps(4, 1.0)));
     for (int k = 0; k < 3000 && !solver.isConverged(); ++k)
         solver.iterate();
     ASSERT_TRUE(solver.isConverged());
@@ -341,7 +309,7 @@ TEST(VolumeSolver, Cavity_SymmetrySides_ApproachesTheFlatSolver)
         flat.initialize(testmesh::rectangle(n, n, 1.0, 1.0, Cells::QUADS));
         converge(flat);
         VolumeNavierStokesSolver solver(config);
-        solver.initialize(box(n, n, 3, 3.0 / n));
+        solver.initialize(testmesh::box(steps(n, 1.0), steps(n, 1.0), steps(3, 3.0 / n)));
         for (int k = 0; k < 3000 && !solver.isConverged(); ++k)
             solver.iterate();
         ASSERT_TRUE(solver.isConverged());
@@ -374,5 +342,5 @@ TEST(VolumeSolver, UnsupportedPhysics_Throws)
         setPatch(inlet, side, "WALL");
     setPatch(inlet, "left", "PARABOLIC_INLET", 1.0);
     VolumeNavierStokesSolver solver(inlet);
-    EXPECT_THROW(solver.initialize(box(3, 3, 3, 1.0)), std::invalid_argument);
+    EXPECT_THROW(solver.initialize(testmesh::box(steps(3, 1.0), steps(3, 1.0), steps(3, 1.0))), std::invalid_argument);
 }
