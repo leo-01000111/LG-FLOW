@@ -390,23 +390,6 @@ TEST(MomentumSolver, SetBoundaryFaces_Couette_ExactProfileIsSteady)
     }
 }
 
-TEST(MomentumSolver, SetBoundaryFaces_CouetteVariableNu_ExactProfileIsSteady)
-{
-    CouetteSetup s;
-    MomentumSolver solver(s.mesh);
-    solver.setBoundaryFaces(s.bc.buildVelocityFaces(s.mesh), s.bc.buildPressureFaces(s.mesh));
-
-    const Field<Eigen::Vector2d> uOld = s.exactProfile();
-    Field<Eigen::Vector2d>       uStar(s.mesh, Eigen::Vector2d::Zero());
-    const Field<double>          p(s.mesh, 0.0);
-    const Field<double>          nuEff(s.mesh, 0.1);
-
-    solver.solve(uStar, uOld, p, nuEff, 1.0, 1.0, ConvectionScheme::CENTRAL, 1.0);
-
-    for (int c = 0; c < s.mesh.numCells(); ++c)
-        EXPECT_NEAR(uStar[c].x(), uOld[c].x(), 1e-12) << "cell " << c;
-}
-
 TEST(MomentumSolver, SetBoundaryFaces_StillFluidMovingLid_DragsTopRow)
 {
     // Fluid at rest under a moving lid: only the top row feels the wall shear
@@ -458,7 +441,6 @@ TEST(MomentumSolver, SetMomentumSource_UniformFromRest_PredictorIsDtTimesSource)
     Mesh mesh = make4x4Mesh();
     const auto uOld     = zeroVelocity(mesh);
     const auto pressure = zeroPressure(mesh);
-    const Field<double> nuEff(mesh, 0.01);
     const Eigen::Vector2d S(2.0, -3.0);
     const double dt = 0.05;
 
@@ -473,15 +455,6 @@ TEST(MomentumSolver, SetMomentumSource_UniformFromRest_PredictorIsDtTimesSource)
         ms.setMomentumSource(Field<Eigen::Vector2d>(mesh, S));
 
         ms.solve(uStar, uOld, pressure, dt, 1.0, 0.01, scheme);
-        for (int c = 0; c < mesh.numCells(); ++c)
-        {
-            EXPECT_NEAR(uStar[c].x(), dt * S.x(), 1e-10);
-            EXPECT_NEAR(uStar[c].y(), dt * S.y(), 1e-10);
-        }
-
-        // Variable-viscosity overload.
-        uStar.setAll(Eigen::Vector2d::Zero());
-        ms.solve(uStar, uOld, pressure, nuEff, dt, 1.0, scheme);
         for (int c = 0; c < mesh.numCells(); ++c)
         {
             EXPECT_NEAR(uStar[c].x(), dt * S.x(), 1e-10);

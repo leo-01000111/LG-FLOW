@@ -71,8 +71,6 @@ if (-not $crt) { throw 'MSVC runtime redist folder not found' }
 Copy-Item "$($crt.FullName)\*.dll" $stage
 
 Copy-Item -Recurse cases $stage
-# These two need a build with LGFLOW_EXPERIMENTAL.
-Remove-Item -Recurse "$stage/cases/flat_plate", "$stage/cases/channel_unstruct"
 Copy-Item LICENSE, README.md, CHANGELOG.md, THIRD-PARTY.md $stage
 New-Item -ItemType Directory "$stage/licenses" | Out-Null
 Copy-Item src/app/fonts/OFL-*.txt "$stage/licenses"

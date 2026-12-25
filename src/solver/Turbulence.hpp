@@ -34,16 +34,3 @@ enum class TurbulenceKind
     throw std::invalid_argument("solver.turbulence must be 'laminar', 'SA' or 'SST' (got '"
                                 + config.get<std::string>("solver.turbulence") + "')");
 }
-
-/**
- * @brief True when `solver.turbulence` asks for the Spalart-Allmaras model, for the structured
- *        solver.
- * @throws std::invalid_argument for a model that solver does not have.
- */
-[[nodiscard]] inline bool requestsSpalartAllmaras(const Config& config)
-{
-    const TurbulenceKind kind = turbulenceKind(config);
-    if (kind == TurbulenceKind::SST)
-        throw std::invalid_argument("solver.turbulence = SST needs the unstructured solver");
-    return kind == TurbulenceKind::SPALART_ALLMARAS;
-}

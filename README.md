@@ -12,8 +12,7 @@ decoupling.
 The structured-grid solver is the main code path. It has unit tests, a
 manufactured-solution order test, and validation against Ghia et al. (1982) and
 plane Poiseuille flow. A second solver runs on unstructured meshes of triangles and
-quadrilaterals and is checked against the DFG cylinder benchmark. The Spalart-Allmaras
-turbulence model of the structured solver is not validated and is only built with `-DLGFLOW_EXPERIMENTAL=ON` (see [Project status](#project-status)).
+quadrilaterals and is checked against the DFG cylinder benchmark. It also has heat and turbulence.
 
 ## Dependencies
 
@@ -104,7 +103,6 @@ ctest --test-dir build --output-on-failure -C Debug
 | `flowcore_lib` | `src/core`, `src/solver`, `src/io`, `src/mesh`, `src/utils` | Static library shared by every executable below |
 | `lgflow` | `src/main.cpp` | Solver driven by a config file; `mesh.file` selects the unstructured solver |
 | `lgflow_validate_lid` | `src/validate/lid_driven_cavity_validate.cpp` | Lid-driven cavity run with comparison to Ghia et al. (1982) |
-| `lgflow_flat_plate` | `src/validate/flat_plate_sa_validate.cpp` | Flat plate run with the Spalart-Allmaras model, only with `LGFLOW_EXPERIMENTAL` |
 | `lgflow_app` | `src/app` | Qt 6 desktop app, built only if Qt 6 is found |
 | `lgflow_ui` | `src/ui/main_ui.cpp` | SFML 3 GUI, built only if SFML 3 is found |
 | `lgflow_tests` | `tests/*.cpp` | GoogleTest unit tests |
@@ -234,8 +232,6 @@ a whole is an error, so `solver.max_iter = 1e5` is refused (write `100000`). Key
 | `solver.max_cfl_diff` | `0.5` | Diffusive CFL limit used to clamp dt (must be > 0) |
 | `solver.pressure_corrections_per_step` | `1` | Pressure Poisson solves per SIMPLE step (must be >= 1) |
 | `solver.turbulence` | `LAMINAR` | `SA` or `SST` moves the case to the unstructured solver, see below |
-| `solver.sa.alpha_nu` | `0.7` | Under-relaxation for the SA variable, in (0, 1]; read only when SA is on |
-| `solver.sa.nu_tilde_freestream` | `3 * solver.nu` | Initial and freestream value of the SA variable; read only when SA is on |
 
 ### Output
 
@@ -272,9 +268,7 @@ case-insensitive. `value_x` takes precedence over `value`; both default to 0.
 velocity component, so it acts as a zero-gradient (slip-like) boundary only.
 
 Each boundary face belongs to exactly one side, so there are no corner
-conflicts. The Spalart-Allmaras model still treats the cells next to `WALL`
-faces as its wall cells (wall distance to their centres, `nu_tilde = 0` there);
-this compatibility path is documented in `BoundaryCondition.hpp`.
+conflicts.
 
 ### Unstructured solver (cases with `mesh.file`, a shape, heat or turbulence)
 
@@ -551,13 +545,12 @@ This was checked at Re_H = 100 only. To skip the test in a quick run, use
 `lgflow_tests` covers the mesh, field algebra, discretisation operators,
 boundary conditions, config parsing, logger, momentum and pressure solvers,
 solver parameter checks and run loop, convection schemes, VTK writer and the
-unstructured solver. With `LGFLOW_EXPERIMENTAL` it also covers wall distance and the
-Spalart-Allmaras closure functions. When Qt is found,
+unstructured solver with heat and turbulence. When Qt is found,
 `lgflow_app_tests` covers the logic of the desktop app and `LgflowAppWindow` drives
 its window with clicks and key presses, without needing a screen.
 
 A Release `ctest` run on 2026-12-25 (Windows, MSVC, default options, with Qt)
-passed all 365 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
+passed all 364 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
 `ctest -LE validation` skips every validation case, which is what the Debug CI jobs
 do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
@@ -734,7 +727,7 @@ LG-FLOW/
 │   ├── mesh/                  # UnstructuredMesh, UnstructuredField, UnstructuredBoundaryCondition
 │   ├── solver/                # NavierStokesSolver, MomentumSolver, PressureSolver, Discretization,
 │   │                          #   UnstructuredNavierStokesSolver, UnstructuredDiscretization,
-│   │                          #   SpallartAllmaras, WallDistance
+│   │                          #   EddyViscosity, KOmegaSst
 │   ├── io/                    # MeshReader (stub), GmshReader, VTKWriter
 │   ├── utils/                 # Logger, Config
 │   ├── validate/              # SelfCheck (lgflow --check) and the validation executables
@@ -762,7 +755,6 @@ generated from the `mesh.*` keys instead.
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
 | Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`) |
-| Spalart-Allmaras in the structured solver | Experimental, off by default. The closure functions, wall distance and a one-step smoke test on an 8 x 8 mesh are tested. No result has been compared with a reference such as a flat plate skin-friction correlation. |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 
 <!-- TODO: author to add measured results for flat_plate once it has been run and checked against a reference. -->

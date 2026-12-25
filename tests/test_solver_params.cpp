@@ -197,25 +197,13 @@ TEST(NavierStokesSolverParams, Constructor_UnknownTurbulenceModel_Throws)
     EXPECT_THROW(NavierStokesSolver solver(cfg), std::invalid_argument);
 }
 
-#ifndef LGFLOW_EXPERIMENTAL
-// ── Constructor: turbulence model without LGFLOW_EXPERIMENTAL ────────────────
-
-TEST(NavierStokesSolverParams, Constructor_TurbulenceRequestedInDefaultBuild_ThrowsNamingOption)
+TEST(NavierStokesSolverParams, Constructor_TurbulenceModel_Throws)
 {
-    for (const char* name : {"SA", "sa", "Spalart-Allmaras"})
+    for (const char* name : {"SA", "sa", "Spalart-Allmaras", "SST"})
     {
         const Config cfg = singleKeyConfig("p_turb.cfg", "solver.turbulence", name);
-        try
-        {
-            NavierStokesSolver solver(cfg);
-            ADD_FAILURE() << "no exception for solver.turbulence = " << name;
-        }
-        catch (const std::invalid_argument& ex)
-        {
-            EXPECT_NE(std::string(ex.what()).find("LGFLOW_EXPERIMENTAL"), std::string::npos);
-        }
+        EXPECT_THROW(NavierStokesSolver solver(cfg), std::invalid_argument) << name;
     }
     const Config laminar = singleKeyConfig("p_lam.cfg", "solver.turbulence", "laminar");
     EXPECT_NO_THROW(NavierStokesSolver solver(laminar));
 }
-#endif

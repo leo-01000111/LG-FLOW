@@ -28,13 +28,6 @@ add_executable(lgflow_tests
     test_self_check.cpp
 )
 
-if(LGFLOW_EXPERIMENTAL)
-    target_sources(lgflow_tests PRIVATE
-        test_wall_distance.cpp
-        test_spalart_allmaras.cpp
-    )
-endif()
-
 target_link_libraries(lgflow_tests
     PRIVATE
         flowcore_lib

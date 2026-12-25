@@ -6,8 +6,6 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 option(LGFLOW_WERROR "Treat compiler warnings as errors (GCC/Clang; MSVC always uses /WX)" OFF)
-option(LGFLOW_EXPERIMENTAL "Build the unvalidated Spalart-Allmaras code" OFF)
-
 # ── Compiler warnings and flags (per compiler ID) ────────────────────────────
 #
 # Each branch sets warnings-as-errors plus appropriate optimization flags.
@@ -86,13 +84,6 @@ set(FLOWCORE_SOURCES
 )
 
 # SA turbulence model: not yet validated, off by default.
-if(LGFLOW_EXPERIMENTAL)
-    list(APPEND FLOWCORE_SOURCES
-        src/solver/WallDistance.cpp
-        src/solver/SpallartAllmaras.cpp
-    )
-endif()
-
 # SelfCheck embeds the Ghia et al. (1982) Re=100 table so that lgflow --check
 # needs no files; the CSV stays the only copy of the numbers.
 set(LGFLOW_GHIA_CSV ${CMAKE_CURRENT_SOURCE_DIR}/cases/lid_driven_cavity/ghia1982_re100.csv)
@@ -141,10 +132,6 @@ else()
 endif()
 
 # PUBLIC so every target sees the same class layouts as the library.
-if(LGFLOW_EXPERIMENTAL)
-    target_compile_definitions(flowcore_lib PUBLIC LGFLOW_EXPERIMENTAL=1)
-endif()
-
 # ── Solver executable ─────────────────────────────────────────────────────────
 add_executable(lgflow src/main.cpp)
 
@@ -157,11 +144,6 @@ add_executable(lgflow_validate_lid
 target_link_libraries(lgflow_validate_lid PRIVATE flowcore_lib)
 
 # ── Experimental validation executables (SA flat plate) ───
-if(LGFLOW_EXPERIMENTAL)
-    add_executable(lgflow_flat_plate src/validate/flat_plate_sa_validate.cpp)
-    target_link_libraries(lgflow_flat_plate PRIVATE flowcore_lib)
-endif()
-
 # ── GUI executable (SFML) ────────────────────────────────────────────────────
 find_package(SFML 3 COMPONENTS Graphics Window System QUIET)
 if(SFML_FOUND)

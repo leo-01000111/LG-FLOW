@@ -182,7 +182,9 @@ NavierStokesSolver::NavierStokesSolver(const Config& config)
     // Parse boundary condition config; throws std::invalid_argument on unknown type.
     m_bc = buildBoundaryConditions(config);
 
-    readTurbulenceConfig(config);
+    if (turbulenceKind(config) != TurbulenceKind::LAMINAR)
+        throw std::invalid_argument(
+            "NavierStokesSolver: solver.turbulence needs UnstructuredNavierStokesSolver");
 }
 
 void NavierStokesSolver::initialize()
@@ -215,7 +217,6 @@ void NavierStokesSolver::initialize()
     m_stepCount       = 0;
     m_pressureResidual = 0.0;
 
-    initializeTurbulence();
 
     Logger::get().info(
         "NavierStokesSolver::initialize() - mesh "
@@ -284,7 +285,8 @@ void NavierStokesSolver::step(double dt)
     // directly without a post-solve mixing step (see step 3 below).
     // Reference: Ferziger & Perić (2020) eq. 7.17 (semi-implicit SIMPLE predictor).
     Field<Eigen::Vector2d> uStar(m_mesh, Eigen::Vector2d::Zero());
-    solveMomentum(uStar, uOld);
+    m_momentumSolver->solve(
+        uStar, uOld, m_pressure.value(), m_dtEff, m_rho, m_nu, m_convScheme, m_alphaU);
 
     // ── Continuity residual (div_RC of u*, before pressure correction) ───────
     // Measures the mass imbalance in the momentum-predicted velocity — the
@@ -356,107 +358,7 @@ void NavierStokesSolver::step(double dt)
 
     // Commit the updated velocity field.
     m_velocity.value() = uNew;
-
-    advanceTurbulence();
 }
-
-// ── Turbulence hooks ──────────────────────────────────────────────────────────
-
-#ifdef LGFLOW_EXPERIMENTAL
-
-void NavierStokesSolver::readTurbulenceConfig(const Config& config)
-{
-    m_useSA = requestsSpalartAllmaras(config);
-    if (m_useSA)
-    {
-        m_alphaNu           = config.get<double>("solver.sa.alpha_nu", 0.7);
-        m_nuTildeFreestream = config.get<double>("solver.sa.nu_tilde_freestream",
-                                                  3.0 * m_nu);
-        if (m_alphaNu <= 0.0 || m_alphaNu > 1.0)
-            throw std::invalid_argument(
-                "NavierStokesSolver: solver.sa.alpha_nu must be in (0,1]");
-    }
-}
-
-void NavierStokesSolver::initializeTurbulence()
-{
-    if (!m_useSA)
-        return;
-
-    // BFS wall distance from WALL-type boundary cells.
-    // COMPAT: wall cells are the owners of WALL faces; distances are
-    // measured to their centres, so they are offset by half a cell from
-    // the true wall at the face. See BoundaryCondition::collectCellsOfType.
-    m_wallDist.emplace(WallDistance::compute(m_mesh, m_bc));
-    // ν̃ initialized to freestream value everywhere.
-    m_nuTilde.emplace(m_mesh, m_nuTildeFreestream);
-    // ν_t starts at zero (ν̃ is small relative to ν at initialization).
-    m_nuT.emplace(m_mesh, 0.0);
-    // Construct SA model bound to the loaded mesh.
-    m_saModel.emplace(m_mesh);
-    // Enforce no-slip ν̃ = 0 at wall cells (Spalart & Allmaras 1994).
-    // COMPAT: imposed on the wall-adjacent cells, not on the wall faces.
-    for (int c : m_bc.collectCellsOfType(BoundaryType::WALL, m_mesh))
-        (*m_nuTilde)[c] = 0.0;
-}
-
-void NavierStokesSolver::solveMomentum(Field<Eigen::Vector2d>&       uStar,
-                                       const Field<Eigen::Vector2d>& uOld)
-{
-    if (!m_useSA)
-    {
-        m_momentumSolver->solve(
-            uStar, uOld, m_pressure.value(), m_dtEff, m_rho, m_nu, m_convScheme, m_alphaU);
-        return;
-    }
-
-    // Build ν_eff = ν + ν_t field for spatially varying diffusion.
-    Field<double> nuEff(m_mesh, m_nu);
-    for (int c = 0; c < m_mesh.numCells(); ++c)
-        nuEff[c] = m_nu + (*m_nuT)[c];
-    m_momentumSolver->solve(uStar, uOld, m_pressure.value(), nuEff,
-                            m_dtEff, m_rho, m_convScheme, m_alphaU);
-}
-
-void NavierStokesSolver::advanceTurbulence()
-{
-    // SA transport equation, loosely coupled (lags one SIMPLE step). Called
-    // after the velocity commit so the transport equation sees u^{k+1}.
-    if (!m_useSA)
-        return;
-
-    m_saModel->solve(*m_nuTilde, m_velocity.value(), *m_wallDist,
-                     m_nu, m_dtEff, m_alphaNu);
-    // Re-enforce ν̃ = 0 at wall cells after transport solve.
-    for (int c : m_bc.collectCellsOfType(BoundaryType::WALL, m_mesh))
-        (*m_nuTilde)[c] = 0.0;
-    // Update ν_t from new ν̃ for use in next SIMPLE step.
-    *m_nuT = SpallartAllmaras::computeNuT(*m_nuTilde, m_nu, m_mesh);
-}
-
-#else  // laminar only
-
-void NavierStokesSolver::readTurbulenceConfig(const Config& config)
-{
-    if (requestsSpalartAllmaras(config))
-        throw std::invalid_argument(
-            "NavierStokesSolver: solver.turbulence asks for the Spalart-Allmaras model,"
-            " which is experimental and not part of this build (configure with"
-            " -DLGFLOW_EXPERIMENTAL=ON)");
-}
-
-void NavierStokesSolver::initializeTurbulence() {}
-
-void NavierStokesSolver::solveMomentum(Field<Eigen::Vector2d>&       uStar,
-                                       const Field<Eigen::Vector2d>& uOld)
-{
-    m_momentumSolver->solve(
-        uStar, uOld, m_pressure.value(), m_dtEff, m_rho, m_nu, m_convScheme, m_alphaU);
-}
-
-void NavierStokesSolver::advanceTurbulence() {}
-
-#endif  // LGFLOW_EXPERIMENTAL
 
 void NavierStokesSolver::run(int maxIter)
 {
@@ -583,7 +485,6 @@ const Field<Eigen::Vector2d>& NavierStokesSolver::velocity() const
 std::vector<WallForce> NavierStokesSolver::wallForces() const
 {
     checkInitialized("wallForces");
-    // The laminar viscosity also holds with Spalart-Allmaras: nu_t = 0 at walls.
     return computeWallForces(m_velocityFaces, m_pressureFaces, m_velocity.value(),
                              m_pressure.value(), m_rho, m_nu);
 }

@@ -11,6 +11,15 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.5.0.
 - The k-omega SST turbulence model (`solver.turbulence = SST`, `turbulence.intensity`), compared
   with NASA's flat plate and NACA 0012.
 
+### Removed
+
+- The experimental Spalart-Allmaras model of the structured solver, with `LGFLOW_EXPERIMENTAL`,
+  `lgflow_flat_plate` and the `solver.sa.*` keys.
+
+### Fixed
+
+- The Windows downloads left out `cases/flat_plate` and `cases/channel_unstruct`.
+
 ## [0.5.0] - 2026-12-25
 
 ### Added

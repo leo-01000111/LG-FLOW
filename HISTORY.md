@@ -1231,3 +1231,15 @@ Rules:
   - NASA's SST results use another version of the model (SST-Vm on the plate). Its page says
     the versions are nearly the same there.
   - Steady flow without heat only, like Spalart-Allmaras.
+
+## 2026-12-25 (Europe/Warsaw) - Structured Spalart-Allmaras Removed
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - Removed `SpallartAllmaras`, `WallDistance`, `lgflow_flat_plate`, the variable-viscosity
+    overload of `MomentumSolver` and the option `LGFLOW_EXPERIMENTAL`. The unstructured solver
+    has validated turbulence models.
+  - The Windows package had `cases/flat_plate` and `cases/channel_unstruct` removed, from the
+    time they needed that option. The 0.5.0 downloads lack them.
+- Risks/TODOs:
+  - `BoundaryCondition::collectCellsOfType` is now only used by its tests.

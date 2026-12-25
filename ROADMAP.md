@@ -28,7 +28,7 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 | 2. Speed | 2 | profile again (the main solver change is done) |
 | 3. Verification | 1 | open a binary `.vtu` in ParaView |
 | 4. Accuracy | 0 | |
-| 5. Experimental code (Milestones 5 and 6) | 5 | not extended without being asked |
+| 5. Experimental code (Milestones 5 and 6) | 1 | `io/MeshReader` stub |
 | 6. Desktop app | 3 | use it on a real screen |
 | 7. Site | 1 | documentation pages |
 | 8. Towards an open workbench | 7 stages | stage 1, laminar unstructured solver |
@@ -43,10 +43,8 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
   the number anywhere else by hand.
 - **Dependencies:** Eigen and GoogleTest are approved, Qt 6 (*Decided 2026-12-23*) and
   SFML 3 are optional for the GUIs. Anything else is asked for first.
-- **The structured solver is the main code path.** Milestones 5 (unstructured) and 6
-  (Spalart-Allmaras) were started early and are not extended without being asked. Until
-  they are validated they are only built with `LGFLOW_EXPERIMENTAL` (*Decided 2026-12-23*).
-  The unstructured solver is validated and always built since 2026-12-24.
+- **The structured solver is the main code path.** It has no shapes, heat or
+  turbulence; those are in the unstructured solver.
 - **The Qt app replaces the SFML GUI,** with its own look and two colour sets, Cool and
   Warm (*Decided 2026-12-24*). `lgflow_ui` stays until the app covers what it does.
 
@@ -66,9 +64,6 @@ Done 2026-11-28: the pressure matrix is factorised once per run and the momentum
 system is solved with preconditioned CG (see `HISTORY.md`). Re = 1000 at 64 x 64
 went from 189 s to 37 s with unchanged results. What is left:
 
-- [ ] **The variable-ν momentum path** (Spalart-Allmaras) still assembles and
-      LU-factorises every step. Give it the same CG solver once Milestone 6 is picked up
-      again. **S**
 - [ ] **Profile again before more solver work.** With the pressure solve down to one
       back-substitution per step, the explicit source, the Rhie-Chow divergence and the
       gradient loops may now dominate. Only then consider CG for the pressure equation
@@ -92,17 +87,15 @@ is open.
 
 ## 5. Experimental code: Milestones 5 and 6
 
-Behind the CMake option `LGFLOW_EXPERIMENTAL` (default OFF) since 2026-12-24. Each piece
-leaves the option once it is validated.
+Both were behind the CMake option `LGFLOW_EXPERIMENTAL` until they were validated.
 
 - [x] **Unstructured solver:** rewritten with face-based boundary conditions and
       non-orthogonal correction, tested, validated, and out of the option (2026-12-24).
 - [ ] **`io/MeshReader`** is a stub that returns `false` and that nothing uses. It breaks the project rule
       against sentinel failure values; return `std::optional` or throw, or remove the
       class if structured meshes only ever come from `mesh.*` keys. **S**
-- [ ] **Spalart-Allmaras flat plate** against a turbulent skin-friction correlation (for
-      example c_f ≈ 0.027 Re_x^(-1/7), White) and the skipped integration test
-      `SpallartAllmaras.NavierStokesSolver_Integration_OneStep`. **M–L**
+- [x] **Spalart-Allmaras:** rewritten in the unstructured solver and validated; the structured
+      version and the option are gone (2026-12-25).
 
 ## 6. Desktop app
 
@@ -138,7 +131,7 @@ LG-Flow aims at.
 
 **Rules for every stage**
 - A stage is done when its benchmark runs in CTest with a fixed limit, and the feature can
-  be used from the app. Code without a benchmark stays behind `LGFLOW_EXPERIMENTAL`.
+  be used from the app. Code without a benchmark stays on its branch.
 - Flow and heat are solved by LG-Flow's own code. Geometry kernels and mesh generators are
   not rewritten: existing ones are used. Meshes come from Gmsh (GPL version 2 or later [7]),
   approved as a dependency with this plan.
@@ -191,7 +184,7 @@ are not planned.
       of NASA's codes (`Naca0012`).
 - [ ] **NASA bump.** **S**
 - [x] **k-omega SST:** done 2026-12-25, on the flat plate and the NACA 0012.
-- [ ] **Remove the experimental model** of the structured solver. **S**
+- [x] **Remove the experimental model** of the structured solver: done 2026-12-25.
 
 ### To decide
 

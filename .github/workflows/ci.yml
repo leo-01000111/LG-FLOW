@@ -24,8 +24,6 @@ jobs:
           - compiler: gcc
             cc: gcc
             cxx: g++
-            # The one job that builds the experimental code, so it does not rot.
-            cmake_flags: -DLGFLOW_EXPERIMENTAL=ON
           - compiler: clang
             cc: clang
             cxx: clang++
