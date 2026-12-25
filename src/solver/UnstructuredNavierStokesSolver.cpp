@@ -1,6 +1,7 @@
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include "io/GmshReader.hpp"
+#include "mesh/BoxMesher.hpp"
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "solver/Turbulence.hpp"
@@ -127,8 +128,14 @@ SimpleSolver<Dim>::SimpleSolver(const Config& config)
 template <int Dim>
 bool SimpleSolver<Dim>::isNeeded(const Config& config)
 {
-    return config.has("mesh.file") || ShapeMesher::hasShape(config)
-           || HeatTransfer::isEnabled(config) || turbulenceKind(config) != TurbulenceKind::LAMINAR;
+    const bool is3D = config.get<int>("mesh.dimensions", 2) == 3;
+    if constexpr (Dim == 3)
+        return is3D;
+    else
+        return !is3D
+               && (config.has("mesh.file") || ShapeMesher::hasShape(config)
+                   || HeatTransfer::isEnabled(config)
+                   || turbulenceKind(config) != TurbulenceKind::LAMINAR);
 }
 
 template <int Dim>
@@ -148,6 +155,11 @@ void SimpleSolver<Dim>::initialize()
             initialize(rectangleMesh(m_config));
             return;
         }
+    }
+    else if (!m_config.has("mesh.file"))
+    {
+        initialize(boxMesh(m_config));
+        return;
     }
     Mesh       mesh;
     GmshReader       reader;

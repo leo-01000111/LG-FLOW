@@ -50,6 +50,11 @@ std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot, bool withSha
         {
             cfg.load(path);
 
+            if (VolumeNavierStokesSolver::isNeeded(cfg))
+            {
+                Logger::get().info("CaseCatalog: skipping '" + path + "' (3D)");
+                continue;
+            }
             if (cfg.has("mesh.file"))
             {
                 Logger::get().info("CaseCatalog: skipping '" + path +

@@ -196,7 +196,8 @@ are not planned.
       hexahedra, read from Gmsh.
 - [x] **The solver in three dimensions:** done 2026-12-25 for laminar flow. Cube with a moving
       lid at Re = 100, 400 and 1000 within 2.5 % of Oueslati et al. (2011) (`CubeCavity`).
-- [ ] **3D cases in `lgflow`:** choose 3D for a mesh file, plain boxes, forces. **S**
+- [x] **3D cases in `lgflow`:** done 2026-12-25 (`mesh.dimensions = 3`), with mesh files, boxes
+      and forces.
 - [ ] **Heat, turbulence and wall layers in 3D**, with the benchmarks of stages 1 to 3. **L**
 - [ ] **Several cores** for assembly, gradients and the linear solvers. **M**
 - [ ] **3D view** in the app (see below). **L**

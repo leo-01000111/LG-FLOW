@@ -42,7 +42,8 @@
  * - Boundaries: conditions act on the faces; cells are never overwritten.
  *
  * Config keys: `mesh.file` (Gmsh 2.x ASCII), or a shape (see ShapeMesher), or `mesh.Nx`,
- * `mesh.Ny`, `mesh.Lx` and `mesh.Ly` for a plain rectangle; `solver.{rho,nu,alpha_u,alpha_p}`,
+ * `mesh.Ny`, `mesh.Lx` and `mesh.Ly` for a plain rectangle, in 3D with `mesh.Nz` and
+ * `mesh.Lz` for a box; `solver.{rho,nu,alpha_u,alpha_p}`,
  * `solver.convection_scheme` (`linear_upwind` by default), `solver.tolerance`,
  * `solver.tolerance_continuity`, `solver.pressure_solver` (`direct`, `multigrid`, or `auto`:
  * multigrid above 40 000 cells, 2 000 in 3D), `solver.time_scheme` (`steady` or `bdf2`), `solver.dt` and
@@ -63,7 +64,10 @@ public:
     template <typename T>
     using CellField = typename MeshTraits<Dim>::template Field<T>;
 
-    /** @brief True for a case only this solver runs: a mesh file, a shape or heat. */
+    /**
+     * @brief True for a case only this solver runs. In 2D: a mesh file, a shape, heat or
+     *        turbulence. In 3D: `mesh.dimensions` = 3.
+     */
     [[nodiscard]] static bool isNeeded(const Config& config);
 
     /**

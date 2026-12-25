@@ -12,7 +12,8 @@ decoupling.
 The structured-grid solver is the main code path. It has unit tests, a
 manufactured-solution order test, and validation against Ghia et al. (1982) and
 plane Poiseuille flow. A second solver runs on unstructured meshes of triangles and
-quadrilaterals and is checked against the DFG cylinder benchmark. It also has heat and turbulence.
+quadrilaterals and is checked against the DFG cylinder benchmark. It also has heat and turbulence, and
+laminar flow in 3D.
 
 ## Dependencies
 
@@ -283,6 +284,7 @@ conflicts.
 | `solver.max_inner` | `50` | Most iterations per time step, `bdf2` only |
 | `solver.max_iter` | `1000` | Iterations, or time steps with `bdf2` |
 | `output.dir`, `output.vtk_interval` | as above | Same meaning as above |
+| `mesh.dimensions` | `2` | `3` for a 3D case: `mesh.file` with tetrahedra, pyramids, prisms or hexahedra, or a box of `mesh.Nx`, `mesh.Ny`, `mesh.Nz` cells and size `mesh.Lx`, `mesh.Ly`, `mesh.Lz` with the patches `left`, `right`, `bottom`, `top`, `back` and `front`. Laminar flow only, without heat or `PARABOLIC_INLET`; velocities also have `.value_z` |
 | `bc.<patch>.type`, `.value` or `.value_x`, `.value_y` | none | `<patch>` is the Gmsh physical group name (for example `inlet`, `wall_top`). Types: `WALL`, `INLET`, `PARABOLIC_INLET` (the value is the mean velocity), `OUTLET` (pressure 0), `SYMMETRY` |
 
 Every patch of the mesh needs a condition. A run writes `result.vtk`, `history.csv` and
@@ -551,7 +553,7 @@ unstructured solver with heat and turbulence. When Qt is found,
 its window with clicks and key presses, without needing a screen.
 
 A Release `ctest` run on 2026-12-25 (Windows, MSVC, default options, with Qt)
-passed all 383 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
+passed all 384 tests, one of them skipped. `ctest -LE slow` skips the slow cases, and
 `ctest -LE validation` skips every validation case, which is what the Debug CI jobs
 do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 
@@ -724,6 +726,7 @@ unstructured solver or the turbulence cases.
 | `cases/lid_driven_cavity/case_validate.cfg` | structured | 32 x 32 cavity with validation thresholds |
 | `cases/channel_flow/case.cfg` | structured | 64 x 16 plane channel, Re = 100 (based on mean velocity and height), `PARABOLIC_INLET` on the left, `OUTLET` on the right |
 | `cases/flat_plate/case.cfg` | unstructured | Turbulent boundary layer, 5 million per metre |
+| `cases/cube_cavity/case.cfg` | unstructured, 3D | Cube with a moving lid, Re = 100, 24 cells per side. `lgflow` only |
 | `cases/airfoil/case.cfg` | unstructured | Turbulent flow around a NACA 0012 at Re = 1 million |
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |
@@ -783,7 +786,7 @@ generated from the `mesh.*` keys instead.
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
 | Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`), lift and drag over a bump within 2 % (`Bump`) |
-| Three dimensions | Laminar flow on tetrahedra, pyramids, prisms and hexahedra. Library only: `lgflow` and the desktop app do not offer it yet. Cube with a moving lid within 2.5 % of published values (`CubeCavity`) |
+| Three dimensions | Laminar flow on tetrahedra, pyramids, prisms and hexahedra, in `lgflow`; the desktop app does not offer it yet. Cube with a moving lid within 2.5 % of published values (`CubeCavity`) |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 
 `HISTORY.md` is the engineering log, with one entry per change. Open work and

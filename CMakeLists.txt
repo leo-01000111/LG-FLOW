@@ -65,6 +65,7 @@ set(FLOWCORE_SOURCES
     src/solver/WallForces.cpp
     src/mesh/UnstructuredMesh.cpp
     src/mesh/VolumeMesh.cpp
+    src/mesh/BoxMesher.cpp
     src/mesh/RectangleMesher.cpp
     src/mesh/ShapeMesher.cpp
     src/io/GmshReader.cpp

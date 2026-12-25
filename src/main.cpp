@@ -57,6 +57,24 @@ void runUnstructured(const Config& config)
         Logger::get().info(std::format("Heat from the {} wall [W/m]: {:.6g}", w.wall, w.heat));
     writeWallHeat(outDir + "/heat.csv", heat->wallHeat());
 }
+
+/** @brief Runs a 3D case, `mesh.dimensions` = 3. */
+void runVolume(const Config& config)
+{
+    VolumeNavierStokesSolver solver(config);
+    solver.initialize();
+    solver.run(config.get<int>("solver.max_iter", 1000));
+
+    const std::string outDir = config.get<std::string>("output.dir", "output");
+    VTKWriter().write(outDir + "/result.vtk", solver.mesh(), solver.pressure(),
+                      solver.velocity());
+    const std::vector<WallForceIn<3>> forces = solver.wallForces();
+    for (const WallForceIn<3>& f : forces)
+        Logger::get().info(std::format("Force on the {} wall [N]: x {:.6g}, y {:.6g}, z {:.6g}",
+                                       f.wall, f.total().x(), f.total().y(), f.total().z()));
+    writeWallForces(outDir + "/forces.csv", forces);
+    Logger::get().info("Results written to " + outDir + "/result.vtk and forces.csv");
+}
 }  // namespace
 
 /**
@@ -72,7 +90,7 @@ void runUnstructured(const Config& config)
 int main(int argc, char* argv[])
 {
     Logger& log = Logger::get();
-    log.info("LG-Flow - 2D incompressible Navier-Stokes solver");
+    log.info("LG-Flow - incompressible Navier-Stokes solver");
 
     const std::string usage = "Usage: lgflow <config-file> | --check | --help";
     if (argc < 2)
@@ -116,6 +134,11 @@ int main(int argc, char* argv[])
             && std::filesystem::exists(beside))
             config.set("shape.file", beside.string());
 
+        if (VolumeNavierStokesSolver::isNeeded(config))
+        {
+            runVolume(config);
+            return 0;
+        }
         if (UnstructuredNavierStokesSolver::isNeeded(config))
         {
             runUnstructured(config);

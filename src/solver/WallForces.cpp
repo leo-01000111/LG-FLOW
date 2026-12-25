@@ -56,20 +56,44 @@ WallForce sumWallForces(std::span<const WallForce> forces)
     return sum;
 }
 
-void writeWallForces(const std::filesystem::path& path, std::span<const WallForce> forces)
+namespace
+{
+template <int Dim>
+void write(const std::filesystem::path& path, std::span<const WallForceIn<Dim>> forces)
 {
     std::ofstream out(path);
-    out << "wall,pressure_x,pressure_y,viscous_x,viscous_y,total_x,total_y\n"
+    out << (Dim == 2 ? "wall,pressure_x,pressure_y,viscous_x,viscous_y,total_x,total_y\n"
+                     : "wall,pressure_x,pressure_y,pressure_z,viscous_x,viscous_y,viscous_z,"
+                       "total_x,total_y,total_z\n")
         << std::scientific << std::setprecision(8);
-    const auto row = [&out](const WallForce& f) {
-        const Eigen::Vector2d total = f.total();
-        out << f.wall << ',' << f.pressure.x() << ',' << f.pressure.y() << ',' << f.viscous.x()
-            << ',' << f.viscous.y() << ',' << total.x() << ',' << total.y() << '\n';
+    const auto row = [&out](const WallForceIn<Dim>& f) {
+        out << f.wall;
+        for (const auto& part : {f.pressure, f.viscous, f.total()})
+            for (const double component : part)
+                out << ',' << component;
+        out << '\n';
     };
-    for (const WallForce& f : forces)
+    WallForceIn<Dim> sum;
+    sum.wall = "all";
+    for (const WallForceIn<Dim>& f : forces)
+    {
         row(f);
-    row(sumWallForces(forces));
+        sum.pressure += f.pressure;
+        sum.viscous += f.viscous;
+    }
+    row(sum);
     out.close();
     if (!out)
         throw std::runtime_error("Cannot write '" + path.string() + "'");
+}
+}  // namespace
+
+void writeWallForces(const std::filesystem::path& path, std::span<const WallForce> forces)
+{
+    write<2>(path, forces);
+}
+
+void writeWallForces(const std::filesystem::path& path, std::span<const WallForceIn<3>> forces)
+{
+    write<3>(path, forces);
 }

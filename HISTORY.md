@@ -1303,3 +1303,10 @@ Rules:
     instead of 224 s.
 - Risks/TODOs:
   - A way to settle thin cells in a wake faster would help every turbulent case.
+
+## 2026-12-25 (Europe/Warsaw) - 3D Cases in lgflow
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `mesh.dimensions = 3` runs `VolumeNavierStokesSolver` on a mesh file or a box (`BoxMesher`).
+    `result.vtk` opens in ParaView; `forces.csv` gets z columns. The app refuses these cases.

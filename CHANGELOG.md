@@ -10,7 +10,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.5.0.
 
 - The k-omega SST turbulence model (`solver.turbulence = SST`, `turbulence.intensity`), compared
   with NASA's flat plate, bump and NACA 0012.
-- The first part of three dimensions, in the library only: 3D meshes and laminar flow on them.
+- Laminar flow in 3D in `lgflow` (`mesh.dimensions = 3`), on Gmsh meshes or a plain box, compared
+  with a published cube with a moving lid. Example `cases/cube_cavity`. Not in the app yet.
 - A multigrid pressure solver for meshes above 40 000 cells (`solver.pressure_solver`).
 
 ### Removed

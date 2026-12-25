@@ -70,6 +70,8 @@ computeWallForces(std::span<const VelocityBoundaryFace> velocityFaces,
  * @throws std::runtime_error if the file cannot be written.
  */
 void writeWallForces(const std::filesystem::path& path, std::span<const WallForce> forces);
+/** @brief The same in 3D, with z columns, in N. */
+void writeWallForces(const std::filesystem::path& path, std::span<const WallForceIn<3>> forces);
 
 /** @brief Sum over the walls, named "all". */
 [[nodiscard]] WallForce sumWallForces(std::span<const WallForce> forces);

@@ -5,7 +5,7 @@
  * velocities on the centrelines of the middle plane, 48^3 cells refined at the walls. They quote
  * Ding et al. (41^3) beside it, who are up to 6 % away from them at Re = 1000.
  */
-#include "../TestMeshes.hpp"
+#include "mesh/BoxMesher.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include <gtest/gtest.h>
@@ -62,7 +62,7 @@ void compare(const Case& c, int n, double tolerance)
 
     const std::vector<double> x = refined(n);
     VolumeNavierStokesSolver  solver(config);
-    solver.initialize(testmesh::box(
+    solver.initialize(boxMesh(
         x, x, std::vector<double>(x.begin(), x.begin() + n / 2 + 1)));
     int k = 0;
     for (; k < 3000 && !solver.isConverged(); ++k)

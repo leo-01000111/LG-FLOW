@@ -116,6 +116,8 @@ void SolverWorker::run(const RunRequest& request)
     LogTap log;
     try
     {
+        if (VolumeNavierStokesSolver::isNeeded(request.config))
+            throw std::invalid_argument("3D cases only run in lgflow, not in the app yet");
         if (UnstructuredNavierStokesSolver::isNeeded(request.config))
         {
             UnstructuredNavierStokesSolver solver(request.config);

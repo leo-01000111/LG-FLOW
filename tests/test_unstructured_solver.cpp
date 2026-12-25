@@ -1,4 +1,5 @@
 #include "TestMeshes.hpp"
+#include "mesh/BoxMesher.hpp"
 
 #include "io/GmshReader.hpp"
 #include "solver/LeastSquaresGradient.hpp"
@@ -279,7 +280,7 @@ TEST(VolumeSolver, Couette_AlongY_IsExact)
     setPatch(config, "back", "OUTLET");
     setPatch(config, "front", "OUTLET");
     VolumeNavierStokesSolver solver(config);
-    solver.initialize(testmesh::box(steps(5, 1.0), steps(3, 1.0), steps(4, 1.0)));
+    solver.initialize(boxMesh(steps(5, 1.0), steps(3, 1.0), steps(4, 1.0)));
     for (int k = 0; k < 3000 && !solver.isConverged(); ++k)
         solver.iterate();
     ASSERT_TRUE(solver.isConverged());
@@ -309,7 +310,7 @@ TEST(VolumeSolver, Cavity_SymmetrySides_ApproachesTheFlatSolver)
         flat.initialize(testmesh::rectangle(n, n, 1.0, 1.0, Cells::QUADS));
         converge(flat);
         VolumeNavierStokesSolver solver(config);
-        solver.initialize(testmesh::box(steps(n, 1.0), steps(n, 1.0), steps(3, 3.0 / n)));
+        solver.initialize(boxMesh(steps(n, 1.0), steps(n, 1.0), steps(3, 3.0 / n)));
         for (int k = 0; k < 3000 && !solver.isConverged(); ++k)
             solver.iterate();
         ASSERT_TRUE(solver.isConverged());
@@ -342,5 +343,26 @@ TEST(VolumeSolver, UnsupportedPhysics_Throws)
         setPatch(inlet, side, "WALL");
     setPatch(inlet, "left", "PARABOLIC_INLET", 1.0);
     VolumeNavierStokesSolver solver(inlet);
-    EXPECT_THROW(solver.initialize(testmesh::box(steps(3, 1.0), steps(3, 1.0), steps(3, 1.0))), std::invalid_argument);
+    EXPECT_THROW(solver.initialize(boxMesh(steps(3, 1.0), steps(3, 1.0), steps(3, 1.0))), std::invalid_argument);
+}
+
+TEST(VolumeSolver, Initialize_BoxFromTheConfig_HasItsSizeAndPatches)
+{
+    Config config = steadyConfig(0.01);
+    config.set("mesh.dimensions", 3);
+    EXPECT_TRUE(VolumeNavierStokesSolver::isNeeded(config));
+    EXPECT_FALSE(UnstructuredNavierStokesSolver::isNeeded(config));
+    config.set("mesh.Nx", 2);
+    config.set("mesh.Ny", 3);
+    for (const std::string side : {"left", "right", "bottom", "top", "back", "front"})
+        setPatch(config, side, "WALL");
+    VolumeNavierStokesSolver missing(config);
+    EXPECT_THROW(missing.initialize(), std::invalid_argument);
+    config.set("mesh.Nz", 4);
+    config.set("mesh.Lz", 0.5);
+    VolumeNavierStokesSolver solver(config);
+    solver.initialize();
+    EXPECT_EQ(solver.mesh().numCells(), 24);
+    EXPECT_EQ(solver.mesh().patchFaces("front").size(), 6u);
+    EXPECT_NEAR(solver.mesh().cell(CellId{0}).volume, 0.5 / 24.0, 1e-15);
 }
