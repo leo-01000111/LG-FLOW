@@ -74,6 +74,7 @@ set(FLOWCORE_SOURCES
     src/solver/EddyViscosity.cpp
     src/solver/AlgebraicMultigrid.cpp
     src/solver/KOmegaSst.cpp
+    src/solver/TransportSolver.cpp
     src/solver/TurbulenceModel.cpp
     src/solver/FaceGeometry.cpp
     src/solver/HeatTransfer.cpp
@@ -83,6 +84,7 @@ set(FLOWCORE_SOURCES
     src/io/CaseCatalog.cpp
     src/utils/Logger.cpp
     src/utils/Config.cpp
+    src/utils/Parallel.cpp
     src/validate/CavityCentrelines.cpp
     src/validate/SelfCheck.cpp
 )
@@ -106,7 +108,8 @@ target_include_directories(flowcore_lib PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
 
-target_link_libraries(flowcore_lib PUBLIC Eigen3::Eigen)
+find_package(Threads REQUIRED)
+target_link_libraries(flowcore_lib PUBLIC Eigen3::Eigen Threads::Threads)
 
 # Gmsh is optional: without it, cases with a shape cannot be meshed.
 # On Windows the CMake package of vcpkg tells debug and release apart. Elsewhere the library

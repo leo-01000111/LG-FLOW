@@ -1,6 +1,7 @@
 #include "solver/HeatTransfer.hpp"
 
-#include <Eigen/IterativeLinearSolvers>
+#include "solver/TransportSolver.hpp"
+
 #include <Eigen/SparseCore>
 
 #include <algorithm>
@@ -319,34 +320,14 @@ void HeatTransferIn<Dim>::solve(std::span<const double> flux, std::optional<doub
     for (int c = 0; c < N; ++c)
         entries.emplace_back(c, c, diagonal[at(c)] / m_alpha);
 
-    // Solved for the change of T, scaled because Eigen 5 takes the tolerance as absolute.
-    const double    scale  = residual.norm();
-    Eigen::VectorXd change = Eigen::VectorXd::Zero(N);
-    if (scale > TINY)
-    {
-        Eigen::SparseMatrix<double, Eigen::RowMajor> matrix(N, N);
-        matrix.setFromTriplets(entries.begin(), entries.end());
-        const Eigen::VectorXd unit      = residual / scale;
-        const auto            solveWith = [&](auto& solver) {
-            solver.setTolerance(REDUCTION);
-            solver.setMaxIterations(MAX_STEPS);
-            solver.compute(matrix);
-            change = scale * solver.solve(unit);
-        };
-        if (m_solid)
-        {
-            // A metal in air gives coefficients that differ by 10⁴, too much for a diagonal
-            // preconditioner.
-            Eigen::BiCGSTAB<Eigen::SparseMatrix<double, Eigen::RowMajor>,
-                            Eigen::IncompleteLUT<double>> solver;
-            solveWith(solver);
-        }
-        else
-        {
-            Eigen::BiCGSTAB<Eigen::SparseMatrix<double, Eigen::RowMajor>> solver;
-            solveWith(solver);
-        }
-    }
+    // Solved for the change of T.
+    Eigen::SparseMatrix<double, Eigen::RowMajor> matrix(N, N);
+    matrix.setFromTriplets(entries.begin(), entries.end());
+    // A metal in air gives coefficients that differ by 10⁴, too much for the diagonal alone.
+    const Eigen::VectorXd change =
+        TransportSolver(matrix, m_solid ? TransportSolver::Preconditioner::INCOMPLETE_LU
+                                        : TransportSolver::Preconditioner::DIAGONAL)
+            .solve(residual, REDUCTION, MAX_STEPS);
     if (!change.allFinite())
         throw std::runtime_error("HeatTransfer: non-finite temperature");
     double excess = 0.0;

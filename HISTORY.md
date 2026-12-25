@@ -1384,3 +1384,16 @@ Rules:
   - Not together with heat, and steady only, as in 2D.
   - Of the benchmarks of stage 2, none is repeated in 3D with NASA's own 3D bump yet; that needs
     several hundred thousand cells, so several cores first.
+
+## 2026-12-25 (Europe/Warsaw) - Several Cores
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `Parallel` keeps a pool of threads. Used for gradients, the velocity components and the new
+    `TransportSolver`, a BiCGSTAB that replaces Eigen's in momentum, turbulence and heat.
+  - Sums run over blocks of a fixed size, so results are the same bit for bit with 1 to 8 threads.
+  - Heated cube with 110 592 cells, 40 iterations: 49 s with 1 thread, 33 s with 8, on a laptop that
+    was busy with another run.
+- Risks/TODOs:
+  - Still on one core: assembly, sorting the matrix entries, multigrid and the incomplete LU factors.
+    A turbulent run gains little until those follow.

@@ -18,6 +18,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.7.0.
 
 - Runs in 3D take about 30 % less time, and turbulent runs in 2D about 25 %.
 
+- The unstructured solver uses several cores (`solver.threads`). Results do not depend on how many.
+
 ### Fixed
 
 - Runs with Spalart-Allmaras could jump between two states and never settle, for example in a

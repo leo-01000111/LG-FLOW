@@ -282,6 +282,7 @@ conflicts.
 | `solver.rho`, `solver.nu`, `solver.tolerance`, `solver.tolerance_continuity`, `solver.alpha_u`, `solver.alpha_p` | as above | Same meaning as in the structured solver |
 | `solver.convection_scheme` | `linear_upwind` | `linear_upwind` (second order) or `upwind` (first order) |
 | `solver.pressure_solver` | `auto` | Unstructured solver: `direct`, `multigrid`, or `auto` (multigrid above 40 000 cells, 2 000 in 3D) |
+| `solver.threads` | `0` | Unstructured solver: number of threads; 0 takes half the logical cores, 8 at most. The result is the same for any number |
 | `solver.time_scheme` | `steady` | `steady`, or `bdf2` for a time-accurate run (second-order backward differences) |
 | `solver.dt` | `0.01` | Time step, `bdf2` only |
 | `solver.max_inner` | `50` | Most iterations per time step, `bdf2` only |

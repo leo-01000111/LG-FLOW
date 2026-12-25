@@ -1,5 +1,7 @@
 #include "solver/LeastSquaresGradient.hpp"
 
+#include "utils/Parallel.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -62,24 +64,26 @@ auto LeastSquaresGradientIn<Dim>::compute(const Field<double>&    field,
     -> Field<Vector>
 {
     Field<Vector> result(*m_mesh, Vector::Zero());
-    for (int c = 0; c < m_mesh->numCells(); ++c)
-    {
-        // Summed in plain local numbers: twice as fast as adding to the field directly.
-        const double            own = field[CellId{c}];
-        std::array<double, Dim> sum{};
-        for (std::size_t k = m_start[static_cast<std::size_t>(c)];
-             k < m_start[static_cast<std::size_t>(c) + 1]; ++k)
+    Parallel::forRange(m_mesh->numCells(), [&](int first, int last) {
+        for (int c = first; c < last; ++c)
         {
-            const Entry&  e      = m_entries[k];
-            const double  change = (e.onFace ? faceValues[static_cast<std::size_t>(e.index)]
-                                             : field[CellId{e.index}])
-                                  - own;
-            const double* weight = e.weight.data();
-            for (std::size_t j = 0; j < Dim; ++j)
-                sum[j] += change * weight[j];
+            // Summed in plain local numbers: twice as fast as adding to the field directly.
+            const double            own = field[CellId{c}];
+            std::array<double, Dim> sum{};
+            for (std::size_t k = m_start[static_cast<std::size_t>(c)];
+                 k < m_start[static_cast<std::size_t>(c) + 1]; ++k)
+            {
+                const Entry&  e      = m_entries[k];
+                const double  change = (e.onFace ? faceValues[static_cast<std::size_t>(e.index)]
+                                                 : field[CellId{e.index}])
+                                      - own;
+                const double* weight = e.weight.data();
+                for (std::size_t j = 0; j < Dim; ++j)
+                    sum[j] += change * weight[j];
+            }
+            result[CellId{c}] = Eigen::Map<const Vector>(sum.data());
         }
-        result[CellId{c}] = Eigen::Map<const Vector>(sum.data());
-    }
+    });
     return result;
 }
 
@@ -89,23 +93,25 @@ auto LeastSquaresGradientIn<Dim>::compute(const Field<Vector>&    field,
     -> Field<Tensor>
 {
     Field<Tensor> result(*m_mesh, Tensor::Zero());
-    for (int c = 0; c < m_mesh->numCells(); ++c)
-    {
-        const double*                 own = field[CellId{c}].data();
-        std::array<double, Dim * Dim> sum{};  // column by column, as in Tensor
-        for (std::size_t k = m_start[static_cast<std::size_t>(c)];
-             k < m_start[static_cast<std::size_t>(c) + 1]; ++k)
+    Parallel::forRange(m_mesh->numCells(), [&](int first, int last) {
+        for (int c = first; c < last; ++c)
         {
-            const Entry&  e     = m_entries[k];
-            const double* value = e.onFace ? faceValues[static_cast<std::size_t>(e.index)].data()
-                                           : field[CellId{e.index}].data();
-            const double* weight = e.weight.data();
-            for (std::size_t j = 0; j < Dim; ++j)
-                for (std::size_t i = 0; i < Dim; ++i)
-                    sum[j * Dim + i] += (value[i] - own[i]) * weight[j];
+            const double*                 own = field[CellId{c}].data();
+            std::array<double, Dim * Dim> sum{};  // column by column, as in Tensor
+            for (std::size_t k = m_start[static_cast<std::size_t>(c)];
+                 k < m_start[static_cast<std::size_t>(c) + 1]; ++k)
+            {
+                const Entry&  e     = m_entries[k];
+                const double* value = e.onFace ? faceValues[static_cast<std::size_t>(e.index)].data()
+                                               : field[CellId{e.index}].data();
+                const double* weight = e.weight.data();
+                for (std::size_t j = 0; j < Dim; ++j)
+                    for (std::size_t i = 0; i < Dim; ++i)
+                        sum[j * Dim + i] += (value[i] - own[i]) * weight[j];
+            }
+            result[CellId{c}] = Eigen::Map<const Tensor>(sum.data());
         }
-        result[CellId{c}] = Eigen::Map<const Tensor>(sum.data());
-    }
+    });
     return result;
 }
 

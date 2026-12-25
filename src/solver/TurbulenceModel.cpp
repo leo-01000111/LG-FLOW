@@ -2,11 +2,10 @@
 
 #include "solver/EddyViscosity.hpp"
 #include "solver/KOmegaSst.hpp"
-#include "solver/ThinCellPreconditioner.hpp"
+#include "solver/TransportSolver.hpp"
 #include "solver/Turbulence.hpp"
 #include "solver/WallDistance.hpp"
 
-#include <Eigen/IterativeLinearSolvers>
 #include <Eigen/SparseCore>
 
 #include <algorithm>
@@ -142,18 +141,11 @@ double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const doubl
     for (int c = 0; c < N; ++c)
         entries.emplace_back(c, c, diagonal[at(c)] / m_alpha);
 
-    const double    scale  = residual.norm();
-    Eigen::VectorXd change = Eigen::VectorXd::Zero(N);
-    if (scale > TINY)
-    {
-        Eigen::SparseMatrix<double, Eigen::RowMajor> matrix(N, N);
-        matrix.setFromTriplets(entries.begin(), entries.end());
-        Eigen::BiCGSTAB<Eigen::SparseMatrix<double, Eigen::RowMajor>, ThinCellPreconditioner> solver;
-        solver.setTolerance(REDUCTION);
-        solver.setMaxIterations(MAX_STEPS);
-        solver.compute(matrix);
-        change = scale * solver.solve(residual / scale);
-    }
+    Eigen::SparseMatrix<double, Eigen::RowMajor> matrix(N, N);
+    matrix.setFromTriplets(entries.begin(), entries.end());
+    const Eigen::VectorXd change =
+        TransportSolver(matrix, TransportSolver::Preconditioner::INCOMPLETE_LU)
+            .solve(residual, REDUCTION, MAX_STEPS);
     if (!change.allFinite())
         throw std::runtime_error("TurbulenceModel: the solution is not finite");
     double changed = 0.0;

@@ -4,11 +4,11 @@
 #include "mesh/BoxMesher.hpp"
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
-#include "solver/ThinCellPreconditioner.hpp"
+#include "solver/TransportSolver.hpp"
 #include "solver/Turbulence.hpp"
+#include "utils/Parallel.hpp"
 #include "utils/Logger.hpp"
 
-#include <Eigen/IterativeLinearSolvers>
 
 #include <algorithm>
 #include <cctype>
@@ -116,6 +116,8 @@ SimpleSolver<Dim>::SimpleSolver(const Config& config)
     m_pressureMethod = pressure == "DIRECT"      ? PressureMethod::DIRECT
                        : pressure == "MULTIGRID" ? PressureMethod::MULTIGRID
                                                  : PressureMethod::AUTO;
+
+    Parallel::setThreads(config.get<int>("solver.threads", 0));
 
     if (HeatTransfer::isEnabled(config))
         m_heat.emplace(config, m_convection == Convection::LINEAR_UPWIND);
@@ -511,22 +513,13 @@ void SimpleSolver<Dim>::solveMomentum()
     matrix.setFromTriplets(entries.begin(), entries.end());
 
     // Solved for the change of u, so that a loose tolerance still converges fully.
-    // Eigen 5 compares the residual norm with the tolerance itself, not relative to the
-    // right-hand side as documented, so every system is scaled to a unit right-hand side.
-    Eigen::Matrix<double, Eigen::Dynamic, Dim> change = decltype(change)::Zero(N, Dim);
-    const auto solveWith = [&](auto&& solver) {
-        solver.setTolerance(MOMENTUM_REDUCTION);
-        solver.setMaxIterations(MOMENTUM_MAX_STEPS);
-        solver.compute(matrix);
-        for (int i = 0; i < Dim; ++i)
-            if (const double scale = rhs.col(i).norm(); scale >= TINY)
-                change.col(i) = scale * solver.solve(rhs.col(i) / scale);
-    };
-    using Matrix = Eigen::SparseMatrix<double, Eigen::RowMajor>;
-    if (m_turbulence)  // thin cells at the walls need more than a diagonal preconditioner
-        solveWith(Eigen::BiCGSTAB<Matrix, ThinCellPreconditioner>());
-    else
-        solveWith(Eigen::BiCGSTAB<Matrix>());
+    Eigen::Matrix<double, Eigen::Dynamic, Dim> change(N, Dim);
+    const TransportSolver solver(matrix, m_turbulence
+                                             ? TransportSolver::Preconditioner::INCOMPLETE_LU
+                                             : TransportSolver::Preconditioner::DIAGONAL);
+    Parallel::run(Dim, [&](int i) {
+        change.col(i) = solver.solve(rhs.col(i), MOMENTUM_REDUCTION, MOMENTUM_MAX_STEPS);
+    });
     if (!change.allFinite())
         throw std::runtime_error(
             "UnstructuredNavierStokesSolver: non-finite velocity in the momentum equation");
