@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LG-Flow: an open-source flow simulator</title>
-<meta name="description" content="A free desktop app that simulates 2D flow, written in C++. Windows installer, or build it yourself on Linux.">
+<meta name="description" content="A free desktop app that simulates flow in 2D and simple 3D, written in C++. Windows installer, or build it yourself on Linux.">
 <link rel="canonical" href="https://lgflow.leongorecki.eu/">
 <meta property="og:type" content="website">
 <meta property="og:title" content="LG-Flow: an open-source flow simulator">
-<meta property="og:description" content="A free desktop app that simulates 2D flow, tested against results from 1982.">
+<meta property="og:description" content="A free desktop app that simulates flow in 2D and simple 3D, tested against results from 1982.">
 <meta property="og:url" content="https://lgflow.leongorecki.eu/">
 <meta property="og:image" content="https://lgflow.leongorecki.eu/assets/card.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -46,7 +46,7 @@
   <div class="pitch">
     <h1><span class="sr">LG-Flow, a 2D flow simulator</span>
       <button type="button" id="title" title="Another one"><span aria-hidden="true">*water sounds*</span><span class="sr">Show another title</span></button></h1>
-    <p>LG-Flow is a free program for simulating how a fluid moves in two dimensions. For two classic cases, a box with a sliding lid and a straight channel, it also plots the known answer on top of yours.</p>
+    <p>LG-Flow is a free program for simulating how a fluid moves, in 2D and in simple 3D boxes. For two classic cases, a box with a sliding lid and a straight channel, it also plots the known answer on top of yours.</p>
     <p class="acts"><a class="btn solid" href="https://github.com/leo-01000111/LG-FLOW/releases/latest">Download for Windows</a>
     <a class="btn" href="https://github.com/leo-01000111/LG-FLOW#build-instructions">Build from source</a></p>
   </div>
@@ -84,6 +84,7 @@
   <div class="text">
     <p>You can put a circle, a rectangle or your own outline in the flow, and it meshes around it and reports the drag and lift. You give it a mesh, a fluid and what happens at each edge (a wall, an inlet or an outlet). If a value makes no sense, the app says why next to the field and won't run until it's fixed.</p>
     <p>Older runs stay in a list for the session, and any of them can be drawn over the current one. Cases are text files, so they also run from the command line. Results can be exported for ParaView or as CSV.</p>
+    <p>A case can also be a 3D box. You can turn it around, slide a slice through it and follow the streamlines. On Windows the app updates itself, and you can switch that off.</p>
   </div>
 </section>
 
@@ -125,10 +126,10 @@
 <section id="roadmap">
   <div class="head">
     <h2>Can it do a whole plane (no)</h2>
-    <p>For now it does incompressible flow in two dimensions, with or without something in the way. Laminar flow can have heat: warm fluid rises, and solid shapes conduct. Steady flow can be turbulent, but not with heat yet. Laminar flow in 3D has started: it runs from the command line, and the app cannot open it yet. This is the order for the rest. Almost every step has a published test case it has to match before the next one starts.</p>
+    <p>In 2D it does incompressible flow, with or without something in the way. Laminar flow can have heat: warm fluid rises, and solid shapes conduct. Steady flow can be turbulent, but not with heat yet. Laminar flow in 3D works in the app for a plain box, and other shapes run from the command line if you bring a mesh. This is the order for the rest. Almost every step has a published test case it has to match before the next one starts.</p>
   </div>
   <ol class="stages">
-    <li><h3>The third dimension</h3><p>Laminar flow is in. Next are heat and turbulence, a view of it in the app, and a solver that finishes before you graduate.</p></li>
+    <li><h3>The third dimension</h3><p>Laminar flow is in, and you can look at it in the app. Next are heat and turbulence, and a solver that finishes before you graduate.</p></li>
     <li><h3>CAD files</h3><p>Open a STEP file and get a mesh out of it, with thin layers along the walls.</p></li>
     <li><h3>Solid things that bend</h3><p>Stress and vibration, tested on the NAFEMS cases.</p></li>
     <li><h3>All of it at once</h3><p>A flexible flap in a flow, where each one keeps moving the other.</p></li>
