@@ -3,6 +3,7 @@
 #include "ui/FlowView.hpp"
 #include "ui/SectionPlot.hpp"
 #include "ui/Style.hpp"
+#include "ui/VolumeView.hpp"
 #include "ui/Widgets.hpp"
 
 #include <QBoxLayout>
@@ -42,6 +43,8 @@ CentrePane::CentrePane(QWidget* parent) : QWidget(parent)
     layout->setSpacing(0);
 
     m_flow    = makeOwned<FlowView>();
+    m_volume  = makeOwned<VolumeView>();
+    m_volume->hide();
     m_section = makeOwned<SectionPlot>();
     layout->addWidget(buildToolbar());
 
@@ -69,6 +72,7 @@ CentrePane::CentrePane(QWidget* parent) : QWidget(parent)
     QWidget* flowPane = Widgets::column("view", &flowLayout);
     flowLayout->addWidget(titleBar(&m_fieldTitle, &m_probe));
     flowLayout->addWidget(m_flow, 1);
+    flowLayout->addWidget(m_volume, 1);
     m_fieldTitle->setText(m_flow->fieldTitle());
 
     QVBoxLayout* plotLayout = nullptr;
@@ -82,7 +86,10 @@ CentrePane::CentrePane(QWidget* parent) : QWidget(parent)
     m_views->addWidget(m_sectionPane);
     layout->addWidget(m_views, 1);
 
-    connect(m_flow, &FlowView::probeChanged, m_probe, &QLabel::setText);
+    connect(m_flow, &FlowView::probeChanged, m_probe, [this](const QString& text) {
+        if (m_volume->isHidden())
+            m_probe->setText(text);
+    });
     connect(m_flow, &FlowView::sideClicked, this, &CentrePane::sideClicked);
     connect(m_flow, &FlowView::sectionPressed, this, &CentrePane::sectionPressed);
     connect(m_flow, &FlowView::sectionMoved, this, &CentrePane::sectionMoved);
@@ -125,6 +132,7 @@ QWidget* CentrePane::buildToolbar()
     for (const Option& option : {Option{FieldKind::SPEED, "Speed", "field:speed"},
                                  Option{FieldKind::U, "u", "field:u"},
                                  Option{FieldKind::V, "v", "field:v"},
+                                 Option{FieldKind::W, "w", "field:w"},
                                  Option{FieldKind::PRESSURE, "Pressure", "field:pressure"},
                                  Option{FieldKind::VORTICITY, "Vorticity", "field:vorticity"},
                                  Option{FieldKind::TEMPERATURE, "Temperature", "field:temperature"},
@@ -143,14 +151,20 @@ QWidget* CentrePane::buildToolbar()
             m_temperatureButton = b;
         if (option.kind == FieldKind::EDDY_VISCOSITY)
             m_eddyButton = b;
+        if (option.kind == FieldKind::W)
+            m_depthButton = b;
+        if (option.kind == FieldKind::VORTICITY)
+            m_vorticityButton = b;
         tools->addWidget(b);
         connect(b, &QPushButton::clicked, this, [this, kind = option.kind] {
             m_flow->setField(kind);
+            m_volume->setField(kind);
             m_fieldTitle->setText(m_flow->fieldTitle());
         });
     }
     m_temperatureButton->hide();
     m_eddyButton->hide();
+    m_depthButton->hide();
     tools->addSpacing(4);
 
     const auto toggle = [&](const char* text, const char* id, bool on, auto apply) {
@@ -161,12 +175,22 @@ QWidget* CentrePane::buildToolbar()
         connect(box, &QCheckBox::toggled, this, apply);
         extras->addWidget(box);
         extras->addSpacing(2);
+        return box;
     };
-    toggle("Streamlines", "streamlines", true, [this](bool on) { m_flow->setStreamlines(on); });
-    toggle("Mesh", "mesh", false, [this](bool on) { m_flow->setMesh(on); });
-    toggle("Vectors", "vectors", false, [this](bool on) { m_flow->setVectors(on); });
-    toggle("Section plot", "sectionPlot", true,
-           [this](bool on) { m_sectionPane->setVisible(on); });
+    toggle("Streamlines", "streamlines", true, [this](bool on) {
+        m_flow->setStreamlines(on);
+        m_volume->setStreamlines(on);
+    });
+    toggle("Mesh", "mesh", false, [this](bool on) {
+        m_flow->setMesh(on);
+        m_volume->setMesh(on);
+    });
+    m_flatToggles.push_back(
+        toggle("Vectors", "vectors", false, [this](bool on) { m_flow->setVectors(on); }));
+    m_sectionToggle = toggle("Section plot", "sectionPlot", true,
+                             [this](bool on) { m_sectionPane->setVisible(on); });
+    m_flatToggles.push_back(m_sectionToggle);
+    extras->addStretch(1);
     return m_toolbar;
 }
 
@@ -191,8 +215,17 @@ void CentrePane::wrap()
 
 void CentrePane::setSnapshot(const SnapshotPtr& snapshot)
 {
+    m_snapshot = snapshot;
+    chooseView();
+    m_volume->setResult(snapshot ? snapshot->volume : nullptr);
     std::shared_ptr<const FlowGrid> grid;
     ReferenceCase facts;
+    if (snapshot && snapshot->volume)
+    {
+        m_flow->setSnapshot(nullptr, nullptr);
+        m_section->setData(nullptr, facts);
+        return;
+    }
     if (snapshot)
     {
         grid  = snapshot->grid ? snapshot->grid : std::make_shared<const FlowGrid>(*snapshot);
@@ -211,6 +244,32 @@ void CentrePane::setCompare(const SnapshotPtr& snapshot, const QString& name)
 void CentrePane::setGeometryPreview(double lx, double ly, int nx, int ny)
 {
     m_flow->setGeometryPreview(lx, ly, nx, ny);
+    if (m_depth > 0.0 && !m_snapshot)
+        m_volume->setBox({lx, ly, m_depth});
+}
+
+void CentrePane::setDepth(double depth)
+{
+    m_depth = depth;
+    chooseView();
+}
+
+void CentrePane::chooseView()
+{
+    const bool volume = m_snapshot ? m_snapshot->volume != nullptr : m_depth > 0.0;
+    if (volume == !m_volume->isHidden())
+        return;
+    m_volume->setVisible(volume);
+    m_flow->setVisible(!volume);
+    m_sectionPane->setVisible(!volume && m_sectionToggle->isChecked());
+    for (QCheckBox* box : m_flatToggles)
+        box->setVisible(!volume);
+    offer(m_depthButton, volume);
+    offer(m_vorticityButton, !volume);
+    m_probe->setText(volume && VolumeScene::isAvailable()
+                         ? "Drag to turn, scroll to zoom, double-click to start over"
+                         : QString());
+    wrap();
 }
 
 void CentrePane::offer(QPushButton* field, bool available)
@@ -232,6 +291,7 @@ void CentrePane::setShape(const QPolygonF& outline) { m_flow->setShape(outline);
 void CentrePane::setSelection(const QString& side, const QString& label)
 {
     m_flow->setSelection(side, label);
+    m_volume->setSide(side);
 }
 
 void CentrePane::setSection(const SectionSpec& spec, bool selected)
@@ -251,6 +311,7 @@ void CentrePane::hideError() { m_banner->hide(); }
 void CentrePane::refresh()
 {
     m_flow->refresh();
+    m_volume->update();
     m_section->update();
 }
 

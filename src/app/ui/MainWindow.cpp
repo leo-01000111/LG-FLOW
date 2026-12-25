@@ -454,6 +454,7 @@ void MainWindow::documentChanged()
     m_edited->setVisible(edits);
     setWindowTitle(QString("%1%2 - LG-Flow")
                        .arg(QFileInfo(m_document.path()).fileName(), edits ? " (edited)" : ""));
+    m_centre->setDepth(m_document.is3D() ? m_document.value("mesh.Lz").toDouble() : 0.0);
     m_centre->setGeometryPreview(m_document.value("mesh.Lx").toDouble(),
                                  m_document.value("mesh.Ly").toDouble(),
                                  m_document.value("mesh.Nx").toInt(),
@@ -538,20 +539,16 @@ void MainWindow::updateStatus()
                                    .arg(seconds / 60 % 60, 2, 10, QChar('0'))
                                    .arg(seconds % 60, 2, 10, QChar('0')));
     const bool meshOk = m_document.value("=cells") != "–";
-    m_meshLabel->setText(meshOk ? QString("%1 × %2 cells").arg(m_document.value("mesh.Nx"),
-                                                               m_document.value("mesh.Ny"))
-                                : QString("Mesh –"));
+    QString mesh = m_document.value("mesh.Nx") + " × " + m_document.value("mesh.Ny");
+    if (m_document.is3D())
+        mesh += " × " + m_document.value("mesh.Nz");
+    m_meshLabel->setText(meshOk ? mesh + " cells" : QString("Mesh –"));
     // With a result on screen, the Reynolds number it was computed at.
     QString reynolds = "Re " + m_document.value("=re");
     if (m_snapshot && m_snapshot->nu > 0.0)
     {
-        double speed = 0.0;
-        for (const SideCondition& c : m_snapshot->boundaries)
-            if (c.type == BoundaryType::WALL || c.type == BoundaryType::INLET)
-                speed = std::max(speed, std::hypot(c.u, c.v));
-            else if (c.type == BoundaryType::PARABOLIC_INLET)
-                speed = std::max(speed, std::abs(c.u));
-        reynolds = QString("Re %1 shown").arg(speed * m_snapshot->size / m_snapshot->nu, 0, 'g', 4);
+        reynolds = QString("Re %1 shown")
+                       .arg(m_snapshot->speed * m_snapshot->size / m_snapshot->nu, 0, 'g', 4);
     }
     // A flow that only buoyancy drives has no speed of its own.
     if (m_snapshot && m_snapshot->nu > 0.0 ? m_snapshot->rayleigh > 0.0 : m_document.hasHeat())

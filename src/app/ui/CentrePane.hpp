@@ -5,13 +5,17 @@
 
 #include <QWidget>
 
+#include <vector>
+
 class FlowView;
 class QBoxLayout;
+class QCheckBox;
 class QLabel;
 class QPushButton;
 class QSplitter;
 class QHBoxLayout;
 class SectionPlot;
+class VolumeView;
 
 /** @brief The view toolbar, the error banner, the flow and the section plot beside it. */
 class CentrePane : public QWidget
@@ -26,6 +30,9 @@ public:
 
     /** @brief Overlays another result on the section plot; nullptr removes it. */
     void setCompare(const SnapshotPtr& snapshot, const QString& name);
+
+    /** @brief Depth of a 3D domain [m]; 0 for a 2D case. Call before setGeometryPreview(). */
+    void setDepth(double depth);
 
     /** @brief Domain to draw while there is no result. */
     void setGeometryPreview(double lx, double ly, int nx, int ny);
@@ -72,12 +79,15 @@ protected:
 
 private:
     void offer(QPushButton* field, bool available);
+    /** @brief Shows the 3D or the 2D view, whichever the result or else the case needs. */
+    void chooseView();
     [[nodiscard]] QWidget* buildToolbar();
     void arrange();
     /** @brief Breaks the toolbar and the plot heading in two when they do not fit. */
     void wrap();
 
     FlowView*    m_flow{nullptr};
+    VolumeView*  m_volume{nullptr};
     SectionPlot* m_section{nullptr};
     QSplitter*   m_views{nullptr};
     QWidget*     m_sectionPane{nullptr};
@@ -87,6 +97,12 @@ private:
     QPushButton* m_speedButton{nullptr};
     QPushButton* m_temperatureButton{nullptr};
     QPushButton* m_eddyButton{nullptr};
+    QPushButton* m_depthButton{nullptr};      ///< Velocity in z.
+    QPushButton* m_vorticityButton{nullptr};
+    std::vector<QCheckBox*> m_flatToggles;    ///< Only for the 2D view.
+    QCheckBox*   m_sectionToggle{nullptr};
+    double       m_depth{0.0};
+    SnapshotPtr  m_snapshot;
     QWidget*     m_toggles{nullptr};
     QWidget*     m_sectionBar{nullptr};
     QWidget*     m_banner{nullptr};

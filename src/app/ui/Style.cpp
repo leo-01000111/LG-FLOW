@@ -293,6 +293,16 @@ void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& squa
         else
             line(13, 1.5, 13, 14.5);
     }
+    else if (name == "back" || name == "front")
+    {
+        // Two squares, one behind the other.
+        const QRectF front(2, 5.5, 8.5, 8.5), back(5.5, 2, 8.5, 8.5);
+        painter.setOpacity(0.45);
+        painter.drawRect(name == "back" ? front : back);
+        painter.setOpacity(1.0);
+        painter.setPen(QPen(currentTheme.ink, 2));
+        painter.drawRect(name == "back" ? back : front);
+    }
     else if (name == "section")
     {
         line(8, 2, 8, 14);

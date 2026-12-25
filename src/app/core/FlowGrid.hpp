@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/BoundaryCondition.hpp"
+#include "core/VolumeResult.hpp"
 #include "solver/HeatTransfer.hpp"
 #include "solver/WallForces.hpp"
 
@@ -60,6 +61,7 @@ struct FlowSnapshot
     std::vector<std::array<double, 3>> newResiduals;
     std::vector<std::string>           warnings;  ///< Logged by the solver since then.
     double nu{0.0};  ///< Kinematic viscosity of the run.
+    double speed{0.0};  ///< Of the Reynolds number: the largest on a boundary [m/s].
     double size{1.0};  ///< Length of the Reynolds number: height of the shape or domain [m].
     std::vector<WallForce> forces;  ///< One entry per wall [N/m].
     std::vector<WallHeat>  heat;    ///< One entry per wall [W/m]; empty without heat.
@@ -70,6 +72,15 @@ struct FlowSnapshot
     std::vector<QLineF>             streamlines;  ///< Physical coordinates.
     /** @brief Edges of a mesh around a shape; null for the structured mesh. */
     std::shared_ptr<const std::vector<QLineF>> meshEdges;
+    /** @brief The fields of a 3D run, which leaves the 2D ones empty. */
+    std::shared_ptr<const VolumeResult> volume;
+
+    /** @brief Number of cells. */
+    [[nodiscard]] long long cells() const
+    {
+        return volume ? static_cast<long long>(volume->pressure.size())
+                      : static_cast<long long>(nx) * ny;
+    }
 };
 
 /** @brief Quantity shown in the flow view. */
@@ -78,6 +89,7 @@ enum class FieldKind
     SPEED,
     U,
     V,
+    W,  ///< Velocity in z; only in 3D.
     PRESSURE,
     VORTICITY,  ///< dv/dx - du/dy [1/s].
     TEMPERATURE,  ///< [K], 0 everywhere without heat.

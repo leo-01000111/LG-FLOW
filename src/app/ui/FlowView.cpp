@@ -157,6 +157,8 @@ QString FlowView::fieldTitle() const
         return "Horizontal velocity, m/s";
     case FieldKind::V:
         return "Vertical velocity, m/s";
+    case FieldKind::W:
+        return "Velocity to the front, m/s";
     case FieldKind::VORTICITY:
         return "Vorticity, 1/s";
     case FieldKind::TEMPERATURE:

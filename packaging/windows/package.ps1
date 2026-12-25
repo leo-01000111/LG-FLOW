@@ -57,6 +57,10 @@ foreach ($exe in 'lgflow', 'lgflow_app', 'lgflow_validate_lid') {
 $gmsh = "$BuildDir/Release/gmsh.dll"
 if (-not (Test-Path $gmsh)) { throw 'missing gmsh.dll (is Gmsh found?)' }
 Copy-Item $gmsh $stage
+# The 3D view: the build put the DLLs of VTK that it needs beside the app.
+$vtk = Get-ChildItem "$BuildDir/Release" -Filter vtk*.dll
+if (-not $vtk) { throw 'missing the DLLs of VTK (is VTK found?)' }
+$vtk | Copy-Item -Destination $stage
 
 # Qt's DLLs and the plugins, which are loaded by name and live in subfolders.
 & $windeployqt --no-translations --no-compiler-runtime --no-system-d3d-compiler `
@@ -75,6 +79,9 @@ Copy-Item LICENSE, README.md, CHANGELOG.md, THIRD-PARTY.md $stage
 New-Item -ItemType Directory "$stage/licenses" | Out-Null
 Copy-Item src/app/fonts/OFL-*.txt "$stage/licenses"
 Copy-Item packaging/windows/gmsh-licence.txt "$stage/licenses/gmsh.txt"
+# VTK keeps its own licence and those of the libraries inside it in one folder.
+$vtkDir = (Select-String -Path "$BuildDir/CMakeCache.txt" -Pattern '^VTK_DIR:PATH=(.+)$').Matches[0].Groups[1].Value
+Copy-Item -Recurse (Join-Path $vtkDir '../licenses/VTK') "$stage/licenses/VTK"
 
 & $iscc /Qp "/DAppVersion=$Version" "/DAppNumber=$number" "/DStage=$stage" "/O$OutDir" `
     packaging/windows/lgflow.iss

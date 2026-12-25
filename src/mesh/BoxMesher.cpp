@@ -52,7 +52,7 @@ VolumeMesh boxMesh(std::span<const double> x, std::span<const double> y, std::sp
 VolumeMesh boxMesh(const Config& config)
 {
     const auto planes = [&](const std::string& axis) {
-        const int    n      = config.get<int>("mesh.N" + axis, 0);
+        const int    n      = config.get<int>("mesh.N" + axis, 16);
         const double length = config.get<double>("mesh.L" + axis, 1.0);
         if (n <= 0 || !(length > 0.0))
             throw std::invalid_argument("boxMesh: mesh.N" + axis + " and mesh.L" + axis

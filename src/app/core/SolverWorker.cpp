@@ -34,7 +34,7 @@ QString explain(const std::string& what, int step)
 /**
  * Steps a solver to the end of the run and sends snapshots.
  * @param step       Counts the steps, also for the caller if a step throws.
- * @param fillFields Writes size, u, v and p into a snapshot.
+ * @param fillFields Writes the size, the fields and the wall forces into a snapshot.
  * @param advance    Takes one step and returns the three residuals.
  * @param finished   Whether the run has converged.
  */
@@ -58,9 +58,10 @@ void runLoop(SolverWorker& worker, const RunRequest& request, const Solver& solv
         residuals.clear();
         snapshot->warnings = log.take();
         snapshot->nu     = nu;
-        snapshot->forces = solver.wallForces();
-        snapshot->grid = std::make_shared<const FlowGrid>(*snapshot);
-        if (step > 0)
+        snapshot->speed  = request.speed;
+        if (!snapshot->volume)
+            snapshot->grid = std::make_shared<const FlowGrid>(*snapshot);
+        if (step > 0 && snapshot->grid)
             snapshot->streamlines =
                 streamlines(stream, *snapshot->grid, snapshot->boundaries);
         emit worker.snapshotReady(std::move(snapshot));
@@ -117,7 +118,43 @@ void SolverWorker::run(const RunRequest& request)
     try
     {
         if (VolumeNavierStokesSolver::isNeeded(request.config))
-            throw std::invalid_argument("3D cases only run in lgflow, not in the app yet");
+        {
+            if (request.config.has("mesh.file"))
+                throw std::invalid_argument("The app only runs 3D boxes so far. Run this case, "
+                                            "which has a mesh file, with lgflow.");
+            VolumeNavierStokesSolver solver(request.config);
+            solver.initialize();
+            const auto mesh      = std::make_shared<const VolumeMesh>(solver.mesh());
+            const bool transient = solver.isTransient();
+            runLoop(
+                *this, request, solver, step, log,
+                [&](FlowSnapshot& snapshot) {
+                    auto result  = std::make_shared<VolumeResult>();
+                    result->mesh = mesh;
+                    for (int c = 0; c < solver.mesh().numCells(); ++c)
+                    {
+                        const Eigen::Vector3d& velocity = solver.velocity()[CellId{c}];
+                        for (std::size_t axis = 0; axis < 3; ++axis)
+                            result->velocity[axis].push_back(
+                                velocity[static_cast<Eigen::Index>(axis)]);
+                        result->pressure.push_back(solver.pressure()[CellId{c}]);
+                    }
+                    result->forces  = solver.wallForces();
+                    snapshot.volume = std::move(result);
+                    snapshot.lx     = request.lx;
+                    snapshot.ly     = request.ly;
+                    snapshot.size   = request.ly;
+                },
+                [&] {
+                    if (transient)
+                        solver.advance();
+                    else
+                        solver.iterate();
+                    return std::array{solver.velocityResidual(), solver.continuityResidual(), 0.0};
+                },
+                [&] { return !transient && solver.isConverged(); });
+            return;
+        }
         if (UnstructuredNavierStokesSolver::isNeeded(request.config))
         {
             UnstructuredNavierStokesSolver solver(request.config);
@@ -141,6 +178,7 @@ void SolverWorker::run(const RunRequest& request)
                 *this, request, solver, step, log,
                 [&](FlowSnapshot& snapshot) {
                     raster.fill(solver, snapshot);
+                    snapshot.forces    = solver.wallForces();
                     snapshot.meshEdges = edges;
                     snapshot.size      = size;
                     snapshot.rayleigh  = request.rayleigh;
@@ -173,6 +211,7 @@ void SolverWorker::run(const RunRequest& request)
                 snapshot.lx     = request.lx;
                 snapshot.ly     = request.ly;
                 snapshot.size   = request.ly;
+                snapshot.forces = solver.wallForces();
                 const int cells = request.nx * request.ny;
                 snapshot.u.reserve(static_cast<std::size_t>(cells));
                 snapshot.v.reserve(static_cast<std::size_t>(cells));

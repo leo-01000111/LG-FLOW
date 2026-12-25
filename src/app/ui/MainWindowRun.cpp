@@ -48,6 +48,7 @@ void MainWindow::startRun()
     request.ny            = m_document.value("mesh.Ny").toInt();
     request.lx            = m_document.value("mesh.Lx").toDouble();
     request.ly            = m_document.value("mesh.Ly").toDouble();
+    request.speed         = m_document.largestBoundarySpeed();
     request.boundaries    = m_document.boundaries();
     request.rayleigh      = m_document.hasHeat() ? m_document.value("=ra").toDouble() : 0.0;
     request.cancel        = m_cancel;
@@ -58,6 +59,8 @@ void MainWindow::startRun()
         if (!s.view && m_document.isEdited(s.key))
             m_pending.changes << s.key + " = " + m_document.value(s.key);
     m_pending.mesh = QString("%1 × %2").arg(request.nx).arg(request.ny);
+    if (m_document.is3D())
+        m_pending.mesh += " × " + m_document.value("mesh.Nz");
     const QString scheme = m_document.value("solver.convection_scheme");
     for (const Choice& c : SettingsTable::find("solver.convection_scheme")->choices)
         if (c.value.compare(scheme, Qt::CaseInsensitive) == 0)
@@ -163,12 +166,12 @@ void MainWindow::recordRun(bool failed)
     long long cells = 0;
     for (const RunRecord& run : m_runs)
         if (run.snapshot)
-            cells += static_cast<long long>(run.snapshot->nx) * run.snapshot->ny;
+            cells += run.snapshot->cells();
     // The last two stay whatever their size, so that they can be compared.
     while (m_runs.size() > 2 && (m_runs.size() > KEPT_RUNS || cells > KEPT_CELLS))
     {
         if (const SnapshotPtr& old = m_runs.front().snapshot)
-            cells -= static_cast<long long>(old->nx) * old->ny;
+            cells -= old->cells();
         m_runs.pop_front();
     }
     m_dock->setRuns(m_runs);
@@ -228,7 +231,9 @@ bool MainWindow::exportTo(const QString& folder)
                   "the VTK format. " + QString::fromStdString(e.what()));
         return false;
     }
-    m_dock->say("Exported result.vtu, history.csv and forces.csv to " + QDir::toNativeSeparators(folder));
+    m_dock->say(QString("Exported %1, history.csv and forces.csv to %2")
+                    .arg(m_snapshot->volume ? "result.vtk" : "result.vtu",
+                         QDir::toNativeSeparators(folder)));
     return true;
 }
 
@@ -255,7 +260,7 @@ void MainWindow::chooseExport()
         return;
     const QString folder = dialog.selectedFiles().first();
     const QDir chosen(folder);
-    if ((chosen.exists("result.vtu") || chosen.exists("history.csv")
+    if ((chosen.exists("result.vtu") || chosen.exists("result.vtk") || chosen.exists("history.csv")
          || chosen.exists("forces.csv"))
         && QMessageBox::warning(this, "Replace files?",
                                 QDir::toNativeSeparators(folder)

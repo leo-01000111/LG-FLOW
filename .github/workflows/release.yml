@@ -44,7 +44,7 @@ jobs:
             vcpkg-x64-windows-eigen3-gtest-gmsh-
       - name: Install dependencies with vcpkg
         shell: pwsh
-        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install eigen3:x64-windows gtest:x64-windows sfml:x64-windows gmsh:x64-windows --overlay-ports=packaging/vcpkg'
+        run: '& "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install eigen3:x64-windows gtest:x64-windows sfml:x64-windows gmsh:x64-windows vtk:x64-windows --overlay-ports=packaging/vcpkg'
       # Also after a failed download, so that the next try goes on from there.
       - name: Save vcpkg binaries
         if: always()

@@ -17,7 +17,7 @@
 
 /**
  * @brief The box of `mesh.Nx`, `mesh.Ny`, `mesh.Nz`, `mesh.Lx`, `mesh.Ly` and `mesh.Lz` in
- *        cells of equal size.
+ *        cells of equal size; 16 cells and 1 m where a value is missing.
  * @throws std::invalid_argument if a value is not positive.
  */
 [[nodiscard]] VolumeMesh boxMesh(const Config& config);

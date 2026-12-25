@@ -7,6 +7,8 @@
 #include <QTimer>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 namespace
 {
 struct Result
@@ -185,4 +187,30 @@ TEST(SolverWorker, Run_HeatedCavity_SendsTemperatureAndHeat)
     ASSERT_EQ(last.heat.size(), 4u);
     EXPECT_NEAR(last.grid->sample(FieldKind::TEMPERATURE, 0.0, 0.5 * r.ly), 303.15, 1e-9);
     EXPECT_NEAR(last.grid->range(FieldKind::TEMPERATURE).first, 283.15, 0.01);
+}
+
+TEST(SolverWorker, Run_Cube_SendsTheFieldsOfTheVolume)
+{
+    RunRequest r = smallCavity(30);
+    r.config.set("mesh.dimensions", 3);
+    for (const char* side : {"left", "right", "bottom", "back", "front"})
+        r.config.set<std::string>(std::string("bc.") + side + ".type", "WALL");
+    r.config.set("mesh.Nx", 6);
+    r.config.set("mesh.Ny", 5);
+    r.config.set("mesh.Nz", 4);
+    const Result result = runOnThread(r);
+    EXPECT_EQ(result.outcome, RunOutcome::STEP_LIMIT) << result.message.toStdString();
+    ASSERT_FALSE(result.snapshots.empty());
+    const FlowSnapshot& last = *result.snapshots.back();
+    ASSERT_TRUE(last.volume);
+    EXPECT_FALSE(last.grid);
+    EXPECT_EQ(last.cells(), 120);
+    EXPECT_EQ(last.volume->mesh->numCells(), 120);
+    for (const std::vector<double>& component : last.volume->velocity)
+        EXPECT_EQ(component.size(), 120u);
+    EXPECT_EQ(last.volume->forces.size(), 6u);
+    EXPECT_EQ(result.snapshots.front()->volume->mesh, last.volume->mesh);  // shared, not copied
+    // The lid drags the fluid along.
+    EXPECT_GT(*std::max_element(last.volume->velocity[0].begin(), last.volume->velocity[0].end()),
+              0.1);
 }

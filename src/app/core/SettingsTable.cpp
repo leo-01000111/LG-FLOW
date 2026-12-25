@@ -59,19 +59,24 @@ Setting view(Setting setting)
 std::vector<Setting> buildSettings()
 {
     std::vector<Setting> rows{
+        choice("mesh.dimensions", "domain", "Size", "Dimensions", "2", {{"2", "2D"}, {"3", "3D"}},
+               "3D adds a depth and two more sides. Laminar flow only, for now."),
         positive("mesh.Lx", "domain", "Size", "Width", "m", "1", "Length of the domain in x."),
         positive("mesh.Ly", "domain", "Size", "Height", "m", "1", "Length of the domain in y."),
+        positive("mesh.Lz", "domain", "Size", "Depth", "m", "1", "Length of the domain in z."),
         text("case.title", "domain", "Case", "Title", "", "Name shown in the case list."),
 
         integer("mesh.Nx", "mesh", "Cells", "Across", "", "16", 1, MAX_CELLS_SIDE,
                 "Number of cells in x."),
         integer("mesh.Ny", "mesh", "Cells", "Up", "", "16", 1, MAX_CELLS_SIDE,
                 "Number of cells in y."),
+        integer("mesh.Nz", "mesh", "Cells", "Deep", "", "16", 1, MAX_CELLS_SIDE,
+                "Number of cells in z."),
         real("mesh.wall_cell", "mesh", "Cells", "First at walls", "m", "0", 0.0, UNBOUNDED, false,
              "Thickness of the first cell at walls. They grow by 20 % each until they have the "
              "normal size. 0 leaves the mesh as it is. Turbulent flow needs a y+ of about 1 or "
              "less, which the status bar shows."),
-        derived("=cells", "mesh", "Cells", "Total", "", "Cells across times cells up."),
+        derived("=cells", "mesh", "Cells", "Total", "", "Number of cells in the whole domain."),
         derived("=aspect", "mesh", "Quality", "Aspect ratio", "", "Cell width over cell height."),
         derived("=peclet", "mesh", "Quality", "Cell Péclet number", "",
                 "Largest boundary speed times cell width over viscosity. Central convection "
@@ -178,7 +183,7 @@ std::vector<Setting> buildSettings()
                                     {"SYMMETRY", "Symmetry"},
                                     {"", "Not set"}};
     for (const QString& side : {QString("top"), QString("left"), QString("right"),
-                                QString("bottom")})
+                                QString("bottom"), QString("back"), QString("front")})
     {
         const QString prefix = "bc." + side + ".";
         rows.push_back(choice(prefix + "type", side, "Condition", "Type", "", types,
@@ -188,7 +193,10 @@ std::vector<Setting> buildSettings()
                             -UNBOUNDED, UNBOUNDED, false, "Velocity in x on this boundary."));
         rows.push_back(real(prefix + "value_y", side, "Condition", "Vertical speed", "m/s", "0",
                             -UNBOUNDED, UNBOUNDED, false, "Velocity in y on this boundary."));
-        addThermal(side);
+        rows.push_back(real(prefix + "value_z", side, "Condition", "Speed to the front", "m/s", "0",
+                            -UNBOUNDED, UNBOUNDED, false, "Velocity in z on this boundary."));
+        if (side != "back" && side != "front")
+            addThermal(side);
     }
 
     const std::vector<Setting> solution{
@@ -269,10 +277,12 @@ const std::vector<SettingObject>& SettingsTable::objects()
         {"fluid", "Physics", "Fluid", "Incompressible, with constant properties.", "",
          "fluid"},
         {"heat", "Physics", "Heat", "Temperature and buoyancy.", "", "heat"},
-        {"top", "Boundaries", "Top", "The upper edge of the domain.", "top", "top"},
-        {"left", "Boundaries", "Left", "The left edge of the domain.", "left", "left"},
-        {"right", "Boundaries", "Right", "The right edge of the domain.", "right", "right"},
-        {"bottom", "Boundaries", "Bottom", "The lower edge of the domain.", "bottom", "bottom"},
+        {"top", "Boundaries", "Top", "The upper side of the domain.", "top", "top"},
+        {"left", "Boundaries", "Left", "The left side of the domain.", "left", "left"},
+        {"right", "Boundaries", "Right", "The right side of the domain.", "right", "right"},
+        {"bottom", "Boundaries", "Bottom", "The lower side of the domain.", "bottom", "bottom"},
+        {"back", "Boundaries", "Back", "The far side, z = 0.", "back", "back"},
+        {"front", "Boundaries", "Front", "The near side, z = depth.", "front", "front"},
         {"schemes", "Solution", "Schemes", "How the equations are put on the mesh.", "",
          "schemes"},
         {"relaxation", "Solution", "Relaxation", "How much of each update is kept.", "",

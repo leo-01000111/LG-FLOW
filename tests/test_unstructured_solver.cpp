@@ -356,8 +356,9 @@ TEST(VolumeSolver, Initialize_BoxFromTheConfig_HasItsSizeAndPatches)
     config.set("mesh.Ny", 3);
     for (const std::string side : {"left", "right", "bottom", "top", "back", "front"})
         setPatch(config, side, "WALL");
-    VolumeNavierStokesSolver missing(config);
-    EXPECT_THROW(missing.initialize(), std::invalid_argument);
+    config.set("mesh.Nz", 0);
+    VolumeNavierStokesSolver empty(config);
+    EXPECT_THROW(empty.initialize(), std::invalid_argument);
     config.set("mesh.Nz", 4);
     config.set("mesh.Lz", 0.5);
     VolumeNavierStokesSolver solver(config);

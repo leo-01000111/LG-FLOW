@@ -7,6 +7,7 @@
 #include "ui/SectionPlot.hpp"
 #include "ui/PreferencesDialog.hpp"
 #include "ui/Style.hpp"
+#include "ui/VolumeView.hpp"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -20,6 +21,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QSignalSpy>
+#include <QSlider>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeWidget>
@@ -583,6 +585,65 @@ TEST(AppWindow, Export_AfterARun_WritesReadableFiles)
     EXPECT_TRUE(cells);
     window->selectObject("export");
     EXPECT_NE(window->findChild<QPushButton*>("exportResults"), nullptr);
+}
+
+TEST(AppWindow, CubeCase_AfterARun_ShowsTheVolumeAndItsForces)
+{
+    const auto window = openWindow();
+    ASSERT_TRUE(window->openCase(casesRoot() + "/cube_cavity/case.cfg"));
+    auto* volume = window->findChild<VolumeView*>();
+    auto* flow   = window->findChild<FlowView*>();
+    ASSERT_NE(volume, nullptr);
+    EXPECT_TRUE(volume->isVisible());
+    EXPECT_FALSE(flow->isVisible());
+    EXPECT_TRUE(window->findChild<QPushButton*>("field:w")->isVisible());
+    for (const char* n : {"mesh.Nx", "mesh.Ny", "mesh.Nz"})
+        window->setSetting(n, "6");
+    EXPECT_TRUE(showsText(*window, "6 × 6 × 6 cells"));
+    runSteps(*window, 5);
+
+    auto* forces = window->findChild<QTreeWidget*>("forces");
+    ASSERT_EQ(forces->topLevelItemCount(), 7);  // six walls and the sum
+    EXPECT_FALSE(forces->isColumnHidden(8));
+    EXPECT_EQ(forces->headerItem()->text(1), "Force x, N");
+    std::set<QString> names;
+    for (int k = 0; k < 7; ++k)
+        names.insert(forces->topLevelItem(k)->text(0));
+    EXPECT_TRUE(names.contains("Back wall") && names.contains("Front wall"));
+
+    window->findChild<QPushButton*>("slice:x")->click();
+    EXPECT_EQ(volume->sliceAxis(), 0);
+    window->findChild<QSlider*>("slicePosition")->setValue(50);
+    EXPECT_NEAR(volume->slicePosition(), 0.25, 1e-12);
+
+    QTemporaryDir dir;
+    ASSERT_TRUE(window->exportTo(dir.filePath("out")));
+    EXPECT_TRUE(QFile::exists(dir.filePath("out/result.vtk")));
+    QFile file(dir.filePath("out/forces.csv"));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    EXPECT_TRUE(file.readAll().contains("back"));
+
+    ASSERT_TRUE(window->openCase(casesRoot() + "/channel_flow/case.cfg"));
+    EXPECT_FALSE(volume->isVisible());
+    EXPECT_TRUE(flow->isVisible());
+    EXPECT_FALSE(window->findChild<QPushButton*>("field:w")->isVisible());
+}
+
+TEST(VolumeScene, Render_BoxAlone_IsDrawnAndTurns)
+{
+    if (!VolumeScene::isAvailable())
+        GTEST_SKIP() << "built without VTK";
+    VolumeScene  scene;
+    const Theme  theme = makeTheme(PaletteId::COOL, false);
+    const QImage first = scene.render({200, 150}, theme);
+    if (first.isNull())
+        GTEST_SKIP() << "no OpenGL 3.2 on this computer";
+    EXPECT_EQ(first.size(), QSize(200, 150));
+    scene.turn(40.0, 0.0);
+    const QImage second = scene.render({200, 150}, theme);
+    EXPECT_NE(first, second);
+    scene.resetView();
+    EXPECT_EQ(first, scene.render({200, 150}, theme));
 }
 
 // The times a view update takes on a fine mesh. Printed, with a generous bound.

@@ -28,6 +28,7 @@ add_library(lgflow_app_core STATIC
     core/SettingsTable.hpp
     core/SolverWorker.cpp
     core/SolverWorker.hpp
+    core/VolumeResult.hpp
 )
 target_include_directories(lgflow_app_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
@@ -73,10 +74,31 @@ add_library(lgflow_app_ui STATIC
     ui/Style.hpp
     ui/Updater.cpp
     ui/Updater.hpp
+    ui/VolumeScene.hpp
+    ui/VolumeView.cpp
+    ui/VolumeView.hpp
     ui/WindowFrame.cpp
     ui/WindowFrame.hpp
 )
 target_link_libraries(lgflow_app_ui PUBLIC lgflow_app_core Qt6::Widgets Qt6::Network)
+# The 3D view needs VTK. Our Windows port has only its release libraries, which MSVC cannot mix
+# with a Debug build, so there the stub takes over. Each of the two sources is empty when the
+# other one counts.
+target_sources(lgflow_app_ui PRIVATE ui/VolumeScene.cpp ui/VolumeSceneStub.cpp)
+find_package(VTK 9.1 QUIET COMPONENTS CommonCore CommonDataModel CommonExecutionModel
+                                      CommonMath FiltersCore FiltersFlowPaths FiltersSources
+                                      RenderingCore RenderingOpenGL2)
+if(VTK_FOUND)
+    set(with_vtk "$<NOT:$<AND:$<BOOL:${MSVC}>,$<CONFIG:Debug>>>")
+    foreach(library IN LISTS VTK_LIBRARIES)
+        target_link_libraries(lgflow_app_ui PRIVATE "$<${with_vtk}:${library}>")
+    endforeach()
+    target_compile_definitions(lgflow_app_ui PRIVATE "$<${with_vtk}:LGFLOW_HAS_VTK>")
+    vtk_module_autoinit(TARGETS lgflow_app_ui MODULES ${VTK_LIBRARIES})
+    message(STATUS "LG-Flow: 3D view enabled (VTK ${VTK_VERSION})")
+else()
+    message(STATUS "LG-Flow: VTK not found, so the app has no 3D view")
+endif()
 if(WIN32)
     target_link_libraries(lgflow_app_ui PRIVATE dwmapi shell32 user32)
 endif()

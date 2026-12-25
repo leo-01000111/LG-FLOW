@@ -34,6 +34,15 @@ enum Column
 /// Forces below this share of the largest one are rounding, and shown as 0.
 constexpr double FORCE_NOISE = 1e-9;
 constexpr int    HEAT_COLUMN = 7;  ///< Heat into the fluid, only shown for cases with heat.
+/// Force, friction and pressure in x, y and z; those in z are only shown in 3D.
+constexpr std::array<std::array<int, 3>, 3> FORCE_COLUMNS{{{1, 2, 8}, {3, 4, 9}, {5, 6, 10}}};
+
+/// Force on one wall, or on all, in 2D [N/m] or 3D [N].
+struct ForceRow
+{
+    QString                        name;
+    std::array<Eigen::Vector3d, 3> parts;  ///< Total, friction, pressure.
+};
 
 /// The names the settings tree gives to the walls.
 QString wallName(const std::string& side, const BoundarySet& boundaries)
@@ -45,6 +54,8 @@ QString wallName(const std::string& side, const BoundarySet& boundaries)
                                                                                  : "Top wall";
     if (side == "shape")
         return "Shape";
+    if (side == "back" || side == "front")
+        return side == "back" ? "Back wall" : "Front wall";
     return side == "left" ? "Left wall" : "Right wall";
 }
 }
@@ -87,11 +98,20 @@ QWidget* BottomPane::buildForces()
     m_forces->setRootIsDecorated(false);
     m_forces->setIndentation(0);
     m_forces->setHeaderLabels({"Wall", "Force x, N/m", "Force y, N/m", "Friction x", "Friction y",
-                               "Pressure x", "Pressure y", "Heat, W/m"});
-    m_forces->header()->moveSection(HEAT_COLUMN, 1);  // next to the name
+                               "Pressure x", "Pressure y", "Heat, W/m", "Force z, N", "Friction z",
+                               "Pressure z"});
+    // Each z next to its y, and the heat next to the name.
+    m_forces->header()->moveSection(FORCE_COLUMNS[2][2], FORCE_COLUMNS[2][1] + 1);
+    m_forces->header()->moveSection(m_forces->header()->visualIndex(FORCE_COLUMNS[1][2]),
+                                    FORCE_COLUMNS[1][1] + 1);
+    m_forces->header()->moveSection(m_forces->header()->visualIndex(FORCE_COLUMNS[0][2]),
+                                    FORCE_COLUMNS[0][1] + 1);
+    m_forces->header()->moveSection(m_forces->header()->visualIndex(HEAT_COLUMN), 1);
+    for (const auto& columns : FORCE_COLUMNS)
+        m_forces->hideColumn(columns[2]);
     m_forces->hideColumn(HEAT_COLUMN);
     m_forces->headerItem()->setToolTip(
-        0, "Force of the fluid on each wall, per metre of depth. Pressure counts from 0 at the "
+        0, "Force of the fluid on each wall, in 2D per metre of depth. Pressure counts from 0 at the "
            "outlet. In a closed box its level is arbitrary, so only the sum over all walls "
            "has a meaning.");
     m_forces->header()->setStretchLastSection(false);
@@ -102,16 +122,41 @@ QWidget* BottomPane::buildForces()
 void BottomPane::setForces(const FlowSnapshot* snapshot)
 {
     // Rows are kept while the run goes on, so that a selection stays.
-    std::vector<WallForce> rows;
-    if (snapshot && snapshot->step > 0 && !snapshot->forces.empty())
+    std::vector<ForceRow> rows;
+    const bool volume = snapshot && snapshot->volume;
+    const auto add    = [&rows](const QString& name, const auto& force) {
+        ForceRow row{name, {}};
+        std::size_t part = 0;
+        for (const auto& vector : {force.total(), force.viscous, force.pressure})
+        {
+            row.parts[part].setZero();
+            row.parts[part++].head(vector.size()) = vector;
+        }
+        rows.push_back(std::move(row));
+    };
+    if (snapshot && snapshot->step > 0)
     {
-        rows = snapshot->forces;
-        rows.push_back(sumWallForces(snapshot->forces));
+        for (const WallForce& force : snapshot->forces)
+            add(wallName(force.wall, snapshot->boundaries), force);
+        if (volume)
+            for (const WallForceIn<3>& force : snapshot->volume->forces)
+                add(wallName(force.wall, snapshot->boundaries), force);
+    }
+    if (!rows.empty())
+    {
+        ForceRow sum{"All walls", {}};
+        for (std::size_t part = 0; part < sum.parts.size(); ++part)
+        {
+            sum.parts[part].setZero();
+            for (const ForceRow& row : rows)
+                sum.parts[part] += row.parts[part];
+        }
+        rows.push_back(std::move(sum));
     }
     double largest = 0.0;
-    for (const WallForce& force : rows)
-        largest = std::max({largest, force.pressure.cwiseAbs().maxCoeff(),
-                            force.viscous.cwiseAbs().maxCoeff()});
+    for (const ForceRow& row : rows)
+        for (const Eigen::Vector3d& part : row.parts)
+            largest = std::max(largest, part.cwiseAbs().maxCoeff());
     const int count = static_cast<int>(rows.size());
     while (m_forces->topLevelItemCount() > count)
         delete m_forces->takeTopLevelItem(count);
@@ -119,20 +164,22 @@ void BottomPane::setForces(const FlowSnapshot* snapshot)
         m_forces->addTopLevelItem(makeOwned<QTreeWidgetItem>());
     for (int k = 0; k < count; ++k)
     {
-        const WallForce&      force = rows[static_cast<std::size_t>(k)];
-        const Eigen::Vector2d total = force.total();
-        QTreeWidgetItem*      item  = m_forces->topLevelItem(k);
-        item->setText(0, k == count - 1 ? QString("All walls")
-                                       : wallName(force.wall, snapshot->boundaries));
-        const std::array<double, 6> values{total.x(),           total.y(),
-                                           force.viscous.x(),   force.viscous.y(),
-                                           force.pressure.x(),  force.pressure.y()};
-        for (std::size_t c = 0; c < values.size(); ++c)
-            item->setText(static_cast<int>(c) + 1,
-                          std::abs(values[c]) < FORCE_NOISE * largest
-                              ? QString("0")
-                              : QString::number(values[c], 'g', 5));
+        const ForceRow&  row  = rows[static_cast<std::size_t>(k)];
+        QTreeWidgetItem* item = m_forces->topLevelItem(k);
+        item->setText(0, row.name);
+        for (std::size_t part = 0; part < row.parts.size(); ++part)
+            for (std::size_t axis = 0; axis < 3; ++axis)
+            {
+                const double value = row.parts[part][static_cast<Eigen::Index>(axis)];
+                item->setText(FORCE_COLUMNS[part][axis], std::abs(value) < FORCE_NOISE * largest
+                                                             ? QString("0")
+                                                             : QString::number(value, 'g', 5));
+            }
     }
+    for (const auto& columns : FORCE_COLUMNS)
+        m_forces->setColumnHidden(columns[2], !volume);
+    m_forces->headerItem()->setText(1, volume ? "Force x, N" : "Force x, N/m");
+    m_forces->headerItem()->setText(2, volume ? "Force y, N" : "Force y, N/m");
 
     const bool heated = snapshot && !snapshot->heat.empty() && count > 0;
     m_forces->setColumnHidden(HEAT_COLUMN, !heated);

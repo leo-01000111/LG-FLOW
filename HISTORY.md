@@ -1322,3 +1322,15 @@ Rules:
   - Tried on Windows with test installers 9.0.0 and 9.1.0 from a local server: update now, update on
     close, and a second open window. Not tried: a copy installed for all users.
   - The 3D view will use VTK.
+
+## 2026-12-25 (Europe/Warsaw) - 3D View in the App
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - The app opens, edits and runs 3D boxes. `VolumeScene` draws them with VTK into an image that
+    an ordinary widget paints, so the window needs no OpenGL of its own. One redraw of the cube
+    with 24 cells per side takes about 13 ms.
+  - VTK comes from an overlay port with four modules, release only. A build without VTK, or with
+    MSVC in Debug, uses `VolumeSceneStub.cpp`: the case runs and exports, but has no picture.
+- Risks/TODOs:
+  - 3D mesh files are refused in the app. VTK adds 71 MB of DLLs before compression.

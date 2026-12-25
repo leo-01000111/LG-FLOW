@@ -45,7 +45,7 @@ struct SettingObject
     QString group;        ///< Tree heading.
     QString name;
     QString description;
-    QString side;         ///< Boundary patch name (left, right, bottom, top) or empty.
+    QString side;         ///< Boundary patch name (left, right, bottom, top, back, front) or empty.
     QString icon;         ///< Icon name understood by the UI.
 };
 

@@ -10,6 +10,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.6.0.
 
 - The app looks for a new version once a day and can install it, on Windows, right away or when it
   closes. Can be turned off in Preferences.
+- 3D cases in the app: a box with six sides, and a 3D view with a slice that can be moved,
+  streamlines, the mesh and the forces on all walls. `mesh.dimensions` in the Domain settings.
 
 ## [0.6.0] - 2026-12-25
 

@@ -11,12 +11,54 @@
 #include <iomanip>
 #include <stdexcept>
 
+namespace
+{
+void writeHistory(const QString& folder, const std::vector<std::array<double, 3>>& residuals)
+{
+    const QString history = QDir(folder).filePath("history.csv");
+    std::ofstream out{std::filesystem::path(history.toStdWString())};
+    out << "iter,vel_residual,cont_residual,pressure_residual\n"
+        << std::scientific << std::setprecision(8);
+    for (std::size_t k = 0; k < residuals.size(); ++k)
+        out << k + 1 << ',' << residuals[k][0] << ',' << residuals[k][1] << ',' << residuals[k][2]
+            << '\n';
+    out.close();
+    if (!out)
+        throw std::runtime_error("Cannot write '" + history.toStdString() + "'");
+}
+
+std::filesystem::path forcesFile(const QString& folder)
+{
+    return QDir(folder).filePath("forces.csv").toStdWString();
+}
+}  // namespace
+
 void exportResults(const QString& folder, const FlowSnapshot& snapshot,
                    const std::vector<std::array<double, 3>>& residuals, const QString& format)
 {
     VTKWriter writer(VTKWriter::parseFormat(format.toStdString()));
     if (!QDir().mkpath(folder))
         throw std::runtime_error("Cannot create the folder '" + folder.toStdString() + "'");
+
+    if (snapshot.volume)
+    {
+        const VolumeResult& result = *snapshot.volume;
+        const VolumeMesh&   mesh   = *result.mesh;
+        UnstructuredField<double, VolumeMesh>          pressure(mesh, 0.0);
+        UnstructuredField<Eigen::Vector3d, VolumeMesh> velocity(mesh, Eigen::Vector3d::Zero());
+        for (int c = 0; c < mesh.numCells(); ++c)
+        {
+            const auto k        = static_cast<std::size_t>(c);
+            pressure[CellId{c}] = result.pressure.at(k);
+            velocity[CellId{c}] = {result.velocity[0].at(k), result.velocity[1].at(k),
+                                   result.velocity[2].at(k)};
+        }
+        writer.write(QDir(folder).filePath("result.vtk").toLocal8Bit().toStdString(), mesh,
+                     pressure, velocity);
+        writeHistory(folder, residuals);
+        writeWallForces(forcesFile(folder), result.forces);
+        return;
+    }
 
     Mesh mesh;
     mesh.load(snapshot.nx, snapshot.ny, snapshot.lx, snapshot.ly);
@@ -34,19 +76,8 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
     writer.write(QDir(folder).filePath("result.vtu").toLocal8Bit().toStdString(), mesh, pressure,
                  velocity, snapshot.t.empty() ? nullptr : &temperature);
 
-    const QString history = QDir(folder).filePath("history.csv");
-    std::ofstream out{std::filesystem::path(history.toStdWString())};
-    out << "iter,vel_residual,cont_residual,pressure_residual\n"
-        << std::scientific << std::setprecision(8);
-    for (std::size_t k = 0; k < residuals.size(); ++k)
-        out << k + 1 << ',' << residuals[k][0] << ',' << residuals[k][1] << ',' << residuals[k][2]
-            << '\n';
-    out.close();
-    if (!out)
-        throw std::runtime_error("Cannot write '" + history.toStdString() + "'");
-
-    writeWallForces(std::filesystem::path(QDir(folder).filePath("forces.csv").toStdWString()),
-                    snapshot.forces);
+    writeHistory(folder, residuals);
+    writeWallForces(forcesFile(folder), snapshot.forces);
     if (!snapshot.heat.empty())
         writeWallHeat(std::filesystem::path(QDir(folder).filePath("heat.csv").toStdWString()),
                       snapshot.heat);

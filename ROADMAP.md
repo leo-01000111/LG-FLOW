@@ -201,7 +201,8 @@ are not planned.
       and forces.
 - [ ] **Heat, turbulence and wall layers in 3D**, with the benchmarks of stages 1 to 3. **L**
 - [ ] **Several cores** for assembly, gradients and the linear solvers. **M**
-- [ ] **3D view** in the app, with VTK (BSD licence [8], chosen 2026-12-25). **L**
+- [ ] **3D view** in the app, with VTK (BSD licence [8]). Boxes since 2026-12-25: slice,
+      streamlines, mesh, selected side. Open: 3D mesh files, picking sides in the view. **M**
 
 ### To decide
 

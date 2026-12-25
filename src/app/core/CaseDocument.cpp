@@ -201,10 +201,30 @@ bool CaseDocument::isEdited(const QString& key) const
 
 bool CaseDocument::hasEdits() const { return !m_edits.empty(); }
 
+bool CaseDocument::is3D() const { return value("mesh.dimensions").trimmed() == "3"; }
+
+bool CaseDocument::isShown(const SettingObject& object) const
+{
+    if (object.id == "back" || object.id == "front")
+        return is3D();
+    // The 3D solver has no heat and no shapes yet, and a section is a line in a plane.
+    return !is3D() || (object.id != "shape" && object.id != "heat" && object.id != "section");
+}
+
 bool CaseDocument::isVisible(const Setting& setting) const
 {
+    for (const SettingObject& object : SettingsTable::objects())
+        if (object.id == setting.objectId && !isShown(object))
+            return false;
+    if (setting.key == "mesh.Nz" || setting.key == "mesh.Lz")
+        return is3D();
+    if (is3D() && (setting.key == "mesh.wall_cell" || setting.key == "solver.turbulence"))
+        return false;
     const bool vx = setting.key.endsWith(".value_x");
     const bool vy = setting.key.endsWith(".value_y");
+    const bool vz = setting.key.endsWith(".value_z");
+    if (vz && !is3D())
+        return false;
     const QString shape    = value("shape.type").toLower();
     const bool    hasShape = shape != "none" && !shape.isEmpty();
     if (setting.key.startsWith("shape.") && setting.key != "shape.type")
@@ -259,7 +279,7 @@ bool CaseDocument::isVisible(const Setting& setting) const
     if (setting.key.startsWith("solver.max_cfl")
         || setting.key == "solver.pressure_corrections_per_step")
         return !unstructured;
-    if (!vx && !vy)
+    if (!vx && !vy && !vz)
         return true;
     const auto type = parseType(value("bc." + setting.objectId + ".type"));
     if (type == BoundaryType::WALL || type == BoundaryType::INLET)
@@ -283,15 +303,15 @@ QString CaseDocument::problem(const Setting& setting) const
         if (length > 0.0 && (at < 0.0 || at > length))
             return QString("Must lie inside the domain, 0 to %1 m.").arg(length);
     }
-    const bool hasShape = ShapeMesher::hasShape(toConfig());
+    const bool hasShape = !is3D() && ShapeMesher::hasShape(toConfig());
     if (setting.key == "solver.convection_scheme")
     {
         const QString scheme = current.toLower();
         const bool unstructured = usesUnstructured();
         if (unstructured && scheme != "upwind" && scheme != "linear_upwind")
-            return "With a shape, heat or turbulence, use Upwind or Linear upwind.";
+            return "In 3D or with a shape, heat or turbulence, use Upwind or Linear upwind.";
         if (!unstructured && scheme == "linear_upwind")
-            return "Linear upwind needs a shape, heat or turbulence. Use Van Leer for second order.";
+            return "Linear upwind needs 3D, a shape, heat or turbulence. Use Van Leer for second order.";
     }
     if (setting.key == "solver.turbulence" && isTurbulent())
     {
@@ -323,6 +343,13 @@ QString CaseDocument::problem(const Setting& setting) const
             QString message = QString::fromStdString(e.what()).section(": ", 1);
             return message.left(1).toUpper() + message.mid(1) + ".";
         }
+    }
+    if (is3D() && setting.key.startsWith("bc.") && setting.key.endsWith(".type"))
+    {
+        if (!parseType(current))
+            return "Choose what this side is. In 3D every side needs a type.";
+        if (parseType(current) == BoundaryType::PARABOLIC_INLET)
+            return "A parabolic inlet only works in 2D. Use an inlet.";
     }
     if (setting.key.endsWith(".type")
         && parseType(current) == BoundaryType::PARABOLIC_INLET
@@ -420,7 +447,8 @@ QString CaseDocument::objectTag(const SettingObject& object) const
     {
         const double u = number("bc." + object.side + ".value_x");
         const double v = number("bc." + object.side + ".value_y");
-        return std::abs(u) > 0.0 || std::abs(v) > 0.0 ? "Moving wall" : "Wall";
+        const double w = is3D() ? number("bc." + object.side + ".value_z") : 0.0;
+        return std::hypot(u, v, w) > 0.0 ? "Moving wall" : "Wall";
     }
     const Setting* setting = SettingsTable::find("bc." + object.side + ".type");
     for (const Choice& c : setting->choices)
@@ -446,6 +474,16 @@ double CaseDocument::largestBoundarySpeed() const
         else if (c.type == BoundaryType::PARABOLIC_INLET)
             speed = std::max(speed, std::abs(c.u));  // mean speed
     }
+    if (is3D())
+        for (const char* side : {"left", "right", "bottom", "top", "back", "front"})
+        {
+            const QString prefix = QString("bc.") + side + ".";
+            const auto    type   = parseType(value(prefix + "type"));
+            if (type == BoundaryType::WALL || type == BoundaryType::INLET)
+                speed = std::max(speed, std::hypot(number(prefix + "value_x"),
+                                                   number(prefix + "value_y"),
+                                                   number(prefix + "value_z")));
+        }
     return speed;
 }
 
@@ -459,7 +497,7 @@ QString CaseDocument::derived(const QString& key) const
     if (!(nx > 0 && ny > 0 && lx > 0 && ly > 0))
         return "–";
     if (key == "=cells")
-        return QString::number(static_cast<qint64>(nx * ny));
+        return QString::number(static_cast<qint64>(nx * ny * (is3D() ? number("mesh.Nz") : 1.0)));
     if (key == "=aspect")
         return shortNumber((lx / nx) / (ly / ny));
     if (key == "=peclet")
@@ -517,7 +555,7 @@ bool CaseDocument::isTurbulent() const
 bool CaseDocument::usesUnstructured() const
 {
     const QString shape = value("shape.type").toLower();
-    return hasHeat() || isTurbulent() || (shape != "none" && !shape.isEmpty());
+    return is3D() || hasHeat() || isTurbulent() || (shape != "none" && !shape.isEmpty());
 }
 
 std::optional<double> CaseDocument::givenTemperature(const QString& object) const

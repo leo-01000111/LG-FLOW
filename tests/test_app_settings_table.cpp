@@ -16,11 +16,18 @@ bool onlyUnstructured(const Setting& s)
            || s.key == "mesh.wall_cell" || s.key.startsWith("turbulence.");
 }
 
+/// Keys that only a 3D case has.
+bool only3D(const Setting& s)
+{
+    return s.key == "mesh.dimensions" || s.key == "mesh.Lz" || s.key == "mesh.Nz"
+           || s.objectId == "back" || s.objectId == "front" || s.key.endsWith(".value_z");
+}
+
 /// Keys read by the NavierStokesSolver constructor or initialize().
 bool readBySolver(const Setting& s)
 {
     return !s.view && s.type != SettingType::DERIVED && s.key != "case.title"
-           && s.key != "output.dir" && s.key != "solver.max_iter" && !onlyUnstructured(s);
+           && s.key != "output.dir" && s.key != "solver.max_iter" && !onlyUnstructured(s) && !only3D(s);
 }
 
 /// A config that reaches every key: a wall on each side.
@@ -29,6 +36,23 @@ Config walls()
     Config config;
     for (const char* side : {"left", "right", "bottom", "top"})
         config.set<std::string>(std::string("bc.") + side + ".type", "WALL");
+    return config;
+}
+
+void constructBox(const Config& config)
+{
+    VolumeNavierStokesSolver solver(config);
+    solver.initialize();
+}
+
+Config wallsOfABox()
+{
+    Config config = walls();
+    config.set("mesh.dimensions", 3);
+    config.set<std::string>("bc.back.type", "WALL");
+    config.set<std::string>("bc.front.type", "WALL");
+    for (const char* axis : {"x", "y", "z"})
+        config.set(std::string("mesh.N") + axis, 4);
     return config;
 }
 
@@ -54,6 +78,18 @@ TEST(SettingsTable, Settings_EveryDefaultAndChoice_IsAcceptedByTheSolver)
                 continue;  // an empty value means the key is left out
             Config config = walls();
             config.set<std::string>(s.key.toStdString(), value.toStdString());
+            if (only3D(s))
+            {
+                Config box = wallsOfABox();
+                if (s.key != "mesh.dimensions")
+                    box.set<std::string>(s.key.toStdString(), value.toStdString());
+                if (value == "PARABOLIC_INLET")
+                    EXPECT_THROW(constructBox(box), std::invalid_argument);
+                else
+                    EXPECT_NO_THROW(constructBox(box)) << s.key.toStdString();
+                EXPECT_TRUE(SettingsTable::validate(s, value).isEmpty()) << s.key.toStdString();
+                continue;
+            }
             if (onlyUnstructured(s) || value == "linear_upwind" || value == "SA" || value == "SST")
             {
                 EXPECT_NO_THROW(UnstructuredNavierStokesSolver{config}) << s.key.toStdString();

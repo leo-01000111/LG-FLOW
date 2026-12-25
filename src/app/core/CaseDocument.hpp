@@ -69,6 +69,9 @@ public:
     /** @brief False for boundary values that the boundary type ignores. */
     [[nodiscard]] bool isVisible(const Setting& setting) const;
 
+    /** @brief False for tree entries that do not exist in 2D, or not yet in 3D. */
+    [[nodiscard]] bool isShown(const SettingObject& object) const;
+
     /** @brief Empty when the value is acceptable, else what to do. */
     [[nodiscard]] QString problem(const Setting& setting) const;
 
@@ -108,18 +111,23 @@ public:
     /** @brief Boundary conditions of the current values. */
     [[nodiscard]] BoundarySet boundaries() const;
 
+    /** @brief Largest speed prescribed on a boundary; the mean one of a parabolic inlet [m/s]. */
+    [[nodiscard]] double largestBoundarySpeed() const;
+
     /** @brief True if the case uses a turbulence model. */
     [[nodiscard]] bool isTurbulent() const;
+
+    /** @brief True for a case in three dimensions. */
+    [[nodiscard]] bool is3D() const;
 
     /** @brief True if the case solves for the temperature. */
     [[nodiscard]] bool hasHeat() const;
 
 private:
     [[nodiscard]] double number(const QString& key) const;
-    [[nodiscard]] double largestBoundarySpeed() const;
     /// Height of the shape, or of the domain without one [m].
     [[nodiscard]] double characteristicSize() const;
-    /// The unstructured solver runs this case: it has a shape or heat.
+    /// The unstructured solver runs this case: it is 3D, or has a shape, heat or turbulence.
     [[nodiscard]] bool usesUnstructured() const;
     /// Given temperature of a side or the shape; none where it is not given.
     [[nodiscard]] std::optional<double> givenTemperature(const QString& object) const;

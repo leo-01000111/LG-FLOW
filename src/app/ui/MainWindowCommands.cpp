@@ -108,6 +108,8 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     command("Show speed", press("field:speed"), "field velocity magnitude");
     command("Show horizontal velocity, u", press("field:u"), "field");
     command("Show vertical velocity, v", press("field:v"), "field");
+    if (m_document.is3D())
+        command("Show velocity to the front, w", press("field:w"), "field");
     command("Show pressure", press("field:pressure"), "field");
     command("Show vorticity", press("field:vorticity"), "field rotation curl");
     command("Show or hide vectors", press("vectors"), "arrows velocity");
@@ -149,6 +151,8 @@ std::vector<SearchEntry> MainWindow::searchEntries()
 
     for (const SettingObject& object : SettingsTable::objects())
     {
+        if (!m_document.isShown(object))
+            continue;
         const QString id = object.id;
         entries.push_back({m_document.objectName(object), "Object", {}, {},
                            object.name + ' ' + object.group,

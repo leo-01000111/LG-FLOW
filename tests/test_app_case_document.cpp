@@ -5,6 +5,8 @@
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
 
+#include <cmath>
+
 namespace
 {
 const QString CAVITY = QString(LGFLOW_SOURCE_DIR) + "/cases/lid_driven_cavity/case.cfg";
@@ -187,4 +189,43 @@ TEST(CaseDocument, Turbulence_WithHeat_IsAProblem)
     document.setValue("solver.time_scheme", "bdf2");
     ASSERT_EQ(document.blockingProblems().size(), 1u);
     EXPECT_EQ(document.blockingProblems()[0].setting->key, "solver.turbulence");
+}
+
+TEST(CaseDocument, Dimensions_3D_ShowsTheThirdDirectionAndHidesWhatIsMissing)
+{
+    CaseDocument document = cavity();
+    const auto visible = [&](const char* key) {
+        return document.isVisible(*SettingsTable::find(key));
+    };
+    EXPECT_FALSE(visible("mesh.Nz"));
+    EXPECT_FALSE(visible("bc.back.type"));
+    EXPECT_FALSE(visible("bc.top.value_z"));
+    EXPECT_TRUE(visible("heat.enabled"));
+
+    document.setValue("mesh.dimensions", "3");
+    EXPECT_TRUE(document.is3D());
+    EXPECT_TRUE(visible("mesh.Nz"));
+    EXPECT_TRUE(visible("bc.back.type"));
+    EXPECT_TRUE(visible("bc.top.value_z"));
+    EXPECT_FALSE(visible("heat.enabled"));
+    EXPECT_FALSE(visible("shape.type"));
+    EXPECT_FALSE(visible("solver.turbulence"));
+
+    for (const char* side : {"back", "front"})
+        document.setValue(QString("bc.%1.type").arg(side), "PARABOLIC_INLET");
+    EXPECT_FALSE(document.problem(*SettingsTable::find("bc.back.type")).isEmpty());
+    for (const char* side : {"back", "front"})
+        document.setValue(QString("bc.%1.type").arg(side), "WALL");
+    EXPECT_TRUE(document.problem(*SettingsTable::find("bc.back.type")).isEmpty());
+    document.setValue("bc.top.value_z", "1");
+    EXPECT_NEAR(document.largestBoundarySpeed(), std::sqrt(2.0), 1e-12);
+}
+
+TEST(CaseDocument, Load_ShippedCube_HasNoProblems)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/cube_cavity/case.cfg");
+    EXPECT_TRUE(document.is3D());
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_EQ(document.value("=re"), "100");
 }

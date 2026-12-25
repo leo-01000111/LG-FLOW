@@ -25,6 +25,7 @@ laminar flow in 3D.
 | [Gmsh](https://gmsh.info) | 4.x | Meshes around shapes (optional) |
 | [GoogleTest](https://github.com/google/googletest) | no minimum set in `find_package` | Unit tests (required by the build) |
 | [Qt](https://www.qt.io) | 6.8 or newer, Widgets and Network | Desktop app (`lgflow_app`), optional |
+| [VTK](https://vtk.org) | 9.1 or newer | 3D view of the desktop app, optional |
 | [SFML](https://www.sfml-dev.org) | 3.x | Older GUI (`lgflow_ui`), optional |
 
 The compiler versions in the table are the ones the project was developed
@@ -57,6 +58,8 @@ C:\vcpkg\bootstrap-vcpkg.bat
 C:\vcpkg\vcpkg.exe install eigen3:x64-windows gtest:x64-windows
 # Optional, for cases with a shape (run from FlowCore; the port of vcpkg cannot mesh)
 C:\vcpkg\vcpkg.exe install gmsh:x64-windows --overlay-ports=packaging/vcpkg
+# Optional, for the 3D view of the app; takes a while to build
+C:\vcpkg\vcpkg.exe install vtk:x64-windows --overlay-ports=packaging/vcpkg
 ```
 
 <!-- TODO: author to confirm the SFML 3 install route (vcpkg port name and version, Linux and macOS packages). -->
@@ -734,7 +737,7 @@ unstructured solver or the turbulence cases.
 | `cases/lid_driven_cavity/case_validate.cfg` | structured | 32 x 32 cavity with validation thresholds |
 | `cases/channel_flow/case.cfg` | structured | 64 x 16 plane channel, Re = 100 (based on mean velocity and height), `PARABOLIC_INLET` on the left, `OUTLET` on the right |
 | `cases/flat_plate/case.cfg` | unstructured | Turbulent boundary layer, 5 million per metre |
-| `cases/cube_cavity/case.cfg` | unstructured, 3D | Cube with a moving lid, Re = 100, 24 cells per side. `lgflow` only |
+| `cases/cube_cavity/case.cfg` | unstructured, 3D | Cube with a moving lid, Re = 100, 24 cells per side |
 | `cases/airfoil/case.cfg` | unstructured | Turbulent flow around a NACA 0012 at Re = 1 million |
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |

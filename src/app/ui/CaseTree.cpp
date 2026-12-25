@@ -14,7 +14,8 @@ enum Role
     TAG,
     FIX,
     EDITED,
-    SEARCH
+    SEARCH,
+    SHOWN  ///< The case has this object.
 };
 
 constexpr int ROW_HEIGHT = 26;
@@ -183,6 +184,7 @@ void CaseTree::refresh(const CaseDocument& document)
                     text += ' ' + document.label(s) + ' ' + s.key;
                 }
                 item->setText(0, document.objectName(object));
+                item->setData(0, SHOWN, document.isShown(object));
                 item->setData(0, TAG, document.objectTag(object));
                 item->setData(0, FIX, fix);
                 item->setData(0, EDITED, edited);
@@ -213,7 +215,7 @@ void CaseTree::applyFilter()
         for (int k = 0; k < group->childCount(); ++k)
         {
             QTreeWidgetItem* item = group->child(k);
-            const bool show = (m_filter.isEmpty()
+            const bool show = item->data(0, SHOWN).toBool() && (m_filter.isEmpty()
                                || item->data(0, SEARCH).toString().contains(m_filter,
                                                                             Qt::CaseInsensitive))
                               && (!m_editedOnly || item->data(0, EDITED).toBool());
