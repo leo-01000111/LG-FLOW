@@ -554,9 +554,10 @@ void MainWindow::updateStatus()
         mesh += " × " + m_document.value("mesh.Nz");
     mesh += " cells";
     // The mesh around a shape is known once the solver has made it.
-    if (m_snapshot && m_snapshot->meshEdges && m_snapshot->meshCells > 0)
+    if (m_snapshot && m_snapshot->meshCells > 0
+        && (m_snapshot->meshEdges || m_document.hasShape()))
         mesh = QString("%1 cells shown").arg(m_snapshot->meshCells);
-    else if (!m_document.shapeOutline().empty() && !m_document.is3D())
+    else if (m_document.hasShape())
         mesh += " before refining";
     m_meshLabel->setText(meshOk ? mesh : QString("Mesh –"));
     // With a result on screen, the Reynolds number it was computed at.

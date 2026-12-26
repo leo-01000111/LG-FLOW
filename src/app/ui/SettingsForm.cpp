@@ -208,7 +208,8 @@ void SettingsForm::rebuild()
         {
             row.combo = makeOwned<ComboBox>();
             for (const Choice& c : setting.choices)
-                row.combo->addItem(c.label, c.value);
+                if (m_document.offers(setting, c.value) || m_document.value(setting.key) == c.value)
+                    row.combo->addItem(c.label, c.value);
             row.combo->setFocusPolicy(Qt::StrongFocus);
             row.combo->installEventFilter(this);
             connect(row.combo, &QComboBox::activated, this,
@@ -359,7 +360,9 @@ void SettingsForm::chooseFile(const QString& key)
     const QFileInfo now(QFileInfo(m_document.path()).dir(), m_document.value(key));
     const QString   path = QFileDialog::getOpenFileName(
         this, "Choose a file", now.absolutePath(),
-        key == "mesh.file" ? "Gmsh meshes (*.msh)" : "Text files (*.txt *.dat *.csv);;All files (*)");
+        key == "mesh.file"     ? "Gmsh meshes (*.msh)"
+        : m_document.is3D() ? "STL files (*.stl)"
+                               : "Text files (*.txt *.dat *.csv);;All files (*)");
     if (path.isEmpty())
         return;
     emit changeRequested(key, path);

@@ -1,6 +1,7 @@
 #include "core/CaseDocument.hpp"
 #include "mesh/ShapeMesher.hpp"
 
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
@@ -208,7 +209,7 @@ TEST(CaseDocument, Dimensions_3D_ShowsTheThirdDirectionAndHidesWhatIsMissing)
     EXPECT_TRUE(visible("bc.back.type"));
     EXPECT_TRUE(visible("bc.top.value_z"));
     EXPECT_TRUE(visible("heat.enabled"));
-    EXPECT_FALSE(visible("shape.type"));
+    EXPECT_TRUE(visible("shape.type"));
     EXPECT_TRUE(visible("solver.turbulence"));
     EXPECT_TRUE(visible("mesh.wall_cell"));
 
@@ -310,4 +311,62 @@ TEST(CaseDocument, Reynolds_TiltedAerofoil_UsesTheChord)
     document.setValue("shape.angle", "-8");
     EXPECT_NEAR(document.value("=re").toDouble() / 1e6, 1.0, 0.001);
     EXPECT_LT(document.characteristicSize(), 0.25);  // its height
+}
+
+TEST(CaseDocument, StlShape_ShippedDoughnut_IsPartOfTheSurface)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/doughnut/case.cfg");
+    ASSERT_NE(document.surface(), nullptr);
+    const auto* body = document.surface()->find("shape");
+    ASSERT_NE(body, nullptr);
+    EXPECT_EQ(body->kind, VolumeSurface::Kind::BODY);
+    EXPECT_EQ(document.surface()->sides().size(), 7u);
+    EXPECT_NEAR(document.value("=re").toDouble(), 136.0, 1.0);
+    EXPECT_TRUE(document.isVisible(*document.find("shape.angle_x")));
+    EXPECT_TRUE(document.offers(*document.find("shape.type"), "stl"));
+    EXPECT_FALSE(document.offers(*document.find("shape.type"), "circle"));
+    if (ShapeMesher::isAvailable())
+        EXPECT_TRUE(document.problems().empty());
+
+    const auto middle = [&] {
+        const auto box = document.surface()->bodyBox();
+        return box ? 0.5 * (box->first.x() + box->second.x()) : 0.0;
+    };
+    EXPECT_NEAR(middle(), 2.5, 1e-9);
+    document.setValue("shape.x", "3.5");
+    EXPECT_NEAR(middle(), 3.5, 1e-9);
+}
+
+TEST(CaseDocument, StlShape_UnusableSettings_AreProblems)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/doughnut/case.cfg");
+    const Setting& type = *document.find("shape.type");
+    document.setValue("shape.scale", "1");  // half a kilometre wide
+    EXPECT_TRUE(document.problem(type).contains("inside the domain")) << document.problem(type).toStdString();
+    document.setValue("shape.scale", "0.001");
+    document.setValue("shape.file", "nothing.stl");
+    EXPECT_TRUE(document.problem(type).contains("cannot be opened"));
+    document.setValue("shape.type", "circle");
+    EXPECT_TRUE(document.problem(type).contains("STL"));
+    document.setValue("shape.type", "stl");
+    document.setValue("mesh.dimensions", "2");
+    EXPECT_FALSE(document.problem(type).isEmpty());
+}
+
+TEST(CaseDocument, StlShape_FolderWithAnyLetters_IsFound)
+{
+    QTemporaryDir dir;
+    const QString folder = dir.filePath(QString::fromUtf8("Łódź 風"));
+    ASSERT_TRUE(QDir().mkpath(folder));
+    const QString cases = QString(LGFLOW_SOURCE_DIR) + "/cases/doughnut/";
+    ASSERT_TRUE(QFile::copy(cases + "case.cfg", folder + "/case.lgflow"));
+    ASSERT_TRUE(QFile::copy(cases + "doughnut.stl", folder + "/doughnut.stl"));
+    CaseDocument document;
+    document.load(folder + "/case.lgflow");
+    ASSERT_NE(document.surface(), nullptr);
+    EXPECT_NE(document.surface()->find("shape"), nullptr);
 }

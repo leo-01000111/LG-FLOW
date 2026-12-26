@@ -10,6 +10,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.8.0.
 
 - 3D mesh files from Gmsh in the app: choose one under Mesh, and its sides appear in the tree. The
   example `cases/sphere` is compared with the measured drag of a sphere.
+- Solids from STL files in 3D (`shape.type = stl`), in `lgflow` and the app. The mesh around them is
+  made with Gmsh. The example `cases/doughnut`.
 - Write a report, under Export: one page with the pictures, residuals, forces and settings of a run.
 - Cases can end in `.lgflow`, and the installer links them to the app: a double-click opens them.
   `.cfg` files still work, and `lgflow` reads both.
@@ -17,12 +19,15 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.8.0.
 
 ### Changed
 
+- A 3D case with a 2D shape is refused. The shape used to be ignored.
 - `lgflow` also looks for `mesh.file` beside the case file.
 - The Reynolds number of an outline uses its chord instead of its height, so the aerofoil example
   shows 1 million however it is tilted.
 
 ### Fixed
 
+- On Windows a case did not find its outline or mesh file in a folder with a letter outside the
+  system's own alphabet in its name, such as a Polish user name on an English system.
 - The app showed the size of the starting grid as the number of cells of a mesh around a shape.
 - The app showed a Reynolds number of 0 for heated 3D cases, where it now has the Rayleigh number.
 

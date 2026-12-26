@@ -169,7 +169,8 @@ void MainWindow::recordRun(bool failed)
                                     m_snapshot->meshEdges != nullptr});
     }
     // A mesh around a shape has far more cells than the grid it starts from.
-    if (m_snapshot && !m_snapshot->volume && m_snapshot->meshEdges && m_snapshot->meshCells > 0)
+    if (m_snapshot && m_snapshot->meshCells > 0
+        && (m_snapshot->volume ? m_document.hasShape() : m_snapshot->meshEdges != nullptr))
         record.mesh = QString("%1 cells").arg(m_snapshot->meshCells);
     m_shownRun = record.number;
     m_dock->say(QString("Run %1: %2 after %3 steps, residual %4%5")

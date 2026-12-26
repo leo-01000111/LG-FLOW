@@ -309,7 +309,21 @@ Instead of a mesh file, a case can describe a shape in the rectangular domain
 | `shape.refinement` | `4` | How many times smaller the cells at the shape are than `mesh.Lx / mesh.Nx` |
 
 The patches are `left`, `right`, `bottom`, `top` and `shape`, which is a wall unless
-`bc.shape.type` says otherwise. `cases/cylinder` has two examples. The desktop app runs
+`bc.shape.type` says otherwise. `cases/cylinder` has two examples.
+
+In 3D the shape comes from an STL file, text or binary, and tetrahedra fill the box around it:
+
+| Key | Default | Description |
+|---|---|---|
+| `shape.type` | `none` | `none` or `stl` |
+| `shape.file`, `shape.scale` | none, `1` | STL file, here or beside the case file, and a factor; files in millimetres need `0.001` |
+| `shape.x`, `shape.y`, `shape.z` | middle of the domain | Where the middle of the solid goes [m] |
+| `shape.angle_x`, `shape.angle_y`, `shape.angle` | `0` | Rotation about x, then y, then z [degrees] |
+| `shape.refinement` | `4` | How many times smaller the cells at the solid are than those of the grid `mesh.Nx`, `mesh.Ny`, `mesh.Nz` |
+
+The surface has to be closed, and the solid must not touch the sides of the domain. There are no
+thin cells at its walls yet, so turbulent friction on it is not reliable. `cases/doughnut` is an
+example. The desktop app runs
 these cases too; it draws the result on a uniform grid, and Export results writes that grid.
 
 A steady run can use the Spalart-Allmaras model (`solver.turbulence = SA`) or Menter's k-omega
@@ -729,7 +743,7 @@ residual plot.
   undone, and the case saved as a new file. New ones end in `.lgflow`, which the Windows
   installer links to the app, so a double-click opens them. `.cfg` files hold the same text.
 - **Flow:** speed, u, v, pressure or vorticity, with streamlines, mesh and vectors.
-- **3D:** boxes and Gmsh mesh files, with a slice, streamlines and the pressure on bodies.
+- **3D:** boxes, solids from STL files and Gmsh mesh files, with a slice, streamlines and the pressure on bodies.
   Clicking a side in the view shows its settings; a second click takes the side behind it.
 - **Section:** a line that can be dragged through the flow, with the profile along it.
   Where they apply, the Ghia et al. (1982) points or the plane Poiseuille profile are
@@ -798,6 +812,7 @@ unstructured solver or the turbulence cases.
 | `cases/heated_cube/case_ra1e5.cfg` | unstructured, 3D | Air in a cube with a warm and a cold side wall, Ra = 10⁵, 32 cells per side |
 | `cases/square_duct/case_sa.cfg` | unstructured, 3D | Turbulent air into a square duct, Re = 40 000, a quarter of it |
 | `cases/sphere/case_re100.cfg` | unstructured, 3D | Flow past a sphere, Re = 100, on the Gmsh mesh `cases/sphere/sphere.msh` |
+| `cases/doughnut/case.cfg` | unstructured, 3D, needs Gmsh | Flow through and around a ring from the STL file `cases/doughnut/doughnut.stl`, Re = 136 |
 | `cases/airfoil/case.cfg` | unstructured | Turbulent flow around a NACA 0012 at Re = 1 million |
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |

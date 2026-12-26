@@ -170,7 +170,7 @@ TEST(CaseCatalog, Scan_RealCasesDirectory_FindsRunnableCases)
 
     const auto entries = CaseCatalog::scan("cases");
     ASSERT_EQ(entries.size(), 5u);
-    EXPECT_EQ(CaseCatalog::scan("cases", true).size(), entries.size() + 10);  // two cylinders, two with heat, two turbulent, four 3D
+    EXPECT_EQ(CaseCatalog::scan("cases", true).size(), entries.size() + 11);  // two cylinders, two with heat, two turbulent, five 3D
 
     std::vector<std::string> titles;
     for (const auto& e : entries)

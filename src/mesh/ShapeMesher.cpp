@@ -1,5 +1,6 @@
 #include "mesh/ShapeMesher.hpp"
 
+#include "mesh/GmshSession.hpp"
 #include "mesh/RectangleMesher.hpp"
 
 #ifdef LGFLOW_HAS_GMSH
@@ -103,39 +104,6 @@ bool crossesItself(const Points& p)
 }
 
 #ifdef LGFLOW_HAS_GMSH
-/// Gmsh has one global state, so only one mesh is made at a time.
-class GmshSession
-{
-public:
-    GmshSession() : m_lock(mutex())
-    {
-        gmsh::initialize(0, nullptr, false, false);
-        gmsh::option::setNumber("General.Terminal", 0);
-        gmsh::option::setNumber("General.NumThreads", 1);
-        gmsh::model::add("lgflow");
-    }
-    ~GmshSession()
-    {
-        try
-        {
-            gmsh::finalize();
-        }
-        catch (...)  // a destructor must not throw; the mesh is already copied
-        {
-        }
-    }
-    GmshSession(const GmshSession&)            = delete;
-    GmshSession& operator=(const GmshSession&) = delete;
-
-private:
-    static std::mutex& mutex()
-    {
-        static std::mutex instance;
-        return instance;
-    }
-    std::lock_guard<std::mutex> m_lock;
-};
-
 UnstructuredMesh copyMesh(int surface,
                           const std::vector<std::pair<int, std::string>>& curvePatches)
 {

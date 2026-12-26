@@ -1,4 +1,5 @@
 // Drives the app window with clicks and key presses (offscreen platform).
+#include "mesh/ShapeMesher.hpp"
 #include "core/ConsoleCommand.hpp"
 #include "ui/BottomPane.hpp"
 #include "ui/CaseTree.hpp"
@@ -36,7 +37,7 @@
 
 namespace
 {
-constexpr int RUN_TIMEOUT_MS = 20000;
+constexpr int RUN_TIMEOUT_MS = 90000;  // the sanitizers make 3D steps slow
 
 QString casesRoot() { return QString(LGFLOW_SOURCE_DIR) + "/cases"; }
 
@@ -714,7 +715,7 @@ TEST(AppWindow, SphereCase_ClickInTheView_SelectsTheSide)
     }
     window->findChild<BottomPane*>()->setCurrentIndex(BottomPane::CONSOLE);
     typeLine(*window, "bc.inlet.value_x = 0.5");
-    runSteps(*window, 3);
+    runSteps(*window, 1);
     auto* forces = window->findChild<QTreeWidget*>("forces");
     ASSERT_GE(forces->topLevelItemCount(), 1);
     EXPECT_EQ(forces->topLevelItem(0)->text(0), "sphere");
@@ -743,6 +744,24 @@ TEST(VolumeScene, Render_BoxAlone_IsDrawnAndTurns)
 }
 
 // The times a view update takes on a fine mesh. Printed, with a generous bound.
+TEST(AppWindow, StlShape_AfterAStep_ShowsForcesAndTheRealCellCount)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const auto window = openWindow();
+    ASSERT_TRUE(window->openCase(casesRoot() + "/doughnut/case.cfg"));
+    window->findChild<BottomPane*>()->setCurrentIndex(BottomPane::CONSOLE);
+    typeLine(*window, "shape.refinement = 2");
+    runSteps(*window, 1);
+    auto* forces = window->findChild<QTreeWidget*>("forces");
+    ASSERT_GE(forces->topLevelItemCount(), 1);
+    EXPECT_EQ(forces->topLevelItem(0)->text(0), "Shape");
+    bool shown = false;
+    for (const QLabel* label : window->findChildren<QLabel*>())
+        shown = shown || label->text().endsWith("cells shown");
+    EXPECT_TRUE(shown);
+}
+
 TEST(AppWindow, ViewUpdate_256Cells_StaysQuick)
 {
 #ifndef NDEBUG

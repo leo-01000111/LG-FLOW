@@ -38,6 +38,10 @@ public:
     /** @brief The boundary of a mesh; points() are its nodes, in the same order. */
     explicit VolumeSurface(const VolumeMesh& mesh);
 
+    /** @brief Adds a body inside the domain, with triangles that count within its own points. */
+    void addBody(const std::string& name, const std::vector<Eigen::Vector3d>& points,
+                 const std::vector<std::array<int, 3>>& triangles);
+
     [[nodiscard]] const std::vector<Eigen::Vector3d>& points() const;
     [[nodiscard]] const std::vector<Side>& sides() const;
     /** @brief The side with a name, or nullptr. */

@@ -132,6 +132,9 @@ public:
     /** @brief True for a case in three dimensions. */
     [[nodiscard]] bool is3D() const;
 
+    /** @brief True if a choice of a setting is possible in 2D or 3D, whichever the case is. */
+    [[nodiscard]] bool offers(const Setting& setting, const QString& choice) const;
+
     /** @brief True for a 3D case that names a mesh file, readable or not. */
     [[nodiscard]] bool usesMeshFile() const;
 
@@ -146,6 +149,9 @@ public:
     /** @brief Length in the Rayleigh number: the height of the shape, or of the domain without one.
      *  In a mesh file the longest side of the body [m]. */
     [[nodiscard]] double characteristicSize() const;
+
+    /** @brief True if there is a shape in the domain that the solver meshes around. */
+    [[nodiscard]] bool hasShape() const;
 
     /** @brief True if the case solves for the temperature. */
     [[nodiscard]] bool hasHeat() const;
@@ -162,6 +168,11 @@ private:
     [[nodiscard]] std::vector<QString> sides() const;
     /// Path of a file named in the case, which may lie beside it.
     [[nodiscard]] QString resolved(const QString& file) const;
+    /// Reads the STL file of a 3D case if anything about the solid has changed.
+    void refreshSolid();
+    /// True if a key changes the mesh file or the solid.
+    [[nodiscard]] static bool movesSurface(const QString& key);
+
     /// Reads the mesh file if the case names another one now, or it has changed.
     void refreshMesh();
     /** @brief Key under which the file holds a setting (bc.side.value is an alias). */
@@ -183,4 +194,13 @@ private:
         int                                  cells{0};
     };
     MeshFile m_mesh;
+
+    /// What the app needs of the solid in a 3D case.
+    struct Solid
+    {
+        QString                              stamp;    ///< File and settings; empty if none.
+        QString                              problem;  ///< Why it cannot be used.
+        std::shared_ptr<const VolumeSurface> surface;  ///< With the box around it.
+    };
+    Solid m_solid;
 };

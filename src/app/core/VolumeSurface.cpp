@@ -102,6 +102,18 @@ VolumeSurface::VolumeSurface(const VolumeMesh& mesh)
     }
 }
 
+void VolumeSurface::addBody(const std::string& name, const std::vector<Eigen::Vector3d>& points,
+                            const std::vector<std::array<int, 3>>& triangles)
+{
+    const int first = static_cast<int>(m_points.size());
+    m_points.insert(m_points.end(), points.begin(), points.end());
+    Side side{name, Kind::BODY, triangles};
+    for (auto& triangle : side.triangles)
+        for (int& corner : triangle)
+            corner += first;
+    m_sides.push_back(std::move(side));
+}
+
 void VolumeSurface::measure()
 {
     if (m_points.empty())

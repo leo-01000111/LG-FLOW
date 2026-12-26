@@ -30,6 +30,7 @@ add_executable(lgflow_tests
     test_least_squares_gradient.cpp
     test_heat_transfer.cpp
     test_shape_mesher.cpp
+    test_solid_mesher.cpp
     test_case_catalog.cpp
     test_cavity_centrelines.cpp
     test_self_check.cpp
@@ -42,6 +43,7 @@ target_link_libraries(lgflow_tests
         GTest::Main
 )
 
+target_compile_definitions(lgflow_tests PRIVATE LGFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 if(WIN32)
     add_custom_command(TARGET lgflow_tests POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different

@@ -1,0 +1,184 @@
+#include "mesh/ShapeMesher.hpp"
+#include "mesh/SolidMesher.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <numbers>
+#include <string>
+
+namespace
+{
+const std::string DOUGHNUT = std::string(LGFLOW_SOURCE_DIR) + "/cases/doughnut/doughnut.stl";
+
+/// A text STL file of a box from the origin, which is removed again.
+class BoxFile
+{
+public:
+    /// @param inwards All triangles face the wrong way. @param triangles Fewer than 12 leave holes.
+    explicit BoxFile(const std::string& name, bool inwards = false, int triangles = 12)
+        : m_path(std::filesystem::temp_directory_path() / ("lgflow_" + name + ".stl"))
+    {
+        constexpr int CORNERS[12][3] = {{0, 2, 3}, {0, 3, 1}, {4, 5, 7}, {4, 7, 6},
+                                        {0, 1, 5}, {0, 5, 4}, {2, 6, 7}, {2, 7, 3},
+                                        {0, 4, 6}, {0, 6, 2}, {1, 3, 7}, {1, 7, 5}};
+        std::ofstream out(m_path);
+        out << "solid box\n";
+        for (int t = 0; t < triangles; ++t)
+        {
+            out << "facet normal 0 0 0\nouter loop\n";
+            for (int k = 0; k < 3; ++k)
+            {
+                const int c = CORNERS[t][inwards ? 2 - k : k];
+                out << "vertex " << (c & 1) * 2.0 << ' ' << (c >> 1 & 1) << ' ' << (c >> 2) * 0.5
+                    << '\n';
+            }
+            out << "endloop\nendfacet\n";
+        }
+        out << "endsolid box\n";
+    }
+    ~BoxFile()
+    {
+        std::error_code ignored;
+        std::filesystem::remove(m_path, ignored);
+    }
+    BoxFile(const BoxFile&)            = delete;
+    BoxFile& operator=(const BoxFile&) = delete;
+
+    [[nodiscard]] std::string path() const { return m_path.string(); }
+
+private:
+    std::filesystem::path m_path;
+};
+
+Config domain(const std::string& file)
+{
+    Config config;
+    config.set("mesh.dimensions", 3);
+    config.set("mesh.Lx", 6.0);
+    config.set("mesh.Ly", 4.0);
+    config.set("mesh.Lz", 4.0);
+    config.set("mesh.Nx", 6);
+    config.set("mesh.Ny", 4);
+    config.set("mesh.Nz", 4);
+    config.set("shape.type", std::string("stl"));
+    config.set("shape.file", file);
+    config.set("shape.refinement", 3.0);
+    return config;
+}
+
+/// Checks that the cells fill the domain around the solid. @return Area of the shape.
+double checkMesh(const Config& config, double solidVolume, double tolerance)
+{
+    const VolumeMesh mesh   = SolidMesher::mesh(config);
+    double           volume = 0.0, area = 0.0;
+    for (int c = 0; c < mesh.numCells(); ++c)
+    {
+        EXPECT_GT(mesh.cell(CellId{c}).volume, 0.0);
+        volume += mesh.cell(CellId{c}).volume;
+    }
+    EXPECT_NEAR(volume, 6.0 * 4.0 * 4.0 - solidVolume, tolerance);
+    EXPECT_EQ(mesh.numPatches(), 7);
+    for (int p = 0; p < mesh.numPatches(); ++p)
+    {
+        EXPECT_FALSE(mesh.patchFaces(p).empty()) << mesh.patchName(p);
+        if (mesh.patchName(p) == "shape")
+            for (const FaceId id : mesh.patchFaces(p))
+                area += mesh.face(id).area;
+    }
+    for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
+        EXPECT_GE(mesh.face(FaceId{f}).patchId, 0);
+    return area;
+}
+}  // namespace
+
+TEST(SolidSurface, ReadStl_TextBox_JoinsTheCorners)
+{
+    const BoxFile      file("text");
+    const SolidSurface solid = readStl(file.path());
+    EXPECT_EQ(solid.points.size(), 8u);
+    EXPECT_EQ(solid.triangles.size(), 12u);
+    EXPECT_NEAR(solid.volume(), 1.0, 1e-12);
+    EXPECT_NEAR(solid.bounds()[1].x(), 2.0, 1e-12);
+}
+
+TEST(SolidSurface, ReadStl_TrianglesFacingInwards_AreTurned)
+{
+    const BoxFile file("inwards", true);
+    EXPECT_NEAR(readStl(file.path()).volume(), 1.0, 1e-12);
+}
+
+TEST(SolidSurface, ReadStl_BinaryDoughnut_IsClosed)
+{
+    const SolidSurface solid = readStl(DOUGHNUT);
+    EXPECT_EQ(solid.triangles.size(), 2304u);
+    EXPECT_EQ(solid.points.size(), 1152u);  // as many corners as a surface with one hole has
+    // Slightly less than the round one, 2 pi^2 R r^2.
+    const double round = 2.0 * std::pow(std::numbers::pi, 2) * 500.0 * 180.0 * 180.0;
+    EXPECT_NEAR(solid.volume() / round, 1.0, 0.02);
+}
+
+TEST(SolidSurface, ReadStl_UnusableFiles_Throw)
+{
+    EXPECT_THROW((void)readStl("no_such_file.stl"), std::invalid_argument);
+    EXPECT_THROW((void)readStl(std::string(LGFLOW_SOURCE_DIR) + "/LICENSE"),
+                 std::invalid_argument);
+    const BoxFile hole("hole", false, 11);
+    try
+    {
+        (void)readStl(hole.path());
+        FAIL() << "a box with a hole was accepted";
+    }
+    catch (const std::invalid_argument& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("3 edges"), std::string::npos) << e.what();
+    }
+}
+
+TEST(SolidMesher, Surface_ScaledAndTurned_StandsWhereAsked)
+{
+    const BoxFile file("turned");
+    Config        config = domain(file.path());
+    config.set("shape.scale", 0.5);
+    config.set("shape.x", 2.0);
+    config.set("shape.angle", 90.0);
+    const auto [low, high] = SolidMesher::surface(config).bounds();
+    EXPECT_NEAR((0.5 * (low + high) - Eigen::Vector3d(2.0, 2.0, 2.0)).norm(), 0.0, 1e-12);
+    EXPECT_NEAR((high - low - Eigen::Vector3d(0.5, 1.0, 0.25)).norm(), 0.0, 1e-12);
+
+    config.set("shape.angle_x", 90.0);  // first about x, then about z
+    const auto [low2, high2] = SolidMesher::surface(config).bounds();
+    EXPECT_NEAR((high2 - low2 - Eigen::Vector3d(0.25, 1.0, 0.5)).norm(), 0.0, 1e-12);
+}
+
+TEST(SolidMesher, Surface_TouchingTheSides_Throws)
+{
+    const BoxFile file("touching");
+    Config        config = domain(file.path());
+    config.set("shape.x", 1.0);
+    EXPECT_THROW((void)SolidMesher::surface(config), std::invalid_argument);
+    config.set("shape.type", std::string("circle"));
+    EXPECT_THROW((void)SolidMesher::surface(config), std::invalid_argument);
+}
+
+TEST(SolidMesher, Mesh_Box_FillsTheDomainAroundIt)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const BoxFile file("mesh");
+    EXPECT_NEAR(checkMesh(domain(file.path()), 1.0, 1e-9), 7.0, 1e-9);
+}
+
+TEST(SolidMesher, Mesh_Doughnut_FillsTheDomainAroundIt)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    Config config = domain(DOUGHNUT);
+    config.set("shape.scale", 0.001);
+    config.set("shape.refinement", 8.0);
+    const double volume = SolidMesher::surface(config).volume();
+    const double round  = 4.0 * std::pow(std::numbers::pi, 2) * 0.5 * 0.18;
+    EXPECT_NEAR(checkMesh(config, volume, 0.1 * volume) / round, 1.0, 0.1);
+}

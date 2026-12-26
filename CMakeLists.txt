@@ -69,6 +69,8 @@ set(FLOWCORE_SOURCES
     src/mesh/BoxMesher.cpp
     src/mesh/RectangleMesher.cpp
     src/mesh/ShapeMesher.cpp
+    src/mesh/SolidMesher.cpp
+    src/mesh/SolidSurface.cpp
     src/io/GmshReader.cpp
     src/solver/LeastSquaresGradient.cpp
     src/solver/EddyViscosity.cpp
@@ -109,6 +111,13 @@ target_include_directories(flowcore_lib PUBLIC
 target_include_directories(flowcore_lib PRIVATE
     ${CMAKE_CURRENT_BINARY_DIR}/generated
 )
+
+# File names are UTF-8 in every program, as on other systems, so that a case in a folder with any
+# letter in its name finds the files beside it. Needs Windows 10 1903; older ones ignore it.
+if(MSVC)
+    target_sources(flowcore_lib INTERFACE
+        $<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:${CMAKE_CURRENT_SOURCE_DIR}/cmake/utf8.manifest>)
+endif()
 
 find_package(Threads REQUIRED)
 target_link_libraries(flowcore_lib PUBLIC Eigen3::Eigen Threads::Threads)

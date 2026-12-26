@@ -128,7 +128,8 @@ From a comparison with Evans, SimFlow, SimScale, SU2, FEATool, Energy2D and AirS
 - [x] **Double-click a case:** done 2026-12-26, with `.lgflow` files.
 - [ ] **Mac and Linux packages.** SimFlow, SU2 and Energy2D have all three systems. **M**
 - [x] **A report of a run:** done 2026-12-26, one HTML page with everything inside.
-- [ ] **Import STL and STEP** for 3D shapes. **L**
+- [ ] **Import STL and STEP** for 3D shapes. **L** STL since 2026-12-26 (`SolidMesher`). STEP needs
+      Open CASCADE (LGPL), a large new dependency (*ask first*).
 - [ ] **A promise about case files:** which versions open which files, from 1.0 on. **S**
 
 ## 8. Towards an open workbench (*Decided 2026-12-24*)

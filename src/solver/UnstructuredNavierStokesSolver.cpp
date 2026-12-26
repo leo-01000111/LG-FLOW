@@ -2,6 +2,7 @@
 
 #include "io/GmshReader.hpp"
 #include "mesh/BoxMesher.hpp"
+#include "mesh/SolidMesher.hpp"
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "solver/TransportSolver.hpp"
@@ -168,7 +169,11 @@ void SimpleSolver<Dim>::initialize()
     }
     else if (!m_config.has("mesh.file"))
     {
-        initialize(boxMesh(m_config));
+        if (HeatTransfer::hasSolid(m_config) && ShapeMesher::hasShape(m_config))
+            throw std::invalid_argument("UnstructuredNavierStokesSolver: a shape that conducts "
+                                        "heat only works in 2D");
+        initialize(ShapeMesher::hasShape(m_config) ? SolidMesher::mesh(m_config)
+                                                   : boxMesh(m_config));
         return;
     }
     Mesh       mesh;

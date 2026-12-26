@@ -1501,3 +1501,27 @@ Rules:
     of the installed copy.
 - Risks/TODOs:
   - The double-click itself has not been tried with an installed copy.
+
+## 2026-12-26 (Europe/Warsaw) - Solids from STL Files
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `readStl` reads text and binary STL files, joins equal corners and refuses surfaces that are
+    not closed. `SolidMesher` places the solid in the box and has Gmsh fill the rest with
+    tetrahedra.
+  - Gmsh flattens each face before it meshes it, which needs a surface with an edge. The skin is
+    therefore split into patches that face roughly one way. The overlay port of Gmsh now has its
+    solver switched on (`ENABLE_SOLVER`), port version 2; without it curved faces fail with "Null
+    bucket in octree".
+  - The app shows the solid before a run, with its position and three angles under Shape.
+  - Windows programs use UTF-8 for file names (`cmake/utf8.manifest`). A case in a folder with
+    letters outside the code page did not find its files.
+  - The time limit of a run in the window tests is 90 s. The sphere took more than 20 s on one
+    Linux runner with the sanitizers.
+- Validation:
+  - Sphere from an STL file at Re = 100, whole, in a box of 20 x 12 x 12 diameters: drag
+    coefficient 1.191 on 30 883 cells and 1.132 on 56 869, reference 1.092. Not in CTest.
+  - `ctest -LE slow`: 424 of 424 passed, 1 skipped.
+- Risks/TODOs:
+  - No layers of thin cells around solids yet. Solids that conduct heat only work in 2D.
+  - Real parts from CAD programs have not been tried, only a box, a ball and a doughnut.

@@ -2,6 +2,7 @@
 
 #include "io/GmshReader.hpp"
 #include "mesh/ShapeMesher.hpp"
+#include "mesh/SolidMesher.hpp"
 #include "mesh/VolumeMesh.hpp"
 
 #include <QDateTime>
@@ -121,6 +122,7 @@ void CaseDocument::load(const QString& path)
     m_entries = std::move(entries);
     m_edits.clear();
     refreshMesh();
+    refreshSolid();
 }
 
 void CaseDocument::save(const QString& path)
@@ -192,9 +194,8 @@ std::string CaseDocument::fileKey(const std::string& key) const
 
 QString CaseDocument::defaultValue(const Setting& setting) const
 {
-    if (setting.key == "shape.x" || setting.key == "shape.y")
-        return QString::number(0.5 * number(setting.key == "shape.x" ? "mesh.Lx" : "mesh.Ly"),
-                               'g', 10);
+    if (setting.key == "shape.x" || setting.key == "shape.y" || setting.key == "shape.z")
+        return QString::number(0.5 * number("mesh.L" + setting.key.right(1)), 'g', 10);
     if (setting.key.endsWith(".thermal"))
     {
         // The solver goes by the keys present when this one is absent.
@@ -242,16 +243,22 @@ void CaseDocument::setValue(const QString& key, const QString& text)
         changes.erase(key);
     else
         changes[key] = text;
-    if (key == "mesh.file" || key == "mesh.dimensions")
+    if (movesSurface(key))
+    {
         refreshMesh();
+        refreshSolid();
+    }
 }
 
 void CaseDocument::reset(const QString& key)
 {
     m_edits.erase(key);
     m_view.erase(key);
-    if (key == "mesh.file" || key == "mesh.dimensions")
+    if (movesSurface(key))
+    {
         refreshMesh();
+        refreshSolid();
+    }
 }
 
 bool CaseDocument::isEdited(const QString& key) const
@@ -313,6 +320,56 @@ void CaseDocument::refreshMesh()
     }
 }
 
+bool CaseDocument::movesSurface(const QString& key)
+{
+    return key == "mesh.file" || key == "mesh.dimensions" || key.startsWith("mesh.L")
+           || key.startsWith("shape.");
+}
+
+bool CaseDocument::offers(const Setting& setting, const QString& choice) const
+{
+    if (setting.key == "shape.type" && choice != "none")
+        return is3D() == (choice == "stl");
+    return !is3D() || setting.key != "bc.shape.thermal" || choice != "solid";
+}
+
+void CaseDocument::refreshSolid()
+{
+    const Config config = toConfig();
+    if (!is3D() || usesMeshFile() || !ShapeMesher::hasShape(config))
+    {
+        m_solid = {};
+        return;
+    }
+    const QFileInfo file(resolved(value("shape.file").trimmed()));
+    QString stamp = QString("%1|%2|%3").arg(file.absoluteFilePath()).arg(file.size())
+                        .arg(file.lastModified().toMSecsSinceEpoch());
+    for (const char* key : {"shape.type", "shape.scale", "shape.x", "shape.y", "shape.z",
+                            "shape.angle_x", "shape.angle_y", "shape.angle", "mesh.Lx", "mesh.Ly",
+                            "mesh.Lz"})
+        stamp += "|" + value(key);
+    if (stamp == m_solid.stamp)
+        return;
+    m_solid       = {};
+    m_solid.stamp = stamp;
+    try
+    {
+        const SolidSurface  solid = SolidMesher::surface(config);
+        const VolumeSurface box   = VolumeSurface::box({number("mesh.Lx"), number("mesh.Ly"),
+                                                        number("mesh.Lz")});
+        auto surface = std::make_shared<VolumeSurface>(box);
+        surface->addBody("shape", solid.points, solid.triangles);
+        m_solid.surface = std::move(surface);
+    }
+    catch (const std::exception& e)
+    {
+        const QString message = QString::fromStdString(e.what());
+        m_solid.problem       = message.startsWith("SolidMesher: ")
+                                    ? message.mid(13, 1).toUpper() + message.mid(14) + "."
+                                    : message;
+    }
+}
+
 int CaseDocument::meshFileCells() const { return m_mesh.cells; }
 
 std::shared_ptr<const VolumeSurface> CaseDocument::surface() const
@@ -321,6 +378,8 @@ std::shared_ptr<const VolumeSurface> CaseDocument::surface() const
         return nullptr;
     if (usesMeshFile())
         return m_mesh.surface;
+    if (m_solid.surface)
+        return m_solid.surface;
     const Eigen::Vector3d size(number("mesh.Lx"), number("mesh.Ly"), number("mesh.Lz"));
     return size.minCoeff() > 0.0 ? std::make_shared<const VolumeSurface>(VolumeSurface::box(size))
                                  : nullptr;
@@ -342,8 +401,9 @@ bool CaseDocument::isShown(const SettingObject& object) const
         return std::ranges::find(m_mesh.patches, object.side) != m_mesh.patches.end();
     if (object.id == "back" || object.id == "front")
         return is3D();
-    // The 3D solver has no shapes yet, and a section is a line in a plane.
-    return !is3D() || (object.id != "shape" && object.id != "section");
+    if (object.id == "shape")
+        return !usesMeshFile();
+    return !is3D() || object.id != "section";  // a line in a plane
 }
 
 bool CaseDocument::isVisible(const Setting& setting) const
@@ -368,11 +428,14 @@ bool CaseDocument::isVisible(const Setting& setting) const
     if ((vz || setting.key == "heat.gravity_z") && !is3D())
         return false;
     const QString shape    = value("shape.type").toLower();
-    const bool    hasShape = shape != "none" && !shape.isEmpty();
+    const bool    hasShape = this->hasShape();
     if (setting.key.startsWith("shape.") && setting.key != "shape.type")
     {
         if (setting.key == "shape.file" || setting.key == "shape.scale")
-            return shape == "outline";
+            return shape == "outline" || shape == "stl";
+        if (setting.key == "shape.z" || setting.key == "shape.angle_x"
+            || setting.key == "shape.angle_y")
+            return hasShape && is3D();
         if (setting.key == "shape.width")
             return shape == "circle" || shape == "rectangle";
         if (setting.key == "shape.height")
@@ -447,7 +510,9 @@ QString CaseDocument::problem(const Setting& setting) const
     }
     if (setting.key == "mesh.file" && usesMeshFile())
         return m_mesh.problem;
-    const bool hasShape = !is3D() && ShapeMesher::hasShape(toConfig());
+    const bool hasShape = this->hasShape();
+    if (setting.key == "bc.shape.thermal" && !offers(setting, current))
+        return "A shape that conducts heat only works in 2D.";
     if (setting.key == "solver.convection_scheme")
     {
         const QString scheme = current.toLower();
@@ -478,6 +543,10 @@ QString CaseDocument::problem(const Setting& setting) const
     {
         if (!ShapeMesher::isAvailable())
             return "This build has no mesh generator, so it cannot run cases with a shape.";
+        if (!offers(setting, current.toLower()))
+            return is3D() ? "In 3D a shape comes from an STL file." : "An STL file needs 3D.";
+        if (is3D())
+            return m_solid.problem;
         try
         {
             (void)ShapeMesher::outline(toConfig());
@@ -684,8 +753,9 @@ double CaseDocument::characteristicSize() const
 {
     if (usesMeshFile())
         return m_mesh.surface ? m_mesh.surface->characteristicSize() : 0.0;
-    const std::vector<Eigen::Vector2d> outline = is3D() ? std::vector<Eigen::Vector2d>{}
-                                                        : shapeOutline();
+    if (m_solid.surface)
+        return m_solid.surface->characteristicSize();
+    const std::vector<Eigen::Vector2d> outline = shapeOutline();
     double low = 0.0, high = number("mesh.Ly");
     for (std::size_t k = 0; k < outline.size(); ++k)
     {
@@ -718,6 +788,12 @@ double CaseDocument::flowLength() const
     return length > 0.0 ? length : characteristicSize();
 }
 
+bool CaseDocument::hasShape() const
+{
+    const QString shape = value("shape.type").toLower();
+    return !usesMeshFile() && shape != "none" && !shape.isEmpty();
+}
+
 bool CaseDocument::hasHeat() const
 {
     return value("heat.enabled").compare("true", Qt::CaseInsensitive) == 0;
@@ -731,8 +807,7 @@ bool CaseDocument::isTurbulent() const
 
 bool CaseDocument::usesUnstructured() const
 {
-    const QString shape = value("shape.type").toLower();
-    return is3D() || hasHeat() || isTurbulent() || (shape != "none" && !shape.isEmpty());
+    return is3D() || hasHeat() || isTurbulent() || hasShape();
 }
 
 std::optional<double> CaseDocument::givenTemperature(const QString& object) const
@@ -784,7 +859,7 @@ std::string CaseDocument::toText() const
 std::vector<Eigen::Vector2d> CaseDocument::shapeOutline() const
 {
     const Config config = toConfig();
-    if (!ShapeMesher::hasShape(config))
+    if (is3D() || !ShapeMesher::hasShape(config))
         return {};
     try
     {
