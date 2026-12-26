@@ -7,7 +7,7 @@ name: Site
 on:
   push:
     branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths: ['site/**', 'CHANGELOG.md', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:
@@ -28,6 +28,8 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Write the patch notes from CHANGELOG.md
+        run: python3 site/make_changes.py
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

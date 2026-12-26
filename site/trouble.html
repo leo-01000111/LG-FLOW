@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en" data-pal="cool">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>When it goes wrong: LG-Flow</title>
+<meta name="description" content="Runs that blow up or never finish, an empty 3D view, known problems, and how to report a new one.">
+<link rel="canonical" href="https://lgflow.leongorecki.eu/trouble.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="When LG-Flow goes wrong">
+<meta property="og:description" content="Runs that blow up or never finish, an empty 3D view, known problems, and how to report a new one.">
+<meta property="og:url" content="https://lgflow.leongorecki.eu/trouble.html">
+<meta property="og:image" content="https://lgflow.leongorecki.eu/assets/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script>
+(function(){var r=document.documentElement;try{var p=localStorage.pal,m=localStorage.mode;if(p)r.dataset.pal=p;if(m)r.dataset.mode=m}catch(e){}})();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/" aria-label="LG-Flow home">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 2h5v1.75H2zM2 4.5h9v1.75H2zM2 9.5h9v1.75H2zM2 12h5v1.75H2z"/><path class="mid" d="M2 7h12v1.75H2z"/></svg>
+    LG-Flow</a>
+  <nav aria-label="Main">
+    <a href="install.html">Install</a>
+    <a href="/#cases">Examples</a>
+    <a href="guide.html">First run</a>
+    <a href="/#accuracy">Accuracy</a>
+    <a href="/#limits">Limits</a>
+    <a href="trouble.html" aria-current="page">Help</a>
+    <a href="https://github.com/leo-01000111/LG-FLOW">GitHub</a>
+  </nav>
+  <div class="look">
+    <fieldset class="seg"><legend class="sr">Colours</legend>
+      <label><input type="radio" name="pal" value="cool" checked><span>Cool</span></label>
+      <label><input type="radio" name="pal" value="warm"><span>Warm</span></label>
+    </fieldset>
+    <button class="btn" id="mode" type="button">Dark</button>
+  </div>
+</header>
+
+<main id="main" class="guide">
+<section>
+  <div class="head">
+    <h1>Something leaked</h1>
+    <p>These are the things that go wrong most, and what to try. The names of the settings are the ones in the app. Ctrl+K finds them.</p>
+  </div>
+  <dl class="fixes">
+    <div id="diverged"><dt>“The flow diverged”</dt><dd><p>The numbers grew until they stopped being numbers. In Relaxation, lower Velocity, for example from 0.7 to 0.5, and run again. If it still happens, set the convection scheme to upwind. Upwind smears the flow a bit but rarely blows up.</p>
+      <p>Cells that are too large for the flow do this as well. For turbulent runs, look at the cells along the walls first.</p></dd></div>
+    <div id="endless"><dt>It never says Converged</dt><dd><p>Some flows don’t settle. Behind a cylinder the vortices keep coming, and no number of steps will stop them. If the residuals go up and down in a regular way, change Run from steady to time-accurate, under Time step.</p>
+      <p>If they are flat, add cells. The heated cube with strong heating (Ra = 10⁶) didn’t settle with 40 cells per side and did with 48.</p></dd></div>
+    <div id="empty3d"><dt>The 3D view stays empty</dt><dd><p>It needs a graphics driver with OpenGL 3.2. Remote desktops and virtual machines often have an older one. The case still runs, and you can export the result for ParaView.</p></dd></div>
+    <div id="memory"><dt>“Not enough memory for this mesh”</dt><dd><p>Use fewer cells. In 3D, twice as many in each direction is eight times as many in total.</p></dd></div>
+    <div id="slow"><dt>It takes forever</dt><dd><p>Start with a coarse mesh and refine it once the result looks right. Drawings of the flow cost up to a fifth of the time. The command line program doesn’t draw anything.</p></dd></div>
+    <div id="blue"><dt>Windows doesn’t want to open it</dt><dd><p>The installer has no paid signature. <a href="install.html">The install page</a> shows how to get past the blue window and how to check the file.</p></dd></div>
+  </dl>
+</section>
+
+<section id="known">
+  <div class="head">
+    <h2>We know about these</h2>
+    <p>Version 0.8.0 has these problems. What it can’t do at all is under <a href="/#limits">Limits</a>.</p>
+  </div>
+  <ul class="known">
+    <li>The wing example runs from −8 to 10 degrees. At 12 degrees it doesn’t blow up, but it hadn’t settled after 3000 steps.</li>
+    <li>Friction on top of NASA’s bump is 4 to 5 % too high. It gets better with more cells.</li>
+    <li>With thin cells along the walls of a shape, the mesh comes out slightly different every time it is made. The last digits of the result change with it.</li>
+    <li>In plain 2D rectangles without heat or turbulence, a symmetry side lets some flow through. Don’t rely on it there.</li>
+    <li>The zip tells you about a new version but can’t install it. Versions up to 0.6.0 don’t tell you either.</li>
+  </ul>
+</section>
+
+<section id="report">
+  <div class="head">
+    <h2>Yours isn’t here</h2>
+    <div><p>Please report it, even if you are not sure it’s a bug. There is a short form on GitHub, and you need a free GitHub account for it.</p>
+    <p>The case file helps the most, because with it the problem can be repeated. The text in the Console tab is the next best thing.</p>
+    <p class="acts"><a class="btn solid big" href="https://github.com/leo-01000111/LG-FLOW/issues/new?template=problem.yml">Report a problem</a> <a class="btn big" href="https://github.com/leo-01000111/LG-FLOW/issues">See what others reported</a></p></div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>GPL 3 or later. Made by <a href="https://www.leongorecki.eu/">Leon Górecki</a>.</p>
+  <p><a href="https://github.com/leo-01000111/LG-FLOW">Source code</a> <a href="trouble.html#report">Report a problem</a> <a href="changes.html">Patch notes</a></p>
+</footer>
+<script src="assets/look.js" defer></script>
+</body>
+</html>

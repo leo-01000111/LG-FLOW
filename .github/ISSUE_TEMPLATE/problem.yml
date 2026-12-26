@@ -1,0 +1,29 @@
+name: Something went wrong
+description: The program crashed, diverged or gave a result you don't believe
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got instead. A screenshot helps.
+    validations:
+      required: true
+  - type: textarea
+    id: case
+    attributes:
+      label: Case file
+      description: The .cfg file, if a case is involved. In the app, save the case and paste the file here.
+      render: ini
+  - type: textarea
+    id: log
+    attributes:
+      label: Messages
+      description: The text of the Console tab, or what lgflow printed.
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: Version and system
+      placeholder: LG-Flow 0.8.0, Windows 11
+    validations:
+      required: true

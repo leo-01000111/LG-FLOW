@@ -32,6 +32,7 @@
     <a href="guide.html">First run</a>
     <a href="#accuracy">Accuracy</a>
     <a href="#limits">Limits</a>
+    <a href="trouble.html">Help</a>
     <a href="https://github.com/leo-01000111/LG-FLOW">GitHub</a>
   </nav>
   <div class="look">
@@ -181,6 +182,8 @@
       <tr><th scope="row">Bump, turbulent</th><td>Lift and drag</td><td>Up to 2 %</td><td>NASA</td></tr>
       <tr class="worst"><th scope="row">Bump, turbulent</th><td>Friction on top of the bump</td><td>4 to 5 %</td><td>NASA</td></tr>
       <tr><th scope="row">Cube with a sliding lid, 3D</th><td>Smallest velocities</td><td>Up to 2.5 %</td><td>Oueslati and others, 2011</td></tr>
+      <tr><th scope="row">Cube with one warm wall, 3D</th><td>Heat that crosses the cube</td><td>Up to 0.4 %</td><td>Tric and others, 2000</td></tr>
+      <tr><th scope="row">Square duct, turbulent, 3D</th><td>Friction</td><td>2 %, or 4 % with SST</td><td>Jones, 1976</td></tr>
     </tbody>
   </table></div>
   <div class="text">
@@ -191,10 +194,9 @@
 <section id="limits">
   <div class="head">
     <h2>Please don’t ask it to</h2>
-    <p>Version 0.7.0 can’t do these. The first two and the CAD files are on their way.</p>
+    <p>Version 0.8.0 can’t do these. The first one and the CAD files are on their way.</p>
   </div>
   <dl class="cant">
-    <div><dt>Heat or turbulence in 3D</dt><dd>3D is for smooth flow without heat, for now.</dd></div>
     <div><dt>Shapes in 3D inside the app</dt><dd>The app does boxes. The command line takes other shapes if you bring a Gmsh mesh.</dd></div>
     <div><dt>Heat and turbulence together</dt><dd>Pick one.</dd></div>
     <div><dt>CAD files</dt><dd>You can load an outline as a list of points, in 2D.</dd></div>
@@ -209,7 +211,7 @@
     <p>This is the order for the rest. Almost every step has a published test case it has to match before the next one starts.</p>
   </div>
   <ol class="stages">
-    <li><h3>The third dimension</h3><p>Laminar flow is in, and you can look at it in the app. Next are heat and turbulence, and a solver that finishes before you graduate.</p></li>
+    <li><h3>The third dimension</h3><p>Flow, heat and turbulence work in 3D now, and the app runs boxes. Next are other shapes in the app, and NASA’s bump again, this time with sides.</p></li>
     <li><h3>CAD files</h3><p>Open a STEP file and get a mesh out of it, with thin layers along the walls.</p></li>
     <li><h3>Solid things that bend</h3><p>Stress and vibration, tested on the NAFEMS cases.</p></li>
     <li><h3>All of it at once</h3><p>A flexible flap in a flow, where each one keeps moving the other.</p></li>
@@ -222,18 +224,19 @@
     <p>From 0.7.0 on, the installed app finds new versions by itself. Older ones have to be updated by hand once.</p>
   </div>
   <dl class="news">
+    <div><dt>0.8.0 <span>26 December 2026</span></dt><dd>Heat and turbulence in 3D. It uses several cores, so turbulent runs take less than half the time. The wing no longer blows up when you tilt it.</dd></div>
     <div><dt>0.7.0 <span>25 December 2026</span></dt><dd>3D boxes in the app, with a slice you can move. Updates by itself on Windows.</dd></div>
     <div><dt>0.6.0 <span>25 December 2026</span></dt><dd>A second turbulence model, SST. 3D from the command line. Large meshes got their own pressure solver.</dd></div>
     <div><dt>0.5.0 <span>25 December 2026</span></dt><dd>Turbulence, tested on NASA’s cases. Thin cells along walls, which it needs.</dd></div>
     <div><dt>0.4.0 <span>24 December 2026</span></dt><dd>Heat: warm walls, rising air, and solid shapes that conduct.</dd></div>
   </dl>
-  <p class="text"><a href="https://github.com/leo-01000111/LG-FLOW/blob/main/CHANGELOG.md">Every version</a></p>
+  <p class="text"><a href="changes.html">Every version</a></p>
 </section>
 </main>
 
 <footer>
   <p>GPL 3 or later. Made by <a href="https://www.leongorecki.eu/">Leon Górecki</a>.</p>
-  <p><a href="https://github.com/leo-01000111/LG-FLOW">Source code</a> <a href="https://github.com/leo-01000111/LG-FLOW/issues">Report a problem</a> <a href="https://github.com/leo-01000111/LG-FLOW/blob/main/CHANGELOG.md">Changes</a></p>
+  <p><a href="https://github.com/leo-01000111/LG-FLOW">Source code</a> <a href="trouble.html#report">Report a problem</a> <a href="changes.html">Patch notes</a></p>
 </footer>
 <script src="assets/look.js" defer></script>
 <script src="assets/flow.js" defer></script>
