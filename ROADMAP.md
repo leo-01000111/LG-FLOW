@@ -216,7 +216,8 @@ are not planned.
 - [x] **Heat in 3D:** done 2026-12-25. Heated cube at Ra = 10³ to 10⁶ within 0.4 % of Tric et al.
       (2000) (`HeatedCube`). Solid bodies in 3D wait for 3D shapes.
 - [ ] **Turbulence and wall layers in 3D.** Both models and layers in boxes since 2026-12-25,
-      tested on a square duct (`SquareDuct`). Open: NASA's 3D bump, layers around shapes. **L**
+      tested on a square duct (`SquareDuct`). Layers around solids since 2026-12-26 (`WallLayers`).
+      Open: NASA's 3D bump. **L**
 - [x] **Gentler start of turbulent runs:** done 2026-12-26. They start from the inlet velocity, and
       the aerofoil example converges from -8 to 10 degrees with the default relaxation.
 - [x] **Several cores:** done 2026-12-26 for everything but the set-up of multigrid and the

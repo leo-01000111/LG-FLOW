@@ -1539,3 +1539,29 @@ Rules:
     the heat of still air at 10, 1 and 0.1 degrees; Tric et al. have 4.34, 2.05 and 1.07.
 - Validation:
   - `ctest -LE slow` passed. The two new checks only run in CI.
+
+## 2026-12-26 (Europe/Warsaw) - Thin Cells Around Solids in 3D
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `mesh.wall_cell` works around STL solids (`WallLayers`). The wall nodes of the Gmsh mesh move
+    into the fluid, the others follow by a Laplace equation, and prisms fill the gap.
+  - Gmsh leaves a few flat tetrahedra. Those on the wall are left out and the others repaired.
+    Before that, the layers near them became up to 25 times thinner than asked for, and runs
+    diverged there. The solver was not the cause: Green-Gauss gradients and a limit on the
+    skewness correction hid it, and both were dropped again.
+  - Where there is little room, the layers grow more slowly and the first keeps its thickness.
+  - Fluid that comes back in through an outlet starts from rest when the case has an inlet. A
+    start-up wake could drive itself back in through the outlet until the run diverged.
+  - VTK writes its messages to the log. On the CI runner it opened a window of its own.
+- Validation:
+  - Sphere from an STL file at Re = 100 with 44 491 cells: drag coefficient 1.108, reference 1.092
+    (without thin cells 1.132 with 56 869 cells).
+  - Ellipsoid with a length of 6 diameters at Re = 1e6, Spalart-Allmaras, 131 114 cells, y+ up to
+    1.5: 1.011e-3 N, converged in 549 iterations. The friction of a flat plate with the form
+    factor of Hoerner (1965) gives 1.056e-3 N, for a boundary layer that is turbulent throughout.
+  - Cube, cylinder, plate with a hole and wing also run. None of these are in CTest; the tests are
+    `WallLayers.*` and `UnstructuredSolver.Run_EddyOnTheOutlet_LeavesTheDomain`.
+- Risks/TODOs:
+  - Gmsh gives a slightly different mesh for the same case every time (under 1 % of the cells).
+  - The sides of the domain get no thin cells in a case with a solid.
