@@ -133,3 +133,8 @@ section:not(.hero){padding:56px 16px}.head{grid-template-columns:1fr;margin-bott
 .steps li{padding:26px 0}.steps li::before{position:static;display:block;margin-bottom:8px;font-size:32px}
 .shot{overflow-x:auto}.shot img{width:900px;max-width:none}table{min-width:0;font-size:15px}th,td{padding:9px 5px}th:first-child{padding-left:6px}footer{padding:24px 16px}footer a+a{margin-left:0}footer a{margin-right:16px;display:inline-block;padding:4px 0}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.plots{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:28px;margin-top:20px}.plots svg{width:100%;height:auto;display:block}
+.plots text{fill:var(--ink2);font:15px "AH Next",sans-serif}.plots .grid path{stroke:var(--line);stroke-width:1;opacity:.5;fill:none}
+.plots .ours{fill:none;stroke:var(--dye);stroke-width:2.5;stroke-linejoin:round}.plots .ghia circle{fill:var(--ink);stroke:var(--field);stroke-width:2}.plots .ghia .hit{fill:transparent;stroke:none}.plots .ghia:hover circle:last-child{fill:var(--dye)}
+.keys,.keys span{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.keys{margin-top:16px;column-gap:26px}.keys .line{width:28px;border-top:3px solid var(--dye)}.keys .dot{width:10px;height:10px;border-radius:50%;background:var(--ink)}
+@media(max-width:600px){.plots text{font-size:20px}.plots .thin{display:none}}
