@@ -54,9 +54,7 @@ Done 2026-11-28: GPL licence, CI (green on GCC, Clang and MSVC on its first run)
 this roadmap, the changelog, tag `v0.1.0`, and the release workflow
 (`.github/workflows/release.yml`) that attaches a Windows installer and zip to each tag's release.
 
-- [ ] The README's two `TODO` notes: the SFML 3 install route (vcpkg port, Linux and
-      macOS packages) and measured results for `flat_plate` (the
-      second waits on section 5). **S**
+- [x] The README's two `TODO` notes, on SFML 3 and `flat_plate`: done 2026-12-26.
 
 ## 2. Speed
 
@@ -129,7 +127,8 @@ From a comparison with Evans, SimFlow, SimScale, SU2, FEATool, Energy2D and AirS
 - [x] **A report of a run:** done 2026-12-26, one HTML page with everything inside.
 - [ ] **Import STL and STEP** for 3D shapes. **L** STL since 2026-12-26 (`SolidMesher`). STEP needs
       Open CASCADE (LGPL), a large new dependency (*ask first*).
-- [ ] **A promise about case files:** which versions open which files, from 1.0 on. **S**
+- [x] **A promise about case files:** done 2026-12-26, in the README. A test opens the cases of
+      0.8.0.
 
 ## 8. Towards an open workbench (*Decided 2026-12-24*)
 
