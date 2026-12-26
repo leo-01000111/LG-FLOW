@@ -115,8 +115,7 @@ The front page is in `site/`, published by `.github/workflows/pages.yml`.
 - [x] **Install page:** done 2026-12-26 (`site/install.html`), with the first run in `guide.html`.
 - [x] **Documentation pages:** done 2026-12-26. Settings and accuracy are made from the README of
       the newest release (`site/make_docs.py`), with tutorials for a hot block, a wing and a
-      cube in 3D. Open:
-      plots on the accuracy page.
+      cube in 3D. The accuracy page has plots (`site/make_plots.py`).
 
 ### Around the program (*proposed 2026-12-26, not agreed*)
 
