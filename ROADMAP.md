@@ -162,8 +162,8 @@ LG-Flow aims at.
 | 6. Structures | Linear stress, vibration, thermal stress | NAFEMS LE1 (92.7 MPa) and a vibration benchmark | L |
 | 7. Everything together | Coupled flow, heat and structures, parameter studies, optimisation | Elastic flap behind a cylinder (Turek and Hron) [6] | L+ |
 
-**Later, or never.** Compressible flow, multiphase flow and low-frequency electromagnetics
-are possible after stage 7. Crash, high-frequency electromagnetics, optics and chip design
+**Later, or never.** Multiphase flow and low-frequency electromagnetics are possible after
+stage 7; compressible flow comes earlier, with the course below. Crash, high-frequency electromagnetics, optics and chip design
 are not planned.
 
 ### Stage 1 in detail
@@ -226,6 +226,28 @@ are not planned.
 - [x] **3D view** in the app, with VTK (BSD licence [8]): done 2026-12-26. Boxes and mesh files,
       slice, streamlines, mesh, pressure on bodies, and picking sides with a click.
 
+### A first course, start to finish
+
+*Decided 2026-12-26.* A goal along the way: the six lab exercises of a university course on Ansys
+[9], done in LG-Flow alone, from the drawing to the plots, with the right results. A student should
+be able to follow them in the app. They come before stage 6. Each lab becomes a case with a test
+and a tutorial.
+
+| Lab | Exercise | Missing in LG-Flow | Size |
+|---|---|---|---|
+| 1. Geometry and mesh | Channel with a step, regular mesh, thin cells at the walls | A channel with a step without writing a Gmsh file: shapes that touch the sides, sides that are split into parts | M |
+| 2. Laminar step | Water at Re = 230, first against second order on two meshes, compared with measurements | Plots along any line, friction along a wall to find where the flow comes back to it, measured points from a file in the plots, refining a mesh in the app | M |
+| 3. Turbulent pipe expansion | Re = 200 000, k-epsilon, with wall functions and without | Pipes (axisymmetric flow), k-epsilon, wall functions, inlet profiles from a file | L |
+| 4. Delta wing with a fan | 3D, half a wing at 30 degrees in a wind tunnel, fan as a pressure jump | Surfaces without thickness, a face with a pressure jump, finer cells inside a sphere or a box | L |
+| 5. Nozzle | Air at up to supersonic speed, k-omega SST, mesh that refines itself | Compressible flow, refining where the solution needs it | L+ |
+| 6. Radial fan | 2D, 11 blades, 300 rad/s, steady | Rotating frame in part of the domain, several shapes at once, a pressure given at an inlet | L |
+
+- The course has no numbers to match for labs 4 and 6. They need another reference, or the same
+  exercise in Fluent.
+- Some dimensions are only in its pictures.
+- Lab 5 brings compressible flow forward, which was planned for after stage 7.
+- Order: 1 and 2, 6, 3, 4, 5.
+
 ### To decide
 
 - **Structures** (stage 6). Own finite elements, or CalculiX run in the background.
@@ -240,3 +262,4 @@ are not planned.
 6. FSI benchmark, <https://wwwold.mathematik.tu-dortmund.de/~featflow/en/benchmarks/cfdbenchmarking/fsi_benchmark.html>
 7. Gmsh, <https://gmsh.info/>
 8. VTK, <https://vtk.org/about/>
+9. Lab instructions of the course, <https://ccfd.github.io/courses/momp_lab01.html> to `momp_lab06.html`
