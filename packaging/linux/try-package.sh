@@ -4,8 +4,8 @@
 set -euo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-# What every desktop has.
-apt-get install -y -qq libgl1 libegl1 libfontconfig1 libdbus-1-3 libxkbcommon0 libx11-xcb1 \
+# What desktops have, or the README asks for.
+apt-get install -y -qq libopengl0 libgssapi-krb5-2 libgl1 libegl1 libfontconfig1 libdbus-1-3 libxkbcommon0 libx11-xcb1 \
     libglib2.0-0t64 libgl1-mesa-dri xvfb xauth > /dev/null
 tar -xzf "$1" -C /opt
 cd /opt/lgflow-*

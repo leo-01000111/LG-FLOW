@@ -1,0 +1,72 @@
+name: Linux package
+description: Builds and tests LG-Flow, packs it, and tries the package in a container without the tools.
+inputs:
+  version:
+    description: Version in the name of the package; that of CMakeLists.txt and the commit if empty.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Install tools
+      shell: bash
+      run: |
+        echo "VCPKG_DEFAULT_BINARY_CACHE=$GITHUB_WORKSPACE/vcpkg-cache" >> "$GITHUB_ENV"
+        mkdir -p vcpkg-cache
+        sudo apt-get update
+        sudo apt-get install -y ninja-build patchelf libgl-dev libegl-dev libx11-dev \
+          libxcursor-dev libxrender-dev libxt-dev libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+          libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 \
+          libxkbcommon-x11-0
+    - name: Restore vcpkg binaries
+      id: vcpkg
+      uses: actions/cache/restore@v4
+      with:
+        path: vcpkg-cache
+        key: vcpkg-linux-${{ hashFiles('packaging/vcpkg/**', 'packaging/vcpkg-triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: |
+          vcpkg-linux-${{ hashFiles('packaging/vcpkg/**', 'packaging/vcpkg-triplets/**') }}-
+          vcpkg-linux-
+    - name: Install dependencies with vcpkg
+      shell: bash
+      run: >
+        "$VCPKG_INSTALLATION_ROOT/vcpkg" install eigen3 gtest gmsh vtk
+        --triplet x64-linux-lgflow
+        --overlay-ports=packaging/vcpkg --overlay-triplets=packaging/vcpkg-triplets
+    - name: Save vcpkg binaries
+      if: always()
+      uses: actions/cache/save@v4
+      with:
+        path: vcpkg-cache
+        key: ${{ steps.vcpkg.outputs.cache-primary-key }}
+    - name: Install Qt
+      uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06  # v4
+      with:
+        version: "6.8.3"
+        cache: true
+    # Without LGFLOW_WERROR: GCC 13 wrongly warns about sorting short arrays if -march=native is off.
+    - name: Build
+      shell: bash
+      run: |
+        cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DLGFLOW_NATIVE=OFF \
+          "-DCMAKE_TOOLCHAIN_FILE=$VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" \
+          -DVCPKG_TARGET_TRIPLET=x64-linux-lgflow \
+          "-DVCPKG_OVERLAY_TRIPLETS=$PWD/packaging/vcpkg-triplets"
+        cmake --build build
+    - name: Test
+      shell: bash
+      run: ctest --test-dir build -LE slow --output-on-failure --timeout 300
+    - name: Package
+      shell: bash
+      run: packaging/linux/package.sh ${{ inputs.version }}
+    - name: Try the package on a bare system
+      shell: bash
+      run: |
+        package=$(ls build/package/*.tar.gz)
+        docker run --rm -v "$PWD:/work" ubuntu:24.04 /work/packaging/linux/try-package.sh "/work/$package"
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: linux-package
+        path: |
+          build/package/*.tar.gz
+          build/package/*.png

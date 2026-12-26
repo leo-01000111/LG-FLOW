@@ -52,6 +52,7 @@ find "$stage" -type f \( -name '*.so' -o -perm -u+x \) -print0 | xargs -0 -n1 ld
         case $(readlink -f "$library") in
             "$(readlink -f "$qt")"/* | */vcpkg/* | */vcpkg_installed/*) ;;
             */libxcb-*.so* | */libxkbcommon-x11.so*) ;;
+            */libwayland-cursor.so* | */libwayland-egl.so*) ;;
             *) continue ;;
         esac
         cp -L "$library" "$stage/lib/"

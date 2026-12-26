@@ -794,13 +794,27 @@ powershell -ExecutionPolicy Bypass -File packaging\windows\package.ps1
 
 The installer and a zip are written to `build\package`.
 
+### Installing on Linux
+
+`lgflow-<version>-linux-x64.tar.gz` needs no installation: unpack it and start `lgflow_app` in its
+folder. It is built on Ubuntu 24.04 and should run on systems that are not older (glibc 2.39). Most
+desktops have everything it needs. If the app does not start on Ubuntu or Debian, these may be
+missing:
+
+```bash
+sudo apt install libopengl0 libgl1 libegl1 libgssapi-krb5-2
+```
+
+To build it, configure a Release build with `-DLGFLOW_NATIVE=OFF` and run
+`packaging/linux/package.sh`. `.github/actions/linux-package` has all the steps.
+
 ### Updates
 
 Once a day an installed copy asks GitHub for the newest release, and offers to install it now, when
 the app closes, or not at all. The download is checked against the checksum GitHub lists before it
 runs. GitHub sees the version of LG-Flow and nothing else about the app. The daily check can be
-turned off in Preferences, which also has "Look now". The zip cannot update itself and opens the
-download page instead. Versions up to 0.6.0 have to be updated by hand once.
+turned off in Preferences, which also has "Look now". The zip and the Linux package cannot update
+themselves and open the download page instead. Versions up to 0.6.0 have to be updated by hand once.
 
 ## Older GUI (`lgflow_ui`)
 
