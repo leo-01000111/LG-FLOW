@@ -138,6 +138,22 @@ TEST(CaseCatalog, Scan_EmptyOrMissingRoot_ReturnsEmpty)
     EXPECT_TRUE(CaseCatalog::scan(t.root() / "does_not_exist").empty());
 }
 
+TEST(CaseCatalog, IsCaseFile_Endings_BothInAnyCase)
+{
+    EXPECT_TRUE(CaseCatalog::isCaseFile("a/case.cfg"));
+    EXPECT_TRUE(CaseCatalog::isCaseFile("wing.LGFlow"));
+    EXPECT_TRUE(CaseCatalog::isCaseFile(fs::path(u8"skrzydło.lgflow")));
+    EXPECT_FALSE(CaseCatalog::isCaseFile("case.cfg.bak"));
+    EXPECT_FALSE(CaseCatalog::isCaseFile("lgflow"));
+}
+
+TEST(CaseCatalog, Scan_LgflowFile_IsListed)
+{
+    TempCases t;
+    t.write("mine/wing.lgflow", BASIC);
+    ASSERT_EQ(CaseCatalog::scan(t.root()).size(), 1u);
+}
+
 TEST(CaseCatalog, Scan_NonCfgFiles_Ignored)
 {
     TempCases t;

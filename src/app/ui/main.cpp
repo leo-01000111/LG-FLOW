@@ -63,6 +63,13 @@ QString findCasesRoot()
     return QDir("cases").absolutePath();
 }
 
+/// The case named on the command line, with or without --case; empty without one.
+QString caseToOpen(const QCommandLineParser& options)
+{
+    const QStringList files = options.positionalArguments();
+    return QDir::fromNativeSeparators(files.isEmpty() ? options.value("case") : files.first());
+}
+
 int screenshot(const QCommandLineParser& options)
 {
     MainWindow window(findCasesRoot(), false);
@@ -75,7 +82,7 @@ int screenshot(const QCommandLineParser& options)
         window.resize(size[0].toInt(), size[1].toInt());
     window.show();
 
-    if (options.isSet("case") && !window.openCase(options.value("case")))
+    if (const QString file = caseToOpen(options); !file.isEmpty() && !window.openCase(file))
         std::fputs("lgflow_app: could not open the case\n", stderr);
     for (const QString& assignment : options.values("set"))
         window.setSetting(assignment.section('=', 0, 0), assignment.section('=', 1));
@@ -194,6 +201,7 @@ int main(int argc, char* argv[])
     QCommandLineParser options;
     options.addHelpOption();
     options.addVersionOption();
+    options.addPositionalArgument("case", "Case file to open, as when it is double-clicked.", "[case]");
     options.addOption({"screenshot", "Developer: render the window to a PNG and exit.", "file"});
     options.addOption({"case", "Case file to open.", "cfg"});
     options.addOption({"run", "With --screenshot: run up to this many steps.", "steps"});
@@ -227,8 +235,8 @@ int main(int argc, char* argv[])
     {
         MainWindow window(findCasesRoot(), true);
         window.show();
-        if (options.isSet("case"))
-            window.openCase(options.value("case"));
+        if (const QString file = caseToOpen(options); !file.isEmpty())
+            window.openCase(file);
         code      = app.exec();
         installer = window.updater().installOnExit();
         reopen    = window.updater().reopens();

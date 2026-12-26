@@ -258,7 +258,7 @@ TEST(AppWindow, DropFile_OnlyCaseFiles_AreOpened)
     const auto window = openWindow();
     const auto drop = [&](const QString& file) {
         QMimeData data;
-        data.setUrls({QUrl::fromLocalFile(casesRoot() + file)});
+        data.setUrls({QUrl::fromLocalFile(file)});
         QDragEnterEvent enter({300, 300}, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
         QApplication::sendEvent(window.get(), &enter);
         if (!enter.isAccepted())
@@ -267,10 +267,16 @@ TEST(AppWindow, DropFile_OnlyCaseFiles_AreOpened)
         QApplication::sendEvent(window.get(), &event);
     };
     const QString before = window->windowTitle();
-    drop("/lid_driven_cavity/ghia1982_re100.csv");
+    drop(casesRoot() + "/lid_driven_cavity/ghia1982_re100.csv");
     EXPECT_EQ(window->windowTitle(), before);
-    drop("/lid_driven_cavity/case_validate_re1000.cfg");
+    drop(casesRoot() + "/lid_driven_cavity/case_validate_re1000.cfg");
     EXPECT_TRUE(window->windowTitle().startsWith("case_validate_re1000.cfg"));
+
+    QTemporaryDir dir;
+    const QString own = dir.filePath("own.lgflow");
+    ASSERT_TRUE(QFile::copy(casesRoot() + "/lid_driven_cavity/case.cfg", own));
+    drop(own);
+    EXPECT_TRUE(window->windowTitle().startsWith("own.lgflow"));
 }
 
 TEST(AppWindow, Close_NewWindow_RemembersPanesAndCase)

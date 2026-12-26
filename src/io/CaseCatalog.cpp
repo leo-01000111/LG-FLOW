@@ -17,6 +17,16 @@ namespace
 constexpr int DEFAULT_MAX_ITER = 3000;
 }  // namespace
 
+bool CaseCatalog::isCaseFile(const fs::path& file)
+{
+    // Not string(), which fails on names outside the local code page.
+    std::u8string ending = file.extension().u8string();
+    for (char8_t& c : ending)
+        if (c >= u8'A' && c <= u8'Z')
+            c = static_cast<char8_t>(c - u8'A' + u8'a');
+    return ending == u8".cfg" || ending == u8".lgflow";
+}
+
 std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot, bool withShapes)
 {
     std::vector<CaseEntry> entries;
@@ -30,7 +40,7 @@ std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot, bool withSha
          it.increment(ec))
     {
         std::error_code fileEc;
-        if (it->is_regular_file(fileEc) && it->path().extension() == ".cfg")
+        if (it->is_regular_file(fileEc) && isCaseFile(it->path()))
             files.push_back(it->path());
     }
     if (ec)

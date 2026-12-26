@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <filesystem>
 
 using Widgets::button;
 using Widgets::column;
@@ -170,7 +171,7 @@ QWidget* MainWindow::buildTopBar()
     auto* open = button("Open…", "Open a case file (Ctrl+O)");
     connect(open, &QPushButton::clicked, this, &MainWindow::openFile);
     layout->addWidget(open);
-    auto* save = button("Save as…", "Save the case to a .cfg file (Ctrl+S)");
+    auto* save = button("Save as…", "Save the case to a file (Ctrl+S)");
     connect(save, &QPushButton::clicked, this, &MainWindow::saveAs);
     layout->addWidget(save);
     m_undoButton = iconButton("undo", "Undo", "Take back the last change (Ctrl+Z)");
@@ -399,7 +400,7 @@ void MainWindow::scanCases()
     }
     else
     {
-        showError("No cases were found in " + m_casesRoot + ". Use Open to pick a .cfg file.");
+        showError("No cases were found in " + m_casesRoot + ". Use Open to pick a case file.");
         documentChanged();
     }
 }
@@ -605,12 +606,22 @@ void MainWindow::selectSide(const QString& side)
     selectObject(side);  // the shape
 }
 
+namespace
+{
+constexpr const char* CASE_FILTER = "Case files (*.lgflow *.cfg)";
+
+bool isCaseFile(const QString& path)
+{
+    return CaseCatalog::isCaseFile(std::filesystem::path(path.toStdWString()));
+}
+}  // namespace
+
 void MainWindow::openFile()
 {
     if (!confirmDiscard())
         return;
     const QString path = QFileDialog::getOpenFileName(
-        this, "Open case", QFileInfo(m_document.path()).absolutePath(), "Case files (*.cfg)");
+        this, "Open case", QFileInfo(m_document.path()).absolutePath(), CASE_FILTER);
     if (!path.isEmpty())
         openCase(path);
 }
@@ -629,14 +640,14 @@ void MainWindow::saveAs()
     QString offered = m_document.path();
     if (const QString own = userFolder(); !own.isEmpty() && offered.startsWith(m_casesRoot + '/')
                                           && QDir().mkpath(own))
-        offered = own + '/' + QFileInfo(offered).fileName();
+        offered = own + '/' + QFileInfo(offered).completeBaseName() + ".lgflow";
     QString path = QFileDialog::getSaveFileName(this, "Save case as", offered,
-                                                "Case files (*.cfg)", nullptr,
+                                                CASE_FILTER, nullptr,
                                                 QFileDialog::DontConfirmOverwrite);
     if (path.isEmpty())
         return;
-    if (!path.endsWith(".cfg", Qt::CaseInsensitive))
-        path += ".cfg";
+    if (!isCaseFile(path))
+        path += ".lgflow";
     if (QFileInfo::exists(path)
         && QMessageBox::warning(this, "Replace file?",
                                 QDir::toNativeSeparators(path)
@@ -719,7 +730,7 @@ QString droppedCase(const QMimeData* data)
 {
     const QList<QUrl> urls = data->urls();
     const QString path = urls.size() == 1 ? urls.first().toLocalFile() : QString();
-    return path.endsWith(".cfg", Qt::CaseInsensitive) ? path : QString();
+    return isCaseFile(path) ? path : QString();
 }
 }  // namespace
 

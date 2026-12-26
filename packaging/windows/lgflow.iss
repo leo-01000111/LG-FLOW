@@ -33,6 +33,8 @@ Compression=lzma2/max
 SolidCompression=yes
 CloseApplications=yes
 RestartApplications=no
+; Tells Explorer about the case files below.
+ChangesAssociations=yes
 
 [Tasks]
 Name: desktopicon; Description: "Create a &desktop shortcut"; Flags: unchecked
@@ -43,6 +45,14 @@ Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs crea
 [Icons]
 Name: "{autoprograms}\LG-Flow"; Filename: "{app}\lgflow_app.exe"
 Name: "{autodesktop}\LG-Flow"; Filename: "{app}\lgflow_app.exe"; Tasks: desktopicon
+
+; A double-click on a .lgflow file opens it. HKA is the user or the machine, as installed.
+[Registry]
+Root: HKA; Subkey: "Software\Classes\.lgflow"; ValueType: string; ValueData: "LG-Flow.Case"; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\.lgflow\OpenWithProgids"; ValueType: string; ValueName: "LG-Flow.Case"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKA; Subkey: "Software\Classes\LG-Flow.Case"; ValueType: string; ValueData: "LG-Flow case"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\LG-Flow.Case\DefaultIcon"; ValueType: string; ValueData: "{app}\lgflow_app.exe,0"
+Root: HKA; Subkey: "Software\Classes\LG-Flow.Case\shell\open\command"; ValueType: string; ValueData: """{app}\lgflow_app.exe"" ""%1"""
 
 [Run]
 Filename: "{app}\lgflow_app.exe"; Description: "Start LG-Flow"; Flags: nowait postinstall skipifsilent

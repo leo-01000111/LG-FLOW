@@ -1487,3 +1487,17 @@ Rules:
   - `ctest -LE slow`: 411 of 411 passed, 1 skipped.
 - Risks/TODOs:
   - Pages of the site other than the generated ones have to be updated by hand for a release.
+
+## 2026-12-26 (Europe/Warsaw) - Case Files Open with a Double-Click
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `CaseCatalog::isCaseFile` accepts `.lgflow` beside `.cfg`; the text inside is the same. Save as
+    offers `.lgflow` for copies of the examples.
+  - `lgflow_app` takes a case as its argument, and the installer registers the extension with it.
+- Validation:
+  - Window tests passed; the app opened a `.lgflow` file from a folder with a space in its name.
+  - `lgflow.iss` compiles. The installer was not run, because it would have replaced the shortcut
+    of the installed copy.
+- Risks/TODOs:
+  - The double-click itself has not been tried with an installed copy.

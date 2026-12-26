@@ -24,7 +24,13 @@ class CaseCatalog
 {
 public:
     /**
-     * @brief Recursively scans a directory for runnable `*.cfg` files.
+     * @brief Whether the name ends like that of a case: `.cfg`, or `.lgflow`, which the installer
+     *        links to the app. The contents are the same.
+     */
+    [[nodiscard]] static bool isCaseFile(const std::filesystem::path& file);
+
+    /**
+     * @brief Recursively scans a directory for runnable case files.
      *
      * A config is runnable when it defines `mesh.Nx` and `mesh.Ny` and has no
      * `mesh.file` (unstructured cases).

@@ -720,13 +720,14 @@ of the sphere. CTest `Sphere`, slow, runs the coarse one, which is `cases/sphere
 
 ## Desktop app (`lgflow_app`)
 
-`lgflow_app` is the Qt 6 app. It opens the cases under `cases/` or any other `.cfg` file,
+`lgflow_app` is the Qt 6 app. It opens the cases under `cases/` or any other case file,
 except 2D mesh files, and runs the solver on a worker thread with a live flow view and
 residual plot.
 
 - **Settings:** a tree and a form with the config key of every setting. Invalid values
   are explained next to the field and have to be fixed before a run. Changes can be
-  undone, and the case saved as a new `.cfg` file.
+  undone, and the case saved as a new file. New ones end in `.lgflow`, which the Windows
+  installer links to the app, so a double-click opens them. `.cfg` files hold the same text.
 - **Flow:** speed, u, v, pressure or vorticity, with streamlines, mesh and vectors.
 - **3D:** boxes and Gmsh mesh files, with a slice, streamlines and the pressure on bodies.
   Clicking a side in the view shows its settings; a second click takes the side behind it.
@@ -743,7 +744,7 @@ residual plot.
   A browser can print it to PDF.
 
 F5 starts a run and Shift+F5 stops it. Ctrl+B, Ctrl+J and Ctrl+Alt+B hide the tree, the
-lower pane and the settings. A `.cfg` file can be dropped on the window. On Windows the
+lower pane and the settings. A case file can be dropped on the window. On Windows the
 toolbar doubles as the title bar; elsewhere the window manager draws its own. Preferences has a light and a dark appearance and
 two colour sets, Cool and Warm. The fonts are Atkinson Hyperlegible Next and Mono, under
 the SIL Open Font License (`src/app/fonts/`).

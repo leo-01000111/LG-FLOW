@@ -129,7 +129,7 @@ QString reportPage(const RunReport& report)
             page += row("td", report.forces[k]);
         page += "</table>\n";
     }
-    page += "<h2>Case file</h2>\n<p>Save this as a .cfg file to repeat the run. A mesh or an "
+    page += "<h2>Case file</h2>\n<p>Save this as a .lgflow file to repeat the run. A mesh or an "
             "outline it names has to lie beside it.</p>\n<pre>"
             + report.settings.trimmed().toHtmlEscaped() + "</pre>\n</body>\n</html>\n";
     return page;
