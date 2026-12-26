@@ -122,8 +122,9 @@ From a comparison with Evans, SimFlow, SimScale, SU2, FEATool, Energy2D and AirS
 - [x] **Known issues and patch notes** as pages: done 2026-12-26. The form to report a problem
       still needs a GitHub account; one without needs an outside service (*ask first*).
 - [x] **Double-click a case:** done 2026-12-26, with `.lgflow` files.
-- [ ] **Mac and Linux packages.** SimFlow, SU2 and Energy2D have all three systems. **M** Linux since
-      2026-12-26 (`packaging/linux`), attached to releases from the next one on. Open: the Mac.
+- [x] **Mac and Linux packages:** done 2026-12-26 (`packaging/linux`, `packaging/mac`), attached to
+      releases from the next one on. A Mac asks before the first start, because signing needs an
+      Apple certificate, which costs money (*ask first*).
 - [x] **A report of a run:** done 2026-12-26, one HTML page with everything inside.
 - [ ] **Import STL and STEP** for 3D shapes. **L** STL since 2026-12-26 (`SolidMesher`). STEP needs
       Open CASCADE (LGPL), a large new dependency (*ask first*).

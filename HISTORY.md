@@ -1606,3 +1606,16 @@ Rules:
     workflow attaches the package to the release.
 - Validation:
   - CI: `ctest -LE slow` passed in the package build, and the package ran in the container (63 MB).
+
+## 2026-12-26 (Europe/Warsaw) - Package for the Mac
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `packaging/mac/package.sh` makes `LG-Flow.app` for Apple processors, with Qt, Gmsh, VTK and the
+    example cases inside, signed ad hoc. `.github/actions/mac-package` builds, tests and runs it.
+  - `programFolder()` finds the example cases of a packed copy, also in the Resources of an app.
+  - VTK made a window for the 3D view on a Mac and handled events after the first image, while Qt
+    was painting. The app crashed. It now renders without a window.
+- Validation:
+  - CI on macOS 15: 432 tests passed, `lgflow --check` passed, and the packed app drew the heated
+    cube in 3D with the libraries of the build moved away. Nobody has used it on a real Mac yet.

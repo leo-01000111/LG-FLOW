@@ -1,7 +1,7 @@
 # Third-party software
 
 LG-Flow is licensed under GPL-3.0-or-later (see `LICENSE`). The Windows installer
-and zip and the Linux package also contain or link the following.
+and zip and the packages for Linux and the Mac also contain or link the following.
 
 | Software | Used by | Licence | Source |
 |---|---|---|---|

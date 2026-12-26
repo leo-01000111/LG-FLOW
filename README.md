@@ -808,13 +808,23 @@ sudo apt install libopengl0 libgl1 libegl1 libgssapi-krb5-2
 To build it, configure a Release build with `-DLGFLOW_NATIVE=OFF` and run
 `packaging/linux/package.sh`. `.github/actions/linux-package` has all the steps.
 
+### Installing on a Mac
+
+`lgflow-<version>-mac-arm64.zip` is for Macs with an Apple processor and macOS 13.3 or later. Unpack
+it and move `LG-Flow.app` to Applications. The app is not signed with an Apple certificate, so macOS
+blocks the first start. Allow it under System Settings, Privacy & Security, with "Open Anyway". The
+command-line programs are in `LG-Flow.app/Contents/MacOS`.
+
+To build it, configure a Release build with `-DLGFLOW_NATIVE=OFF` and run
+`packaging/mac/package.sh`. `.github/actions/mac-package` has all the steps.
+
 ### Updates
 
 Once a day an installed copy asks GitHub for the newest release, and offers to install it now, when
 the app closes, or not at all. The download is checked against the checksum GitHub lists before it
 runs. GitHub sees the version of LG-Flow and nothing else about the app. The daily check can be
-turned off in Preferences, which also has "Look now". The zip and the Linux package cannot update
-themselves and open the download page instead. Versions up to 0.6.0 have to be updated by hand once.
+turned off in Preferences, which also has "Look now". The zip and the packages for Linux and the
+Mac cannot update themselves and open the download page instead. Versions up to 0.6.0 have to be updated by hand once.
 
 ## Older GUI (`lgflow_ui`)
 

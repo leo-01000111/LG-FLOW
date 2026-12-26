@@ -57,7 +57,7 @@ jobs:
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/lsan.supp
         run: ctest -j4 --test-dir build --output-on-failure -LE validation
 
-  # Runs started by hand also leave a package for Linux.
+  # Runs started by hand also leave packages for Linux and the Mac.
   linux-package:
     if: github.event_name == 'workflow_dispatch'
     name: linux package
@@ -66,6 +66,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/linux-package
+
+  mac-package:
+    if: github.event_name == 'workflow_dispatch'
+    name: mac package
+    runs-on: macos-15
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/mac-package
 
   windows:
     if: github.event_name != 'schedule'

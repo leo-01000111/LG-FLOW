@@ -17,7 +17,7 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.8.0.
 - Cases can end in `.lgflow`, and the installer links them to the app: a double-click opens them.
   `.cfg` files still work, and `lgflow` reads both.
 - Clicking a side in the 3D view shows its settings. A second click takes the side behind it.
-- A package for Linux, with everything inside.
+- Packages for Linux and for Macs with an Apple processor, with everything inside.
 - 2D mesh files in the app too. It used to leave these cases out.
 - A promise in the README about which versions open which case files.
 

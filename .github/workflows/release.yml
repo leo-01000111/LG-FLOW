@@ -1,6 +1,6 @@
 name: Release
 
-# Builds the Windows installer and zip and the Linux package for a version tag and attaches them to the tag's
+# Builds the Windows installer and zip and the packages for Linux and the Mac for a version tag and attaches them to the tag's
 # GitHub release, creating the release from the CHANGELOG section if needed.
 # Run it by hand (workflow_dispatch) to build an existing tag again.
 on:
@@ -166,3 +166,24 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" build/package/*.tar.gz --clobber
+
+  mac:
+    name: mac package
+    needs: windows-zip  # it creates the release
+    runs-on: macos-15
+    timeout-minutes: 150
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - id: version
+        run: echo "number=${TAG#v}" >> "$GITHUB_OUTPUT"
+      - uses: ./.github/actions/mac-package
+        with:
+          version: ${{ steps.version.outputs.number }}
+      - name: Add it to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" build/package/*.zip --clobber
