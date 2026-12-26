@@ -5,6 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+option(LGFLOW_NATIVE "Use every instruction of this processor (GCC/Clang Release); off for packages" ON)
 option(LGFLOW_WERROR "Treat compiler warnings as errors (GCC/Clang; MSVC always uses /WX)" OFF)
 # ── Compiler warnings and flags (per compiler ID) ────────────────────────────
 #
@@ -18,7 +19,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         -Wextra
         -Wpedantic
         $<$<CONFIG:Release>:-O3>
-        $<$<CONFIG:Release>:-march=native>
+        $<$<AND:$<CONFIG:Release>,$<BOOL:${LGFLOW_NATIVE}>>:-march=native>
         # AddressSanitizer + UBSan: only in Debug, GCC/Clang only
         $<$<CONFIG:Debug>:-fsanitize=address,undefined>
         $<$<CONFIG:Debug>:-fno-omit-frame-pointer>
