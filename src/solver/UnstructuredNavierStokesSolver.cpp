@@ -125,6 +125,10 @@ SimpleSolver<Dim>::SimpleSolver(const Config& config)
 
     Parallel::setThreads(config.get<int>("solver.threads", 0));
 
+    m_rotor = RotatingZone::read(config);
+    require(Dim == 2 || !m_rotor, "a rotor only works in 2D yet");
+    require(m_timeScheme == TimeScheme::STEADY || !m_rotor, "a rotor only works in a steady run");
+
     if (HeatTransfer::isEnabled(config))
         m_heat.emplace(config, m_convection == Convection::LINEAR_UPWIND);
     m_turbulence = TurbulenceModelIn<Dim>::create(config, m_convection == Convection::LINEAR_UPWIND);
@@ -145,7 +149,7 @@ bool SimpleSolver<Dim>::isNeeded(const Config& config)
     else
         return !is3D
                && (config.has("mesh.file") || ShapeMesher::hasShape(config)
-                   || HeatTransfer::isEnabled(config)
+                   || HeatTransfer::isEnabled(config) || RotatingZone::read(config).has_value()
                    || turbulenceKind(config) != TurbulenceKind::LAMINAR);
 }
 
@@ -190,6 +194,7 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
     m_geometry = faceGeometry(m_mesh);
     m_system   = FaceSystem(m_mesh.numCells(), faceLinks<Dim>(m_mesh));
     readBoundaries();
+    initializeRotor();
 
     std::vector<bool> velocityKnown(at(m_mesh.numFaces()), false);
     std::vector<bool> pressureKnown(at(m_mesh.numFaces()), false);
@@ -341,6 +346,58 @@ void SimpleSolver<Dim>::readBoundaries()
 }
 
 template <int Dim>
+void SimpleSolver<Dim>::initializeRotor()
+{
+    m_turns.clear();
+    m_frameFlux.clear();
+    if constexpr (Dim == 2)
+    {
+        if (!m_rotor)
+            return;
+        m_turns.assign(at(m_mesh.numCells()), 0);
+        m_frameFlux.assign(at(m_mesh.numFaces()), 0.0);
+        for (int c = 0; c < m_mesh.numCells(); ++c)
+            m_turns[at(c)] = m_rotor->contains(m_mesh.cell(CellId{c}).centre) ? 1 : 0;
+        double through = 0.0, along = 0.0;  // of the frame, at the edge of the zone
+        for (int f = 0; f < m_mesh.numFaces(); ++f)
+        {
+            const Face&  face  = m_mesh.face(FaceId{f});
+            const Vector frame = m_rotor->velocityAt(face.centre);
+            const bool   owner = m_turns[at(toInt(face.owner))] != 0;
+            if (f >= m_mesh.numInteriorFaces())
+            {
+                if (!owner)
+                    continue;
+                m_frameFlux[at(f)] = frame.dot(m_geometry[at(f)].area);
+                if (m_faceType[at(f)] == BoundaryType::WALL)
+                    m_faceVelocity[at(f)] += frame;
+            }
+            else if (owner && m_turns[at(toInt(face.neighbour))] != 0)
+                m_frameFlux[at(f)] = frame.dot(m_geometry[at(f)].area);
+            else if (owner || m_turns[at(toInt(face.neighbour))] != 0)
+            {
+                through += std::abs(frame.dot(m_geometry[at(f)].area));
+                along += frame.norm() * m_geometry[at(f)].area.norm();
+            }
+        }
+        // Along a circle around the axis the frame carries nothing through the edge.
+        constexpr double RAGGED = 0.05;
+        if (through > RAGGED * along)
+            Logger::get().warn("The mesh does not follow the circle of the rotor, so the flow there "
+                               "is inaccurate");
+    }
+}
+
+template <int Dim>
+std::vector<double> SimpleSolver<Dim>::relativeFlux() const
+{
+    std::vector<double> flux = m_flux;
+    for (std::size_t f = 0; f < m_frameFlux.size(); ++f)
+        flux[f] -= m_frameFlux[f];
+    return flux;
+}
+
+template <int Dim>
 void SimpleSolver<Dim>::setParabola(int patch, const Vector& mean)
 {
     if constexpr (Dim == 3)
@@ -472,6 +529,7 @@ void SimpleSolver<Dim>::solveMomentum()
     const double secondOrder =
         m_turbulence ? std::min(1.0, static_cast<double>(m_iteration) / TURBULENT_START) : 1.0;
     const std::vector<double> pressures = facePressures();
+    const std::vector<double> fluxes    = relativeFlux();
     // Residual of the full scheme at the current state: what flows in minus what flows out.
     std::vector<FaceSystem::Share<Dim>> shares(at(m_mesh.numFaces()));
     Parallel::forRange(m_mesh.numFaces(), [&](int first, int last) {
@@ -479,7 +537,7 @@ void SimpleSolver<Dim>::solveMomentum()
         {
             const Face&                face     = m_mesh.face(FaceId{f});
             const FaceGeometryIn<Dim>& g        = m_geometry[at(f)];
-            const double               flux     = m_flux[at(f)];
+            const double               flux     = fluxes[at(f)];
             const bool                 interior = f < m_mesh.numInteriorFaces();
             FaceSystem::Share<Dim>&    share    = shares[at(f)];
 
@@ -527,6 +585,12 @@ void SimpleSolver<Dim>::solveMomentum()
             double&      diagonal = m_system.diagonal(c);
             if (m_heat)
                 rhs.row(c) += volume * m_heat->buoyancy(id).transpose();
+            if constexpr (Dim == 2)
+                if (m_rotor && m_turns[at(c)] != 0)
+                {
+                    rhs.row(c) -= volume * m_rotor->turning(u[id]).transpose();
+                    diagonal += volume * std::abs(m_rotor->speed());  // only slows the change
+                }
             if (m_timeScheme == TimeScheme::BDF2)
             {
                 // (3 u − 4 u¹ + u²)/(2 dt); implicit Euler while there is only one old state.
@@ -714,10 +778,10 @@ void SimpleSolver<Dim>::iterate()
     });
     correctPressure();
     if (m_heat)  // last, because it needs fluxes that conserve mass
-        m_heat->solve(m_flux,
+        m_heat->solve(relativeFlux(),
                       m_timeScheme == TimeScheme::BDF2 ? std::optional(m_dt) : std::nullopt);
     if (m_turbulence)
-        m_turbulence->solve(m_flux, m_velocityGradient->compute(*m_velocity, m_faceVelocity));
+        m_turbulence->solve(relativeFlux(), m_velocityGradient->compute(*m_velocity, m_faceVelocity));
     ++m_iteration;
 
     const CellField<Vector> change = *m_velocity + before * (-1.0);

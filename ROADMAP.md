@@ -242,7 +242,7 @@ and a tutorial.
 | 3. Turbulent pipe expansion | Re = 200 000, k-epsilon, with wall functions and without | Pipes (axisymmetric flow), k-epsilon, wall functions, inlet profiles from a file | L |
 | 4. Delta wing with a fan | 3D, half a wing at 30 degrees in a wind tunnel, fan as a pressure jump | Surfaces without thickness, a face with a pressure jump, finer cells inside a sphere or a box | L |
 | 5. Nozzle | Air at up to supersonic speed, k-omega SST, mesh that refines itself | Compressible flow, refining where the solution needs it | L+ |
-| 6. Radial fan | 2D, 11 blades, 300 rad/s, steady | Rotating frame in part of the domain, several shapes at once, a pressure given at an inlet | L |
+| 6. Radial fan | 2D, 11 blades, 300 rad/s, steady | Done in the solver: a rotating frame in part of the domain. Still open: its settings in the app, several shapes at once, a pressure given at an inlet | L |
 
 - The course has no numbers to match for labs 4 and 6. They need another reference, or the same
   exercise in Fluent.

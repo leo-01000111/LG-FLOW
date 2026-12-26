@@ -64,6 +64,7 @@ set(FLOWCORE_SOURCES
     src/solver/PressureSolver.cpp
     src/solver/Discretization.cpp
     src/solver/WallDistance.cpp
+    src/solver/RotatingZone.cpp
     src/solver/WallForces.cpp
     src/mesh/UnstructuredMesh.cpp
     src/mesh/VolumeMesh.cpp

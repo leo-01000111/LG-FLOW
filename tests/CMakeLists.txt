@@ -15,6 +15,7 @@ add_executable(lgflow_tests
     test_solver_convection.cpp
     test_solver_pressure_corrections.cpp
     test_momentum_solver.cpp
+    test_rotating_zone.cpp
     test_wall_forces.cpp
     test_unstructured_mesh.cpp
     test_volume_mesh.cpp

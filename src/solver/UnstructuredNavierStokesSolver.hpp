@@ -9,6 +9,7 @@
 #include "solver/FaceSystem.hpp"
 #include "solver/HeatTransfer.hpp"
 #include "solver/LeastSquaresGradient.hpp"
+#include "solver/RotatingZone.hpp"
 #include "solver/WallForces.hpp"
 #include "utils/Config.hpp"
 
@@ -41,6 +42,8 @@
  * - Time: steady, or second-order backward differences (BDF2, first step implicit Euler).
  * - Heat: with `heat.enabled`, step 4 solves the temperature, which drives the flow through
  *   buoyancy in the next iteration (see HeatTransfer).
+ * - Rotor: with `rotor.speed`, part of a steady 2D flow is solved in a turning frame (see
+ *   RotatingZone).
  * - Boundaries: conditions act on the faces; cells are never overwritten.
  *
  * Config keys: `mesh.file` (Gmsh 2.x ASCII), or a shape (see ShapeMesher), or `mesh.Nx`,
@@ -170,6 +173,10 @@ private:
 
     void checkInitialized(const char* caller) const;
     void readBoundaries();
+    /// Fluxes of the turning frame and the cells in it, for the mesh in use.
+    void initializeRotor();
+    /// What carries momentum and turbulence through the faces: m_flux less that of the frame.
+    [[nodiscard]] std::vector<double> relativeFlux() const;
     void setParabola(int patch, const Vector& mean);
     void updateBoundaryValues();
     void solveMomentum();
@@ -215,6 +222,9 @@ private:
     std::vector<Vector>        m_faceVelocity;   ///< At boundary faces.
     std::vector<double>                 m_facePressure;   ///< At outlets (0).
     std::vector<double>                 m_flux;
+    std::optional<RotatingZone>         m_rotor;
+    std::vector<char>                   m_turns;      ///< Per cell; empty without a rotor.
+    std::vector<double>                 m_frameFlux;  ///< (w x r)·S; empty without a rotor.
     std::optional<LeastSquaresGradientIn<Dim>> m_velocityGradient;
     std::optional<LeastSquaresGradientIn<Dim>> m_pressureGradient;
     std::optional<HeatTransferIn<Dim>>  m_heat;

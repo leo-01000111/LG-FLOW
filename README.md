@@ -327,6 +327,17 @@ rectangle. It needs no Gmsh, and `shape.refinement` has no effect.
 The patches are `left`, `right`, `bottom`, `top` and `shape`, which is a wall unless
 `bc.shape.type` says otherwise. `cases/cylinder` has two examples.
 
+A steady 2D case can have a rotor, such as the wheel of a fan. The flow in a circle around it is
+then solved in a frame that turns with it, while the mesh stands still (a frozen rotor):
+
+| Key | Default | Description |
+|---|---|---|
+| `rotor.speed` | `0` | Speed of rotation, counter-clockwise [rad/s]; 0 for no rotor |
+| `rotor.x`, `rotor.y` | `0` | Axis [m] |
+| `rotor.radius` | none | Radius of the turning zone [m]. Edges of the mesh should follow this circle |
+
+Walls in the zone turn with it. `rotor` keys only work in `lgflow` so far, not in the app.
+
 In 3D the shape comes from an STL file, text or binary, and tetrahedra fill the box around it:
 
 | Key | Default | Description |

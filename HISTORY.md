@@ -1673,3 +1673,16 @@ Rules:
 - Validation:
   - Tests of the window and of the section. `cases/step` in the app: the friction is zero 11.2 step
     heights behind the step, as computed from the VTK file.
+
+## 2026-12-26 (Europe/Warsaw) - A rotating frame for rotors
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `RotatingZone`: in a circle set by `rotor.*`, the 2D solver uses the momentum equation of a turning
+    frame, in terms of the velocity at rest. Momentum, turbulence and heat are carried by the flux
+    relative to the frame. Walls in the circle turn with it.
+  - Steady 2D runs only, not in the app yet.
+- Validation:
+  - Unit test: a rotor in a housing, solid (Couette flow) and porous with flow through the edge of
+    the zone, on quadrilaterals and triangles. The largest error is 0.1 to 0.4 % of the rotor speed
+    with 16 cells across and falls with second order. The test in the suite uses 4 and 8 cells.
