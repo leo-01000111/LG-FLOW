@@ -1,17 +1,25 @@
 // Runs of the solver, what they leave behind and the lines of the console.
 #include "core/ConsoleCommand.hpp"
 #include "core/ResultExport.hpp"
+#include "core/RunReport.hpp"
 #include "ui/BottomPane.hpp"
 #include "ui/CentrePane.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/ResidualPlot.hpp"
+#include "ui/Style.hpp"
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QUrl>
 
 #include <algorithm>
 
@@ -19,6 +27,7 @@ namespace
 {
 constexpr std::size_t KEPT_RUNS = 30;
 constexpr long long   KEPT_CELLS = 2000000;  ///< Fields of older runs would fill the memory.
+constexpr QSize       REPORT_PLOT{900, 260};  ///< Residuals in a report.
 }
 
 bool MainWindow::isRunning() const { return m_cancel != nullptr; }
@@ -48,7 +57,7 @@ void MainWindow::startRun()
     request.ny            = m_document.value("mesh.Ny").toInt();
     request.lx            = m_document.value("mesh.Lx").toDouble();
     request.ly            = m_document.value("mesh.Ly").toDouble();
-    request.size          = m_document.characteristicSize();
+    request.size          = m_document.flowLength();
     request.speed         = m_document.largestBoundarySpeed();
     request.boundaries    = m_document.boundaries();
     request.rayleigh      = m_document.hasHeat() ? m_document.value("=ra").toDouble() : 0.0;
@@ -159,6 +168,9 @@ void MainWindow::recordRun(bool failed)
                                     m_snapshot->ny, m_snapshot->nu,
                                     m_snapshot->meshEdges != nullptr});
     }
+    // A mesh around a shape has far more cells than the grid it starts from.
+    if (m_snapshot && !m_snapshot->volume && m_snapshot->meshEdges && m_snapshot->meshCells > 0)
+        record.mesh = QString("%1 cells").arg(m_snapshot->meshCells);
     m_shownRun = record.number;
     m_dock->say(QString("Run %1: %2 after %3 steps, residual %4%5")
                     .arg(record.number)
@@ -273,6 +285,71 @@ void MainWindow::chooseExport()
                != QMessageBox::Yes)
         return;
     exportTo(folder);
+}
+
+bool MainWindow::reportTo(const QString& path)
+{
+    const RunRecord* shown = isRunning() ? nullptr : findRun(m_shownRun);
+    if (!shown || !m_snapshot || m_snapshot->step == 0)
+    {
+        showError(isRunning() ? "The report needs a finished run. Wait for this one, or stop it."
+                              : "There is no result to report on. Run the case first.");
+        return false;
+    }
+    RunReport report;
+    report.caseName = shown->caseName;
+    report.version  = QCoreApplication::applicationVersion();
+    report.when     = QDateTime::currentDateTime();
+    report.state    = shown->state;
+    report.facts    = reportFacts(*shown);
+    report.settings = QString::fromStdString(shown->runText);
+    report.forces   = m_dock->forcesTable();
+
+    // Dark pictures would waste ink.
+    Style::apply(makeTheme(m_palette, false));
+    m_centre->refresh();
+    report.pictures = m_centre->pictures();
+    ResidualPlot plot;
+    plot.resize(REPORT_PLOT);
+    plot.append(shown->residuals);
+    report.pictures.emplace_back("Residuals", plot.grab().toImage());
+    applyTheme();
+
+    QSaveFile file(path);
+    const QByteArray page = reportPage(report).toUtf8();
+    if (!file.open(QIODevice::WriteOnly) || file.write(page) != page.size() || !file.commit())
+    {
+        showError("The report was not written. Choose a folder you can write to. "
+                  + file.errorString());
+        return false;
+    }
+    m_dock->say("Report of run " + QString::number(shown->number) + " written to "
+                + QDir::toNativeSeparators(path));
+    return true;
+}
+
+void MainWindow::chooseReport()
+{
+    seal();
+    const RunRecord* shown = findRun(m_shownRun);
+    if (isRunning() || !shown || !m_snapshot || m_snapshot->step == 0)
+    {
+        (void)reportTo({});  // says why
+        return;
+    }
+    const QString folder = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    QString       name   = shown->caseName;
+    name.replace(QRegularExpression("[^\\w=., -]"), "_");
+    QFileDialog dialog(this, "Write a report", folder, "Web page (*.html)");
+    dialog.setAcceptMode(QFileDialog::AcceptSave);
+    dialog.setDefaultSuffix("html");
+    dialog.selectFile(QString("%1, run %2.html").arg(name).arg(shown->number));
+    dialog.setOption(QFileDialog::DontUseNativeDialog, !m_persistent);
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty())
+        return;
+    const QString path = dialog.selectedFiles().first();
+    if (reportTo(path) && m_persistent)
+        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
 
 void MainWindow::command(const QString& line)

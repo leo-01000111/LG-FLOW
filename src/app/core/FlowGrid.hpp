@@ -62,7 +62,8 @@ struct FlowSnapshot
     std::vector<std::string>           warnings;  ///< Logged by the solver since then.
     double nu{0.0};  ///< Kinematic viscosity of the run.
     double speed{0.0};  ///< Of the Reynolds number: the largest on a boundary [m/s].
-    double size{1.0};  ///< Length of the Reynolds number: height of the shape or domain [m].
+    double size{1.0};  ///< Length of the Reynolds number [m].
+    long long meshCells{0};  ///< The solver's cells; the fields of a 2D run may be on another grid.
     std::vector<WallForce> forces;  ///< One entry per wall [N/m].
     std::vector<WallHeat>  heat;    ///< One entry per wall [W/m], in 3D [W]; empty without heat.
     bool   solid{false};            ///< The temperature is also known inside the shape.

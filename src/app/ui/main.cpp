@@ -130,6 +130,8 @@ int screenshot(const QCommandLineParser& options)
             loop.exec();
         }
     }
+    if (options.isSet("report") && !window.reportTo(options.value("report")))
+        return 1;
     if (auto* dock = window.findChild<QTabWidget*>("dock"); dock && options.isSet("tab"))
         for (int k = 0; k < dock->count(); ++k)
             if (dock->tabText(k).startsWith(options.value("tab"), Qt::CaseInsensitive))
@@ -208,6 +210,7 @@ int main(int argc, char* argv[])
     options.addOption({"keys", "With --screenshot: show the case-file keys."});
     options.addOption({"tab", "With --screenshot: residual, console, forces, runs or problems.", "name"});
     options.addOption({"command", "With --screenshot: type a console line after the run.", "line"});
+    options.addOption({"report", "With --screenshot: also write the report of the run.", "html"});
     options.addOption({"compare", "With --screenshot: overlay a run.", "number"});
     options.addOption({"search", "With --screenshot: show the search box.", "text"});
     options.addOption({"preferences", "With --screenshot: show the preferences dialog."});

@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QMimeData>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QSignalSpy>
 #include <QSlider>
@@ -650,6 +651,34 @@ TEST(AppWindow, HeatedCube_AfterARun_OffersTheTemperatureAndTheHeat)
     QFile fields(dir.filePath("out/result.vtk"));
     ASSERT_TRUE(fields.open(QIODevice::ReadOnly | QIODevice::Text));
     EXPECT_TRUE(fields.readAll().contains("SCALARS temperature"));
+}
+
+TEST(AppWindow, Report_AfterARun_HoldsPicturesForcesAndSettings)
+{
+    const auto window = openWindow();
+    QTemporaryDir dir;
+    const QString path = dir.filePath("report.html");
+    EXPECT_FALSE(window->reportTo(path));  // nothing has run yet
+    EXPECT_FALSE(QFile::exists(path));
+    window->setSetting("mesh.Nx", "8");
+    window->setSetting("mesh.Ny", "8");
+    runSteps(*window, 5);
+    window->findChild<QPushButton*>("field:v")->click();
+    ASSERT_TRUE(window->reportTo(path));
+    EXPECT_TRUE(window->findChild<QPushButton*>("field:v")->isChecked());  // as it was
+
+    QFile file(path);
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    const QString page = QString::fromUtf8(file.readAll());
+    // Speed, v, pressure, the section plot and the residuals.
+    EXPECT_EQ(page.count("data:image/png;base64,"), 5);
+    EXPECT_TRUE(page.contains("8 × 8 cells"));
+    EXPECT_TRUE(page.contains(QRegularExpression("mesh\\.Nx\\s*= 8\\s")));
+    EXPECT_TRUE(page.contains("All walls"));
+    EXPECT_TRUE(page.contains("did not converge"));
+    EXPECT_FALSE(window->reportTo(dir.filePath("missing/report.html")));
+    window->selectObject("export");
+    EXPECT_NE(window->findChild<QPushButton*>("writeReport"), nullptr);
 }
 
 TEST(AppWindow, SphereCase_ClickInTheView_SelectsTheSide)

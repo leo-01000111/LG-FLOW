@@ -121,6 +121,22 @@ QWidget* BottomPane::buildForces()
     return m_forces;
 }
 
+std::vector<QStringList> BottomPane::forcesTable() const
+{
+    std::vector<QStringList> table(static_cast<std::size_t>(m_forces->topLevelItemCount()) + 1);
+    const QHeaderView* header = m_forces->header();
+    for (int visual = 0; visual < header->count(); ++visual)
+    {
+        const int column = header->logicalIndex(visual);
+        if (m_forces->isColumnHidden(column))
+            continue;
+        table.front() << m_forces->headerItem()->text(column);
+        for (int k = 0; k < m_forces->topLevelItemCount(); ++k)
+            table[static_cast<std::size_t>(k) + 1] << m_forces->topLevelItem(k)->text(column);
+    }
+    return table;
+}
+
 void BottomPane::setForces(const FlowSnapshot* snapshot)
 {
     // Rows are kept while the run goes on, so that a selection stays.

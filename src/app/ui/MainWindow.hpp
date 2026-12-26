@@ -96,6 +96,9 @@ public:
     /** @brief Writes result.vtu, history.csv and forces.csv of the shown result. @return True on success. */
     bool exportTo(const QString& folder);
 
+    /** @brief Writes the shown run as one HTML page. @return True on success. */
+    bool reportTo(const QString& path);
+
     /** @brief Preferences dialog set to the current choices, owned by the window. */
     [[nodiscard]] PreferencesDialog* createPreferences();
 
@@ -143,6 +146,7 @@ private:
     /** @brief Closes the current undo step. */
     void seal();
     void chooseExport();
+    void chooseReport();
     void recordRun(bool failed);
     [[nodiscard]] const RunRecord* findRun(int number) const;
     void recorded(const EditStep& step);

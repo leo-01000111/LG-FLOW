@@ -152,6 +152,8 @@ void SolverWorker::run(const RunRequest& request)
                     snapshot.lx     = request.lx;
                     snapshot.ly     = request.ly;
                     snapshot.size   = request.size;
+                    snapshot.rayleigh  = request.rayleigh;
+                    snapshot.meshCells = solver.mesh().numCells();
                 },
                 [&] {
                     if (transient)
@@ -171,24 +173,14 @@ void SolverWorker::run(const RunRequest& request)
             const auto        edges =
                 std::make_shared<const std::vector<QLineF>>(ShapeRaster::edges(solver.mesh()));
             const bool transient = solver.isTransient();
-            double     size      = request.ly;
-            if (ShapeMesher::hasShape(request.config))
-            {
-                double low = request.ly, high = 0.0;
-                for (const Eigen::Vector2d& p : ShapeMesher::outline(request.config))
-                {
-                    low  = std::min(low, p.y());
-                    high = std::max(high, p.y());
-                }
-                size = high - low;
-            }
             runLoop(
                 *this, request, solver, step, log,
                 [&](FlowSnapshot& snapshot) {
                     raster.fill(solver, snapshot);
                     snapshot.forces    = solver.wallForces();
                     snapshot.meshEdges = edges;
-                    snapshot.size      = size;
+                    snapshot.size      = request.size;
+                    snapshot.meshCells = solver.mesh().numCells();
                     snapshot.rayleigh  = request.rayleigh;
                     if (solver.turbulence())
                         snapshot.yPlus = solver.largestYPlus();
@@ -219,6 +211,7 @@ void SolverWorker::run(const RunRequest& request)
                 snapshot.lx     = request.lx;
                 snapshot.ly     = request.ly;
                 snapshot.size   = request.ly;
+                snapshot.meshCells = static_cast<long long>(request.nx) * request.ny;
                 snapshot.forces = solver.wallForces();
                 const int cells = request.nx * request.ny;
                 snapshot.u.reserve(static_cast<std::size_t>(cells));

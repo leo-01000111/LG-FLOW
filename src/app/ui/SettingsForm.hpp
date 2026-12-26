@@ -43,6 +43,7 @@ signals:
 
     /** @brief The button of the Export page was pressed. */
     void exportRequested();
+    void reportRequested();
 
     /** @brief A value is final: a choice was made or a field was left. */
     void committed();

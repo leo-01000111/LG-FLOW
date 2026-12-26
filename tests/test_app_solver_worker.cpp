@@ -149,6 +149,7 @@ TEST(SolverWorker, Run_CircleInTheFlow_ShowsItOnAUniformGrid)
     RunRequest r = smallCavity(40);
     r.config.set<std::string>("shape.type", "circle");
     r.config.set("shape.width", 0.3);
+    r.size = 0.3;
     for (const std::string side : {"left", "right", "bottom"})
         r.config.set<std::string>("bc." + side + ".type", "WALL");
     const Result result = runOnThread(r);
@@ -158,6 +159,7 @@ TEST(SolverWorker, Run_CircleInTheFlow_ShowsItOnAUniformGrid)
     EXPECT_EQ(last.forces.size(), 5u);
     ASSERT_TRUE(last.meshEdges);
     EXPECT_NEAR(last.size, 0.3, 1e-9);
+    EXPECT_GT(last.meshCells, 100);
     EXPECT_GT(last.meshEdges->size(), 100u);
     const auto at = [&](double x, double y) {
         return static_cast<std::size_t>(static_cast<int>(x * last.nx) * last.ny
@@ -245,6 +247,7 @@ TEST(SolverWorker, Run_HeatedCube_SendsTemperatureAndHeat)
     r.config.set<std::string>("heat.enabled", "true");
     r.config.set("bc.back.temperature", 303.15);
     r.config.set("bc.front.temperature", 283.15);
+    r.rayleigh = 1234.0;
     const Result result = runOnThread(r);
     EXPECT_EQ(result.outcome, RunOutcome::STEP_LIMIT) << result.message.toStdString();
     ASSERT_FALSE(result.snapshots.empty());
@@ -252,6 +255,8 @@ TEST(SolverWorker, Run_HeatedCube_SendsTemperatureAndHeat)
     ASSERT_TRUE(last.volume);
     ASSERT_EQ(last.volume->temperature.size(), 125u);
     EXPECT_GT(last.volume->temperature.front(), last.volume->temperature.back());  // back to front
+    EXPECT_NEAR(last.rayleigh, 1234.0, 1e-9);
+    EXPECT_EQ(last.meshCells, 125);
     ASSERT_EQ(last.heat.size(), 6u);
     for (std::size_t k = 0; k < 6; ++k)
         EXPECT_EQ(last.heat[k].wall, last.volume->forces[k].wall);  // the table relies on it

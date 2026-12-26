@@ -46,6 +46,8 @@ public:
 
     /** @brief Fills the Forces table. @param snapshot Shown result; null clears it. */
     void setForces(const FlowSnapshot* snapshot);
+    /** @brief The table of forces as shown: a row of titles, then the walls. */
+    [[nodiscard]] std::vector<QStringList> forcesTable() const;
 
     /** @brief Fills the Problems list. */
     void setProblems(const CaseDocument& document);

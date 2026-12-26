@@ -195,6 +195,35 @@ QWidget* CentrePane::buildToolbar()
     return m_toolbar;
 }
 
+std::vector<std::pair<QString, QImage>> CentrePane::pictures()
+{
+    std::vector<std::pair<QString, QImage>> taken;
+    QPushButton* before = nullptr;
+    std::vector<QPushButton*> wanted;
+    for (QPushButton* button : m_fieldButtons->findChildren<QPushButton*>())
+    {
+        const QString id = button->objectName();
+        if (button->isChecked())
+            before = button;
+        // The components and the vorticity only when one of them is what the user looks at.
+        const bool main = id == "field:speed" || id == "field:pressure" || id == "field:temperature"
+                          || id == "field:eddy";
+        if (!button->isHidden() && (main || button->isChecked()))
+            wanted.push_back(button);
+    }
+    for (QPushButton* button : wanted)
+    {
+        button->click();
+        QWidget* view = m_isVolume ? m_volume->canvas() : static_cast<QWidget*>(m_flow);
+        taken.emplace_back(m_fieldTitle->text(), view->grab().toImage());
+    }
+    if (before)
+        before->click();
+    if (!m_isVolume && m_sectionToggle->isChecked())
+        taken.emplace_back(m_sectionTitle->text(), m_section->grab().toImage());
+    return taken;
+}
+
 void CentrePane::wrap()
 {
     const int needed = m_fieldButtons->sizeHint().width() + m_toggles->sizeHint().width() + 20;

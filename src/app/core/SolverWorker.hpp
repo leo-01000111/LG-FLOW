@@ -22,7 +22,7 @@ struct RunRequest
     int         ny{0};
     double      lx{1.0};
     double      ly{1.0};
-    double      size{1.0};      ///< Length in the Reynolds number shown for a 3D run [m].
+    double      size{1.0};      ///< Length in the Reynolds number, except in plain 2D boxes [m].
     double      speed{0.0};     ///< Largest speed on a boundary [m/s].
     BoundarySet boundaries{};
     double      rayleigh{0.0};  ///< Shown with the results; 0 without heat.

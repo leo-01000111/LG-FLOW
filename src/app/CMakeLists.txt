@@ -12,6 +12,8 @@ add_library(lgflow_app_core STATIC
     core/LogTap.hpp
     core/ResultExport.cpp
     core/ResultExport.hpp
+    core/RunReport.cpp
+    core/RunReport.hpp
     core/Release.cpp
     core/Release.hpp
     core/RunRecord.hpp

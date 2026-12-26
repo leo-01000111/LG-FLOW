@@ -3,8 +3,10 @@
 #include "core/Section.hpp"
 #include "core/SolverWorker.hpp"
 
+#include <QImage>
 #include <QWidget>
 
+#include <utility>
 #include <vector>
 
 class FlowView;
@@ -64,6 +66,10 @@ public:
 
     /** @brief Presses the field button or toggle of that name. */
     void press(const QString& objectName);
+
+    /** @brief The view with each main field in turn, and the section plot if it is shown.
+     *  @return Captions and pictures, in the current theme. The view stays as it was. */
+    [[nodiscard]] std::vector<std::pair<QString, QImage>> pictures();
 
     [[nodiscard]] FlowView* flow() const;
     [[nodiscard]] SectionPlot* sectionPlot() const;

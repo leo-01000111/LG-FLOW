@@ -300,6 +300,12 @@ void SettingsForm::rebuild()
         auto* row = makeOwned<QHBoxLayout>();
         row->setContentsMargins(12, 10, 12, 0);
         row->addWidget(button);
+        auto* report = makeOwned<QPushButton>("Write a report…");
+        report->setObjectName("writeReport");
+        report->setFocusPolicy(Qt::TabFocus);
+        report->setToolTip("One page with the pictures, forces and settings of the shown result");
+        connect(report, &QPushButton::clicked, this, &SettingsForm::reportRequested);
+        row->addWidget(report);
         row->addStretch(1);
         layout->addLayout(row);
     }

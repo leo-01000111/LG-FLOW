@@ -26,6 +26,8 @@ public:
     /** @brief Marks the selected side. */
     void setSide(const QString& side);
 
+    /** @brief The picture without the slider. */
+    [[nodiscard]] QWidget* canvas() const { return m_canvas; }
     /** @brief Direction across the slice, 0 to 2. */
     [[nodiscard]] int sliceAxis() const { return m_axis; }
     /** @brief Where the slice is on that axis [m]. */

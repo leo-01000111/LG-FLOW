@@ -141,7 +141,9 @@ public:
     /** @brief Number of cells of the mesh file; 0 without one. */
     [[nodiscard]] int meshFileCells() const;
 
-    /** @brief Length in the Reynolds number: the height of the shape, or of the domain without one.
+    /** @brief Length in the Reynolds number [m]: characteristicSize(), but the chord of an outline. */
+    [[nodiscard]] double flowLength() const;
+    /** @brief Length in the Rayleigh number: the height of the shape, or of the domain without one.
      *  In a mesh file the longest side of the body [m]. */
     [[nodiscard]] double characteristicSize() const;
 

@@ -301,3 +301,13 @@ TEST(CaseDocument, MeshFile_MissingOrUnreadable_IsAProblem)
     document.reset("mesh.file");
     EXPECT_TRUE(document.problems().empty());
 }
+
+TEST(CaseDocument, Reynolds_TiltedAerofoil_UsesTheChord)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/airfoil/case.cfg");
+    EXPECT_NEAR(document.value("=re").toDouble() / 1e6, 1.0, 0.001);
+    document.setValue("shape.angle", "-8");
+    EXPECT_NEAR(document.value("=re").toDouble() / 1e6, 1.0, 0.001);
+    EXPECT_LT(document.characteristicSize(), 0.25);  // its height
+}

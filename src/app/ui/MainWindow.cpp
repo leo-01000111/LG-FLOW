@@ -304,6 +304,7 @@ QWidget* MainWindow::buildSettings()
     connect(m_form, &SettingsForm::changeRequested, this, &MainWindow::change);
     connect(m_form, &SettingsForm::committed, this, &MainWindow::seal);
     connect(m_form, &SettingsForm::exportRequested, this, &MainWindow::chooseExport);
+    connect(m_form, &SettingsForm::reportRequested, this, &MainWindow::chooseReport);
     connect(m_formToggle, &QPushButton::toggled, pane, &QWidget::setVisible);
     return pane;
 }
@@ -550,7 +551,13 @@ void MainWindow::updateStatus()
         mesh = m_document.value("=cells");
     else if (m_document.is3D())
         mesh += " × " + m_document.value("mesh.Nz");
-    m_meshLabel->setText(meshOk ? mesh + " cells" : QString("Mesh –"));
+    mesh += " cells";
+    // The mesh around a shape is known once the solver has made it.
+    if (m_snapshot && m_snapshot->meshEdges && m_snapshot->meshCells > 0)
+        mesh = QString("%1 cells shown").arg(m_snapshot->meshCells);
+    else if (!m_document.shapeOutline().empty() && !m_document.is3D())
+        mesh += " before refining";
+    m_meshLabel->setText(meshOk ? mesh : QString("Mesh –"));
     // With a result on screen, the Reynolds number it was computed at.
     QString reynolds = "Re " + m_document.value("=re");
     if (m_snapshot && m_snapshot->nu > 0.0)

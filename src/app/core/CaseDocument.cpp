@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
 
 namespace
@@ -652,7 +653,7 @@ QString CaseDocument::derived(const QString& key) const
     if (key == "=mu")
         return shortNumber(nu * number("solver.rho"));
     if (key == "=re")
-        return shortNumber(largestBoundarySpeed() * characteristicSize() / nu);
+        return shortNumber(largestBoundarySpeed() * flowLength() / nu);
     const double diffusivity = number("heat.conductivity")
                                / (number("solver.rho") * number("heat.specific_heat"));
     if (key == "=pr")
@@ -692,6 +693,29 @@ double CaseDocument::characteristicSize() const
         high = k == 0 ? outline[k].y() : std::max(high, outline[k].y());
     }
     return high - low;
+}
+
+double CaseDocument::flowLength() const
+{
+    if (usesMeshFile() || is3D() || value("shape.type").compare("outline", Qt::CaseInsensitive) != 0)
+        return characteristicSize();
+    // The chord of an aerofoil, however it is tilted: the largest width in any direction.
+    constexpr int DIRECTIONS = 180;
+    const std::vector<Eigen::Vector2d> outline = shapeOutline();
+    double length = 0.0;
+    for (int k = 0; k < DIRECTIONS && !outline.empty(); ++k)
+    {
+        const double          angle = std::numbers::pi * k / DIRECTIONS;
+        const Eigen::Vector2d along(std::cos(angle), std::sin(angle));
+        double low = outline.front().dot(along), high = low;
+        for (const Eigen::Vector2d& p : outline)
+        {
+            low  = std::min(low, p.dot(along));
+            high = std::max(high, p.dot(along));
+        }
+        length = std::max(length, high - low);
+    }
+    return length > 0.0 ? length : characteristicSize();
 }
 
 bool CaseDocument::hasHeat() const
