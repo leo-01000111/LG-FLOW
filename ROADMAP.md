@@ -54,9 +54,7 @@ Done 2026-11-28: GPL licence, CI (green on GCC, Clang and MSVC on its first run)
 this roadmap, the changelog, tag `v0.1.0`, and the release workflow
 (`.github/workflows/release.yml`) that attaches a Windows installer and zip to each tag's release.
 
-- [ ] The README's two `TODO` notes: the SFML 3 install route (vcpkg port, Linux and
-      macOS packages) and measured results for `flat_plate` (the
-      second waits on section 5). **S**
+- [x] The README's two `TODO` notes, on SFML 3 and `flat_plate`: done 2026-12-26.
 
 ## 2. Speed
 

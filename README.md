@@ -63,7 +63,9 @@ C:\vcpkg\vcpkg.exe install gmsh:x64-windows --overlay-ports=packaging/vcpkg
 C:\vcpkg\vcpkg.exe install vtk:x64-windows --overlay-ports=packaging/vcpkg
 ```
 
-<!-- TODO: author to confirm the SFML 3 install route (vcpkg port name and version, Linux and macOS packages). -->
+The older `lgflow_ui` needs SFML 3: `sfml:x64-windows` with vcpkg, `sfml` with Homebrew, or
+`libsfml-dev` from Ubuntu 26.04 on. Earlier releases of Ubuntu and Fedora have SFML 2, which does
+not work, and the build then leaves `lgflow_ui` out.
 
 ## Build instructions
 

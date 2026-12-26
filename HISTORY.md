@@ -1565,3 +1565,15 @@ Rules:
 - Risks/TODOs:
   - Gmsh gives a slightly different mesh for the same case every time (under 1 % of the cells).
   - The sides of the domain get no thin cells in a case with a solid.
+
+## 2026-12-26 (Europe/Warsaw) - Promise About Case Files
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - The README says which versions open which case files: from 0.8.0 on, a newer version opens the
+    files of an older one, and from 1.0 on their meaning stays the same within a major version.
+  - `tests/data/v0.8.0` has the example cases of that release, unchanged. The test
+    `CaseDocument.Load_CasesOfRelease080_StillWork` opens them.
+  - README: where to get SFML 3 for the older `lgflow_ui`.
+- Validation:
+  - `ctest -LE slow`: 429 of 429 passed.
