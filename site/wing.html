@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en" data-pal="cool">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tilt a wing: LG-Flow</title>
+<meta name="description" content="Run a NACA 0012 wing at three angles in LG-Flow and work out its lift and drag. About five minutes.">
+<link rel="canonical" href="https://lgflow.leongorecki.eu/wing.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Tilt a wing with LG-Flow">
+<meta property="og:description" content="Run a NACA 0012 wing at three angles in LG-Flow and work out its lift and drag. About five minutes.">
+<meta property="og:url" content="https://lgflow.leongorecki.eu/wing.html">
+<meta property="og:image" content="https://lgflow.leongorecki.eu/assets/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script>
+(function(){var r=document.documentElement;try{var p=localStorage.pal,m=localStorage.mode;if(p)r.dataset.pal=p;if(m)r.dataset.mode=m}catch(e){}})();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/" aria-label="LG-Flow home">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 2h5v1.75H2zM2 4.5h9v1.75H2zM2 9.5h9v1.75H2zM2 12h5v1.75H2z"/><path class="mid" d="M2 7h12v1.75H2z"/></svg>
+    LG-Flow</a>
+  <nav aria-label="Main">
+    <a href="install.html">Install</a>
+    <a href="/#cases">Examples</a>
+    <a href="docs.html" aria-current="page">Docs</a>
+    <a href="/#accuracy">Accuracy</a>
+    <a href="/#limits">Limits</a>
+    <a href="trouble.html">Help</a>
+    <a href="https://github.com/leo-01000111/LG-FLOW">GitHub</a>
+  </nav>
+  <div class="look">
+    <fieldset class="seg"><legend class="sr">Colours</legend>
+      <label><input type="radio" name="pal" value="cool" checked><span>Cool</span></label>
+      <label><input type="radio" name="pal" value="warm"><span>Warm</span></label>
+    </fieldset>
+    <button class="btn" id="mode" type="button">Dark</button>
+  </div>
+</header>
+
+<main id="main" class="guide">
+<section>
+  <div class="head">
+    <h1>Hand out of the car window</h1>
+    <p>Hold it flat and nothing happens. Tilt it and your arm goes up. Here you do the same with a wing, at 0, 4 and 8 degrees, and compare the lift with a formula that fits on one line. Each run takes less than a minute on a recent computer.</p>
+  </div>
+  <ol class="steps">
+    <li><h2>Open the wing</h2>
+      <p>Pick “NACA 0012, turbulent” in the list at the top left. It is a symmetric wing, seen from the side, 1 metre long. The air has a density of 1 kg/m³ and comes in at 1 m/s. The numbers are made up, but they make the sums at the end easy. The Reynolds number is a million, like a model glider in a hurry.</p></li>
+    <li><h2>Run it flat</h2>
+      <p>Press Run, or F5, and wait for Converged. Then open the Forces tab at the bottom. Force y is the lift, in newtons per metre of wing, and it is practically zero. Force x is the drag, 0.0057.</p></li>
+    <li><h2>Tilt it</h2>
+      <p>Click Shape in the tree and set Angle to −4. It has to be negative, because positive angles turn the shape anticlockwise and that would push the nose down. Run it, and then once more with −8.</p>
+      <div class="shot"><img data-look="guide-wing" src="assets/guide-wing-cool-light.webp" width="1440" height="900" loading="lazy" alt="The app after the run at 8 degrees, showing pressure: low above the nose of the wing and high below it, with the forces in a table underneath"></div>
+      <p>Press Pressure above the flow. Above the nose the pressure is low and below it is high, and that difference holds the wing up. In the picture the section plot is switched off, to make room.</p></li>
+    <li><h2>Turn it into coefficients</h2>
+      <p>People compare wings with coefficients, which don’t depend on the speed or the size. Divide the force by half the density, the speed squared and the length. Everything but the half is 1 here, so you only have to double the numbers.</p>
+      <div class="scroll"><table>
+        <thead><tr><th scope="col">Angle</th><th scope="col">Lift, N/m</th><th scope="col">Drag, N/m</th><th scope="col">Lift coefficient</th><th scope="col">Drag coefficient</th><th scope="col">Lift, by the formula</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">0°</th><td>0.000</td><td>0.0057</td><td>0.000</td><td>0.0114</td><td>0</td></tr>
+          <tr><th scope="row">4°</th><td>0.224</td><td>0.0065</td><td>0.447</td><td>0.0130</td><td>0.439</td></tr>
+          <tr><th scope="row">8°</th><td>0.440</td><td>0.0091</td><td>0.880</td><td>0.0182</td><td>0.877</td></tr>
+        </tbody>
+      </table></div>
+      <p>The formula is 2π times the angle in radians. It is for a very thin wing in air without friction and with no walls anywhere. Ours has a thickness, friction, and a domain only three wing lengths high, so part of that good match is luck.</p></li>
+  </ol>
+</section>
+<section class="after">
+  <div class="head">
+    <h2>Now ruin it</h2>
+    <div><p>Go up two degrees at a time. The lift can’t keep growing: at some angle the air lets go of the top, and the wing stalls. At 12 degrees the example hadn’t settled after 3000 steps, so be careful with what you read there.</p>
+    <p>For careful numbers use a much larger domain and more cells. The <a href="accuracy.html#naca-0012-turbulent">accuracy page</a> has this wing at 6 million, next to NASA’s results.</p></div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>GPL 3 or later. Made by <a href="https://www.leongorecki.eu/">Leon Górecki</a>.</p>
+  <p><a href="https://github.com/leo-01000111/LG-FLOW">Source code</a> <a href="trouble.html#report">Report a problem</a> <a href="changes.html">Patch notes</a></p>
+</footer>
+<script src="assets/look.js" defer></script>
+</body>
+</html>

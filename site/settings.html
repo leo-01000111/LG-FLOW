@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en" data-pal="cool">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings: LG-Flow</title>
+<meta name="description" content="Every line you can write in an LG-Flow case file, with its default.">
+<link rel="canonical" href="https://lgflow.leongorecki.eu/settings.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Every LG-Flow setting">
+<meta property="og:description" content="Every line you can write in an LG-Flow case file, with its default.">
+<meta property="og:url" content="https://lgflow.leongorecki.eu/settings.html">
+<meta property="og:image" content="https://lgflow.leongorecki.eu/assets/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script>
+(function(){var r=document.documentElement;try{var p=localStorage.pal,m=localStorage.mode;if(p)r.dataset.pal=p;if(m)r.dataset.mode=m}catch(e){}})();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/" aria-label="LG-Flow home">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 2h5v1.75H2zM2 4.5h9v1.75H2zM2 9.5h9v1.75H2zM2 12h5v1.75H2z"/><path class="mid" d="M2 7h12v1.75H2z"/></svg>
+    LG-Flow</a>
+  <nav aria-label="Main">
+    <a href="install.html">Install</a>
+    <a href="/#cases">Examples</a>
+    <a href="docs.html" aria-current="page">Docs</a>
+    <a href="/#accuracy">Accuracy</a>
+    <a href="/#limits">Limits</a>
+    <a href="trouble.html">Help</a>
+    <a href="https://github.com/leo-01000111/LG-FLOW">GitHub</a>
+  </nav>
+  <div class="look">
+    <fieldset class="seg"><legend class="sr">Colours</legend>
+      <label><input type="radio" name="pal" value="cool" checked><span>Cool</span></label>
+      <label><input type="radio" name="pal" value="warm"><span>Warm</span></label>
+    </fieldset>
+    <button class="btn" id="mode" type="button">Dark</button>
+  </div>
+</header>
+
+<main id="main" class="guide">
+<section>
+  <div class="head">
+    <h1>Every knob, including the boring ones</h1>
+    <div><p>A case is a text file with one setting per line, for example <code>solver.nu = 0.01</code>. The app writes these files for you. To see the names in the app, press Show keys above the settings.</p>
+    <p>You never need all of them. What you leave out has the default.</p></div>
+  </div>
+  <p class="find" hidden><label for="find">Find a setting</label> <input id="find" type="search" placeholder="gravity" autocomplete="off" spellcheck="false"> <span id="found" role="status"></span></p>
+</section>
+<!-- readme -->
+<section><p><a href="https://github.com/leo-01000111/LG-FLOW#configuration-reference">The list is on GitHub.</a></p></section>
+<!-- /readme -->
+</main>
+
+<footer>
+  <p>GPL 3 or later. Made by <a href="https://www.leongorecki.eu/">Leon Górecki</a>.</p>
+  <p><a href="https://github.com/leo-01000111/LG-FLOW">Source code</a> <a href="trouble.html#report">Report a problem</a> <a href="changes.html">Patch notes</a></p>
+</footer>
+<script src="assets/look.js" defer></script>
+<script src="assets/settings.js" defer></script>
+</body>
+</html>
