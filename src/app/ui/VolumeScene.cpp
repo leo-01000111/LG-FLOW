@@ -5,6 +5,9 @@
 #include "ui/OpenGLSupport.hpp"
 #include "utils/Logger.hpp"
 
+#ifdef __APPLE__
+#include <vtkCocoaRenderWindow.h>
+#endif
 #include <vtkActor.h>
 #include <vtkCamera.h>
 #include <vtkCellArray.h>
@@ -370,6 +373,12 @@ VolumeScene::VolumeScene()
         p.renderer->AddActor(actor);
     p.window->SetOffScreenRendering(1);
     p.window->SetShowWindow(false);
+#ifdef __APPLE__
+    // Without a window of its own. Otherwise VTK handles events after the first image, and Qt would
+    // paint again while it is painting.
+    if (auto* cocoa = vtkCocoaRenderWindow::SafeDownCast(p.window))
+        cocoa->SetConnectContextToNSView(false);
+#endif
     p.window->SetMultiSamples(4);
     p.window->AddRenderer(p.renderer);
     setDomain(std::make_shared<const VolumeSurface>(VolumeSurface::box({1.0, 1.0, 1.0})));

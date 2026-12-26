@@ -1,4 +1,5 @@
 #include "ui/Updater.hpp"
+
 #include "ui/ProgramFolder.hpp"
 
 #include <QCoreApplication>
