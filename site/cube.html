@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en" data-pal="cool">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weather in a box: LG-Flow</title>
+<meta name="description" content="Warm one side of a box of air in LG-Flow, look inside in 3D, and measure how much heat the air carries. About five minutes.">
+<link rel="canonical" href="https://lgflow.leongorecki.eu/cube.html">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Weather in a box with LG-Flow">
+<meta property="og:description" content="Warm one side of a box of air in LG-Flow, look inside in 3D, and measure how much heat the air carries. About five minutes.">
+<meta property="og:url" content="https://lgflow.leongorecki.eu/cube.html">
+<meta property="og:image" content="https://lgflow.leongorecki.eu/assets/card.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="preload" href="assets/fonts/AtkinsonHyperlegibleNext-Regular.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="assets/site.css">
+<script>
+(function(){var r=document.documentElement;try{var p=localStorage.pal,m=localStorage.mode;if(p)r.dataset.pal=p;if(m)r.dataset.mode=m}catch(e){}})();
+</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="bar">
+  <a class="brand" href="/" aria-label="LG-Flow home">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M2 2h5v1.75H2zM2 4.5h9v1.75H2zM2 9.5h9v1.75H2zM2 12h5v1.75H2z"/><path class="mid" d="M2 7h12v1.75H2z"/></svg>
+    LG-Flow</a>
+  <nav aria-label="Main">
+    <a href="install.html">Install</a>
+    <a href="/#cases">Examples</a>
+    <a href="docs.html" aria-current="page">Docs</a>
+    <a href="/#accuracy">Accuracy</a>
+    <a href="/#limits">Limits</a>
+    <a href="trouble.html">Help</a>
+    <a href="https://github.com/leo-01000111/LG-FLOW">GitHub</a>
+  </nav>
+  <div class="look">
+    <fieldset class="seg"><legend class="sr">Colours</legend>
+      <label><input type="radio" name="pal" value="cool" checked><span>Cool</span></label>
+      <label><input type="radio" name="pal" value="warm"><span>Warm</span></label>
+    </fieldset>
+    <button class="btn" id="mode" type="button">Dark</button>
+  </div>
+</header>
+
+<main id="main" class="guide">
+<section>
+  <div class="head">
+    <h1>Weather in a box</h1>
+    <p>Take a box of air, 4.6 centimetres on each side, and make one wall warmer than the wall across from it. The air by the warm wall rises, the air by the cold wall sinks, and the whole box starts to turn. You will look at it from all sides and then find out how much heat it carries. A run takes about 12 seconds on a recent computer.</p>
+  </div>
+  <ol class="steps">
+    <li><h2>Open the cube</h2>
+      <p>Pick “Heated cube Ra=1e5, air” in the list at the top left. Click Left wall in the tree: it is held at 298.15 K, which is 25 °C. The right wall is at 15 °C. The other four let no heat through.</p></li>
+    <li><h2>Run it and turn it around</h2>
+      <p>Press Run, or F5, and wait for Converged. Then press Temperature above the picture. Drag to turn the cube and scroll to come closer. If you get lost, a double-click brings you back.</p>
+      <div class="shot"><img data-look="guide-cube" src="assets/guide-cube-cool-light.webp" width="1440" height="900" loading="lazy" alt="The app after the run: a cube with a slice coloured by temperature, warm at the top left and cold at the bottom right, and lines that show the air going round"></div></li>
+    <li><h2>Cut it open</h2>
+      <p>Press Speed. The slider under the picture moves the slice, which starts in the middle. Pull it to one end and the air slows down, because it rubs against that wall. A flat 2D run has no such walls, which is the reason to bother with a cube at all.</p></li>
+    <li><h2>Read the heat</h2>
+      <p>Open the Forces tab. The first column is the heat that each wall gives to the air: 0.0532 watts from the left wall. The right wall has the same number with a minus, so nothing got lost on the way.</p>
+      <p>If the air stood still, only 0.0119 watts would get across. That is the conductivity of air times the temperature difference times the side of the cube. So the moving air carries about four and a half times as much.</p></li>
+    <li><h2>Make the walls more alike</h2>
+      <p>Set the left wall to 293.65 K and the right one to 292.65 K, one degree apart, and run it again. Then try 293.2 and 293.1. The last column has published results for the same three cubes, by Tric, Labrosse and Betrouni (2000).</p>
+      <div class="scroll"><table>
+        <thead><tr><th scope="col">Difference</th><th scope="col">Heat, W</th><th scope="col">In still air, W</th><th scope="col">Times more</th><th scope="col">Published</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">10 °C</th><td>0.0532</td><td>0.0119</td><td>4.48</td><td>4.34</td></tr>
+          <tr><th scope="row">1 °C</th><td>0.00246</td><td>0.00119</td><td>2.07</td><td>2.05</td></tr>
+          <tr><th scope="row">0.1 °C</th><td>0.000127</td><td>0.000119</td><td>1.07</td><td>1.07</td></tr>
+        </tbody>
+      </table></div>
+      <p>With a tenth of a degree the air hardly moves and might as well be a blanket. At 10 degrees the warm layer on the wall gets so thin that 32 cells across the cube are a bit coarse, and the result is 3 % too high.</p></li>
+  </ol>
+</section>
+<section class="after">
+  <div class="head">
+    <h2>Now switch off gravity</h2>
+    <div><p>Click Heat in the tree, set Gravity y to 0 and run the first case again. Nothing rises, because there is no up any more. What is left is the 0.0119 watts of still air, which is why astronauts need fans.</p>
+    <p>For the missing 3 %, put more cells in the cube, under Mesh. The <a href="accuracy.html#heated-cube-3d">accuracy page</a> has the same cube with thinner cells at the walls, and there it matches the published number.</p></div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>GPL 3 or later. Made by <a href="https://www.leongorecki.eu/">Leon Górecki</a>.</p>
+  <p><a href="https://github.com/leo-01000111/LG-FLOW">Source code</a> <a href="trouble.html#report">Report a problem</a> <a href="changes.html">Patch notes</a></p>
+</footer>
+<script src="assets/look.js" defer></script>
+</body>
+</html>
