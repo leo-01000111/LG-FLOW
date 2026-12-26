@@ -20,6 +20,7 @@
  * timestep, stopping, export.
  */
 #include "ui/CentrePane.hpp"
+#include "ui/FlowView.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/ProgramFolder.hpp"
 #include "ui/Style.hpp"
@@ -96,6 +97,11 @@ int screenshot(const QCommandLineParser& options)
     };
     if (options.isSet("section-share"))
         window.findChild<CentrePane*>()->setSectionShare(options.value("section-share").toDouble());
+    if (const QStringList zoom = options.value("zoom").split(','); zoom.size() == 3)
+    {
+        auto* flow = window.findChild<FlowView*>();
+        flow->zoomAt(flow->pixelOf({zoom[0].toDouble(), zoom[1].toDouble()}), zoom[2].toDouble());
+    }
     const QString folder = options.value("record");
     if (!folder.isEmpty())
     {
@@ -212,6 +218,7 @@ int main(int argc, char* argv[])
     options.addOption({"colours", "With --screenshot: cool or warm.", "set", "cool"});
     options.addOption({"size", "With --screenshot: window size.", "WxH"});
     options.addOption({"field", "With --screenshot: speed, u, v, pressure or vorticity.", "name"});
+    options.addOption({"zoom", "With --screenshot: zoom in on a point.", "x,y,factor"});
     options.addOption({"press", "With --screenshot: press a view toggle or field button.", "name"});
     options.addOption({"section-share", "With --screenshot: width of the section plot, 0 to 1.", "fraction"});
     options.addOption({"record", "With --screenshot: save every step in both colour sets.", "folder"});

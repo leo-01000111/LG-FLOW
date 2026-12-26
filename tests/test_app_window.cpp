@@ -27,9 +27,11 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTreeWidget>
+#include <QWheelEvent>
 #include <QXmlStreamReader>
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdio>
 
 #include <memory>
@@ -442,6 +444,27 @@ TEST(AppWindow, UndoRedo_TypedValue_IsOneStep)
     window->selectObject("top");  // undo goes back to the object of the change
     QTest::mouseClick(buttonNamed(*window, "Undo"), Qt::LeftButton);
     EXPECT_EQ(window->findChild<QLineEdit*>("mesh.Nx")->text(), before);
+}
+
+TEST(AppWindow, FlowView_Zoom_KeepsThePointAndCanBeDraggedAndUndone)
+{
+    const auto window = openWindow();
+    auto* flow = window->findChild<FlowView*>();
+    const QPointF at = flow->pixelOf({0.3, 0.6});
+    QWheelEvent wheel(at, flow->mapToGlobal(at), {}, {0, 480}, Qt::NoButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+    QApplication::sendEvent(flow, &wheel);
+    EXPECT_NEAR(flow->zoom(), std::pow(1.25, 4), 1e-9);
+    EXPECT_NEAR(QLineF(flow->pixelOf({0.3, 0.6}), at).length(), 0.0, 1e-6);
+
+    const QPointF before = flow->pixelOf({0.35, 0.65});
+    drag(flow, before, before + QPointF(-20.0, 15.0));
+    EXPECT_NEAR(QLineF(flow->pixelOf({0.35, 0.65}), before + QPointF(-20.0, 15.0)).length(), 0.0,
+                1.5);
+
+    QTest::keyClick(flow, Qt::Key_0);
+    EXPECT_NEAR(flow->zoom(), 1.0, 1e-12);
+    EXPECT_NEAR(QLineF(flow->pixelOf({0.3, 0.6}), at).length(), 0.0, 1e-6);
 }
 
 TEST(AppWindow, Undo_AfterDrag_PutsTheLineBack)

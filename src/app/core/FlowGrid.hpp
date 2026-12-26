@@ -128,6 +128,10 @@ public:
      */
     [[nodiscard]] std::vector<double> raster(FieldKind field, int width, int height) const;
 
+    /** @brief The same for a part of the domain. @param part Its lower left corner and size [m]. */
+    [[nodiscard]] std::vector<double> raster(FieldKind field, int width, int height,
+                                             const QRectF& part) const;
+
     /** @brief Smallest and largest node value. @param field Quantity. */
     [[nodiscard]] std::pair<double, double> range(FieldKind field) const;
 

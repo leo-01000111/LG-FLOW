@@ -165,16 +165,22 @@ double FlowGrid::sample(FieldKind field, double x, double y) const
 
 std::vector<double> FlowGrid::raster(FieldKind field, int width, int height) const
 {
+    return raster(field, width, height, QRectF(0.0, 0.0, m_lx, m_ly));
+}
+
+std::vector<double> FlowGrid::raster(FieldKind field, int width, int height,
+                                     const QRectF& part) const
+{
     std::vector<std::pair<int, double>> columns;
     columns.reserve(static_cast<std::size_t>(width));
     for (int col = 0; col < width; ++col)
-        columns.push_back(locate(m_xs, (col + 0.5) / width * m_lx));
+        columns.push_back(locate(m_xs, part.x() + (col + 0.5) / width * part.width()));
 
     std::vector<double> out(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
     std::size_t k = 0;
     for (int row = 0; row < height; ++row)
     {
-        const auto [j, b] = locate(m_ys, (1.0 - (row + 0.5) / height) * m_ly);
+        const auto [j, b] = locate(m_ys, part.y() + (1.0 - (row + 0.5) / height) * part.height());
         for (const auto& [i, a] : columns)
         {
             const auto at = [&, j = j, b = b, i = i, a = a](const std::vector<double>& v) {

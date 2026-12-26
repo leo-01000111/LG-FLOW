@@ -48,6 +48,13 @@ public:
     /** @brief Pixel of a physical point, for drawing tests and hit tests. */
     [[nodiscard]] QPointF pixelOf(const QPointF& physical) const;
 
+    /** @brief How much larger than the whole domain in the view, 1 when all of it shows. */
+    [[nodiscard]] double zoom() const;
+    /** @brief Zooms and keeps a point where it is. @param factor Above 1 to zoom in. */
+    void zoomAt(const QPointF& pixel, double factor);
+    /** @brief Shows the whole domain again. */
+    void fit();
+
     /** @brief Chooses the quantity shown. */
     void setField(FieldKind field);
     /** @brief Shows or hides streamlines. */
@@ -89,11 +96,22 @@ protected:
     void mouseMoveEvent(QMouseEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
 
 private:
     [[nodiscard]] ViewTransform transform() const;
+    /** @brief Pixels where the flow may be drawn: all but the margins and the colour bar. */
+    [[nodiscard]] QRectF plotArea() const;
+    /** @brief Part of the domain in sight [px]. */
+    [[nodiscard]] QRectF visibleRect() const;
+    /** @brief Part of the domain in sight, from its lower left corner [m]. */
+    [[nodiscard]] QRectF visiblePart() const;
+    /** @brief Moves the point in the middle of the view, without leaving the domain. */
+    void centreOn(QPointF physical);
     [[nodiscard]] QString sideAt(const QPointF& pixel) const;
     [[nodiscard]] std::pair<double, double> colourRange() const;
     [[nodiscard]] bool onSectionLine(const QPointF& pixel) const;
@@ -104,7 +122,7 @@ private:
     void drawSection(QPainter& painter, const QRectF& rect) const;
     void drawVectors(QPainter& painter, const ViewTransform& view) const;
     void setProbe(const std::optional<QPointF>& physical);
-    void renderImage(const QSize& pixels);
+    void renderImage(const QSize& pixels, const QRectF& part);
     void drawSelection(QPainter& painter, const QRectF& rect) const;
     void drawColourBar(QPainter& painter, const QRectF& rect) const;
 
@@ -120,6 +138,10 @@ private:
     std::shared_ptr<const PlaneMesh>    m_plane;    ///< Replaces the rectangle.
     QImage                              m_image;    ///< Cache of the coloured field.
     std::optional<QPointF>              m_probe;    ///< Physical coordinates.
+    QRectF    m_imagePart;      ///< Part of the domain in m_image [m].
+    double    m_zoom{1.0};
+    QPointF   m_centre;         ///< Middle of a zoomed view [m].
+    std::optional<QPointF> m_grabbed;  ///< Point under the cursor while the view is dragged [m].
     double    m_lx{1.0};
     double    m_ly{1.0};
     int       m_nx{1};

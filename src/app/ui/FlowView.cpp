@@ -6,6 +6,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,8 @@ constexpr double MARGIN       = 30.0;  ///< Room for boundary labels around the 
 constexpr double BAR_SPACE    = 84.0;  ///< Colour bar and its tick labels.
 constexpr int    IMAGE_LIMIT  = 900;   ///< Longest side of the field image [px].
 constexpr double EDGE_GRAB    = 9.0;
+constexpr double MAX_ZOOM     = 200.0;
+constexpr double ZOOM_STEP    = 1.25;  ///< For one notch of the wheel.
 
 bool isSigned(FieldKind field)
 {
@@ -48,13 +51,16 @@ FlowView::FlowView(QWidget* parent) : QWidget(parent)
     setCursor(Qt::CrossCursor);
     setAccessibleName("Flow field");
     setAccessibleDescription("Arrow keys move the probe over the flow. With the section selected, "
-                             "the arrows across its line move the line.");
+                             "the arrows across its line move the line. Plus and minus zoom, 0 shows "
+                             "everything.");
 }
 
 void FlowView::setGeometryPreview(double lx, double ly, int nx, int ny)
 {
     if (!m_snapshot)
     {
+        if (lx != m_lx || ly != m_ly)
+            fit();
         m_lx = lx > 0.0 ? lx : 1.0;
         m_ly = ly > 0.0 ? ly : 1.0;
         m_nx = std::max(nx, 1);
@@ -71,6 +77,8 @@ void FlowView::setSnapshot(std::shared_ptr<const FlowSnapshot> snapshot,
     m_streams.clear();
     if (m_snapshot)
     {
+        if (m_snapshot->lx != m_lx || m_snapshot->ly != m_ly)
+            fit();
         m_lx = m_snapshot->lx;
         m_ly = m_snapshot->ly;
         m_nx = m_snapshot->nx;
@@ -185,11 +193,61 @@ QSize FlowView::sizeFor(double lx, double ly, int width)
     return {width, static_cast<int>(std::clamp(height, 220.0, 1.0 * width))};
 }
 
+QRectF FlowView::plotArea() const
+{
+    return {MARGIN, MARGIN, std::max(1.0, width() - 2 * MARGIN - BAR_SPACE),
+            std::max(1.0, height() - 2 * MARGIN)};
+}
+
 ViewTransform FlowView::transform() const
 {
-    const QRectF area(MARGIN, MARGIN, std::max(1.0, width() - 2 * MARGIN - BAR_SPACE),
-                      std::max(1.0, height() - 2 * MARGIN));
-    return {area, m_lx, m_ly};
+    const QRectF        area = plotArea();
+    const ViewTransform whole(area, m_lx, m_ly);
+    if (m_zoom <= 1.0)
+        return whole;
+    const QSizeF  size  = whole.rect().size() * m_zoom;
+    const double  scale = size.width() / m_lx;
+    const QPointF corner(area.center().x() - m_centre.x() * scale,
+                         area.center().y() - (m_ly - m_centre.y()) * scale);
+    return {QRectF(corner, size), m_lx, m_ly};
+}
+
+QRectF FlowView::visibleRect() const { return transform().rect().intersected(plotArea()); }
+
+QRectF FlowView::visiblePart() const
+{
+    const ViewTransform view = transform();
+    const QRectF        seen = visibleRect();
+    return QRectF(view.toPhysical(seen.bottomLeft()), view.toPhysical(seen.topRight()));
+}
+
+double FlowView::zoom() const { return m_zoom; }
+
+void FlowView::zoomAt(const QPointF& pixel, double factor)
+{
+    const QPointF kept = transform().toPhysical(pixel);
+    m_zoom             = std::clamp(m_zoom * factor, 1.0, MAX_ZOOM);
+    m_centre           = QPointF(m_lx / 2, m_ly / 2);
+    centreOn(m_centre + kept - transform().toPhysical(pixel));
+}
+
+void FlowView::centreOn(QPointF physical)
+{
+    // A direction that fits stays in the middle.
+    const QRectF  area  = plotArea();
+    const double  scale = transform().rect().width() / m_lx;
+    const auto    keep  = [scale](double at, double length, double pixels) {
+        const double half = 0.5 * pixels / scale;
+        return 2.0 * half >= length ? 0.5 * length : std::clamp(at, half, length - half);
+    };
+    m_centre = {keep(physical.x(), m_lx, area.width()), keep(physical.y(), m_ly, area.height())};
+    invalidate();
+}
+
+void FlowView::fit()
+{
+    m_zoom = 1.0;
+    invalidate();
 }
 
 std::pair<double, double> FlowView::colourRange() const
@@ -221,13 +279,14 @@ std::pair<double, double> FlowView::colourRange() const
     return {lo, hi};
 }
 
-void FlowView::renderImage(const QSize& pixels)
+void FlowView::renderImage(const QSize& pixels, const QRectF& part)
 {
+    m_imagePart             = part;
     m_image = QImage(pixels, QImage::Format_RGB32);
     const auto [lo, hi]     = colourRange();
     const bool diverging    = isSigned(m_field);
     const PaletteId colours = Style::theme().palette;
-    const std::vector<double> values = m_grid->raster(m_field, pixels.width(), pixels.height());
+    const std::vector<double> values = m_grid->raster(m_field, pixels.width(), pixels.height(), part);
 
     // One table look-up a pixel; finer steps cannot be told apart.
     std::array<QRgb, 1024> table{};
@@ -253,11 +312,14 @@ void FlowView::drawBase(QPainter& painter) const
     painter.fillRect(rect(), theme.field);
     const ViewTransform view = transform();
     const QRectF domain      = view.rect();
+    const QRectF seen        = visibleRect();
+    if (m_zoom > 1.0)
+        painter.setClipRect(plotArea().adjusted(-1.0, -1.0, 1.0, 1.0));
 
     if (m_grid)
     {
         painter.setRenderHint(QPainter::SmoothPixmapTransform);
-        painter.drawImage(domain, m_image);
+        painter.drawImage(seen, m_image);
     }
 
     // Lines over the dark-to-light map are pale; over the pale-middle map they are dark.
@@ -320,8 +382,8 @@ void FlowView::drawBase(QPainter& painter) const
             QPainterPath inside;
             inside.addPolygon(pixels);
             painter.save();
-            painter.setClipPath(inside);
-            painter.drawImage(domain, m_image);
+            painter.setClipPath(inside, Qt::IntersectClip);
+            painter.drawImage(seen, m_image);
             painter.restore();
             painter.setBrush(Qt::NoBrush);
         }
@@ -355,7 +417,8 @@ void FlowView::drawBase(QPainter& painter) const
 
 void FlowView::drawVectors(QPainter& painter, const ViewTransform& view) const
 {
-    const QRectF domain = view.rect();
+    const QRectF domain = visibleRect();
+    const QRectF part   = visiblePart();
     // Arrows about the same distance apart both ways, seventeen along the longer side.
     const double spacing = std::max({domain.width() / 18.0, domain.height() / 18.0, 12.0});
     const int columns = std::max(2, static_cast<int>(std::lround(domain.width() / spacing)));
@@ -370,8 +433,8 @@ void FlowView::drawVectors(QPainter& painter, const ViewTransform& view) const
     for (int i = 0; i < columns; ++i)
         for (int j = 0; j < rows; ++j)
         {
-            const double x = (i + 0.5) * m_lx / columns;
-            const double y = (j + 0.5) * m_ly / rows;
+            const double x = part.x() + (i + 0.5) * part.width() / columns;
+            const double y = part.y() + (j + 0.5) * part.height() / rows;
             const double u = m_grid->sample(FieldKind::U, x, y) / fastest;
             const double v = m_grid->sample(FieldKind::V, x, y) / fastest;
             const double speed = std::hypot(u, v);
@@ -393,7 +456,7 @@ void FlowView::paintEvent(QPaintEvent*)
 {
     const Theme& theme = Style::theme();
     const ViewTransform view = transform();
-    const QRectF domain      = view.rect();
+    const QRectF domain      = visibleRect();
     if (domain.width() < 2 || domain.height() < 2)
     {
         QPainter(this).fillRect(rect(), theme.field);
@@ -407,9 +470,10 @@ void FlowView::paintEvent(QPaintEvent*)
         if (longest > IMAGE_LIMIT)
             size *= IMAGE_LIMIT / longest;
         const QSize pixels = size.toSize().expandedTo(QSize(1, 1));
-        if (m_image.size() != pixels)
+        const QRectF part = visiblePart();
+        if (m_image.size() != pixels || m_imagePart != part)
         {
-            renderImage(pixels);
+            renderImage(pixels, part);
             m_base = QPixmap();
         }
     }
@@ -441,11 +505,15 @@ void FlowView::paintEvent(QPaintEvent*)
         painter.setPen(theme.ink2);
         painter.drawText(area, FLAGS, hint);
     }
-    drawSelection(painter, domain);
+    painter.save();
+    if (m_zoom > 1.0)
+        painter.setClipRect(plotArea().adjusted(-MARGIN, -MARGIN, 6.0, MARGIN));
+    drawSelection(painter, view.rect());
+    painter.restore();
     if (m_grid)
         drawColourBar(painter, domain);
 
-    if (m_probe && m_grid)
+    if (m_probe && m_grid && visibleRect().contains(view.toPixel(*m_probe)))
     {
         const QPointF p = view.toPixel(*m_probe);
         for (const auto& [width, colour] : {std::pair{3.0, theme.field}, std::pair{1.0, theme.ink}})
@@ -470,6 +538,10 @@ void FlowView::drawSection(QPainter& painter, const QRectF& r) const
     const bool vertical = m_section->axis == SectionAxis::VERTICAL;
     const double at     = std::clamp(m_section->position, 0.0, vertical ? m_lx : m_ly);
     const QPointF p     = pixelOf(vertical ? QPointF(at, 0.0) : QPointF(0.0, at));
+    if (m_zoom > 1.0 && !r.adjusted(-1.0, -1.0, 1.0, 1.0).contains(
+                            vertical ? QPointF(p.x(), r.center().y())
+                                     : QPointF(r.center().x(), p.y())))
+        return;  // out of sight
     const QLineF line   = vertical ? QLineF(p.x(), r.top(), p.x(), r.bottom())
                                    : QLineF(r.left(), p.y(), r.right(), p.y());
 
@@ -631,6 +703,8 @@ void FlowView::drawColourBar(QPainter& painter, const QRectF& r) const
 
 QString FlowView::sideAt(const QPointF& p) const
 {
+    if (!plotArea().adjusted(-EDGE_GRAB, -EDGE_GRAB, EDGE_GRAB, EDGE_GRAB).contains(p))
+        return {};
     if (m_plane)
     {
         const ViewTransform view = transform();
@@ -680,18 +754,23 @@ void FlowView::setProbe(const std::optional<QPointF>& physical)
     else if (!m_probe)
         emit probeChanged("Point at the flow to read values");
     else
+    {
+        // As many decimals as a pixel is worth, three or more.
+        const double pixel    = m_lx / transform().rect().width();
+        const int    decimals = std::clamp(static_cast<int>(std::ceil(-std::log10(pixel))), 3, 9);
         emit probeChanged(QString("%1 %2 at x %3 m, y %4 m")
                               .arg(number(m_grid->sample(m_field, m_probe->x(), m_probe->y())),
                                    unitOf(m_field))
-                              .arg(m_probe->x(), 0, 'f', 3)
-                              .arg(m_probe->y(), 0, 'f', 3));
+                              .arg(m_probe->x(), 0, 'f', decimals)
+                              .arg(m_probe->y(), 0, 'f', decimals));
+    }
 }
 
 bool FlowView::onSectionLine(const QPointF& pixel) const
 {
     if (!m_section)
         return false;
-    const QRectF r      = transform().rect();
+    const QRectF r      = visibleRect();
     const bool vertical = m_section->axis == SectionAxis::VERTICAL;
     const QPointF p     = pixelOf(vertical ? QPointF(m_section->position, 0.0)
                                            : QPointF(0.0, m_section->position));
@@ -720,6 +799,11 @@ void FlowView::mouseMoveEvent(QMouseEvent* event)
             emit sectionMoved(at);
         return;
     }
+    if (m_grabbed)
+    {
+        centreOn(m_centre + *m_grabbed - transform().toPhysical(event->position()));
+        return;
+    }
     if (!sideAt(event->position()).isEmpty())
         setCursor(Qt::PointingHandCursor);
     else if (onSectionLine(event->position()))
@@ -727,7 +811,10 @@ void FlowView::mouseMoveEvent(QMouseEvent* event)
                                                            : Qt::SizeVerCursor);
     else
         setCursor(Qt::CrossCursor);
-    setProbe(transform().toPhysical(event->position()));
+    if (visibleRect().contains(event->position()))
+        setProbe(transform().toPhysical(event->position()));
+    else
+        setProbe(std::nullopt);
     update();
 }
 
@@ -736,7 +823,7 @@ void FlowView::mousePressEvent(QMouseEvent* event)
     if (event->button() != Qt::LeftButton)
         return;
     // The handle below the domain lies within reach of the lower edge.
-    const QRectF r = transform().rect();
+    const QRectF r = visibleRect();
     const QString side = sideAt(event->position());
     if (onSectionLine(event->position()) && (side.isEmpty() || !r.contains(event->position())))
     {
@@ -747,15 +834,45 @@ void FlowView::mousePressEvent(QMouseEvent* event)
     {
         emit sideClicked(side);
     }
+    else if (m_zoom > 1.0)
+    {
+        m_grabbed = transform().toPhysical(event->position());
+        setCursor(Qt::ClosedHandCursor);
+    }
+}
+
+void FlowView::mouseDoubleClickEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton && sideAt(event->position()).isEmpty())
+        fit();
+}
+
+void FlowView::wheelEvent(QWheelEvent* event)
+{
+    constexpr double NOTCH = 120.0;
+    zoomAt(event->position(), std::pow(ZOOM_STEP, event->angleDelta().y() / NOTCH));
+    event->accept();
 }
 
 void FlowView::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (event->button() == Qt::LeftButton && m_grabbed)
+    {
+        m_grabbed.reset();
+        setCursor(Qt::CrossCursor);
+    }
     if (event->button() == Qt::LeftButton && m_dragging)
     {
         m_dragging = false;
         emit sectionReleased();
     }
+}
+
+void FlowView::resizeEvent(QResizeEvent* event)
+{
+    QWidget::resizeEvent(event);
+    if (m_zoom > 1.0)
+        centreOn(m_centre);
 }
 
 void FlowView::leaveEvent(QEvent*)
@@ -767,6 +884,16 @@ void FlowView::leaveEvent(QEvent*)
 void FlowView::keyPressEvent(QKeyEvent* event)
 {
     const int key = event->key();
+    if (key == Qt::Key_Plus || key == Qt::Key_Equal || key == Qt::Key_Minus)
+    {
+        zoomAt(plotArea().center(), key == Qt::Key_Minus ? 1.0 / ZOOM_STEP : ZOOM_STEP);
+        return;
+    }
+    if (key == Qt::Key_0)
+    {
+        fit();
+        return;
+    }
     if (key != Qt::Key_Left && key != Qt::Key_Right && key != Qt::Key_Up && key != Qt::Key_Down)
     {
         QWidget::keyPressEvent(event);
@@ -795,6 +922,9 @@ void FlowView::keyPressEvent(QKeyEvent* event)
         p.rx() += dx * m_lx / 50;
         p.ry() += dy * m_ly / 50;
     }
-    setProbe(QPointF(std::clamp(p.x(), 0.0, m_lx), std::clamp(p.y(), 0.0, m_ly)));
+    p = {std::clamp(p.x(), 0.0, m_lx), std::clamp(p.y(), 0.0, m_ly)};
+    if (m_zoom > 1.0 && !visiblePart().contains(p))
+        centreOn(p);
+    setProbe(p);
     update();
 }

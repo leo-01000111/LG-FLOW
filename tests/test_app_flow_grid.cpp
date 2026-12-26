@@ -123,4 +123,7 @@ TEST(FlowGrid, Vorticity_CouetteFlow_IsMinusTheShearRate)
         EXPECT_NEAR(grid.sample(FieldKind::VORTICITY, 0.4, y), -1.0, 1e-12) << y;
     EXPECT_NEAR(grid.range(FieldKind::VORTICITY).first, -1.0, 1e-12);
     EXPECT_NEAR(grid.raster(FieldKind::VORTICITY, 3, 3)[4], -1.0, 1e-12);
+    // One pixel of a part is a sample in its middle.
+    EXPECT_NEAR(grid.raster(FieldKind::SPEED, 1, 1, QRectF(0.2, 0.6, 0.1, 0.2))[0],
+                grid.sample(FieldKind::SPEED, 0.25, 0.7), 1e-12);
 }
