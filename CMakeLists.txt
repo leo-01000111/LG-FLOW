@@ -64,12 +64,14 @@ set(FLOWCORE_SOURCES
     src/solver/PressureSolver.cpp
     src/solver/Discretization.cpp
     src/solver/WallDistance.cpp
-    src/solver/RotatingZone.cpp
+    src/core/RotatingZone.cpp
     src/solver/WallForces.cpp
     src/mesh/UnstructuredMesh.cpp
     src/mesh/VolumeMesh.cpp
     src/mesh/BoxMesher.cpp
     src/mesh/RectangleMesher.cpp
+    src/mesh/DrawingMesher.cpp
+    src/mesh/GmshPlane.cpp
     src/mesh/ShapeMesher.cpp
     src/mesh/SolidMesher.cpp
     src/mesh/SolidSurface.cpp

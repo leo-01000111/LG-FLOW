@@ -2,6 +2,7 @@
 
 #include "io/GmshReader.hpp"
 #include "mesh/BoxMesher.hpp"
+#include "mesh/DrawingMesher.hpp"
 #include "mesh/SolidMesher.hpp"
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
@@ -33,6 +34,8 @@ constexpr int    MOMENTUM_MAX_STEPS = 200;
 constexpr int TURBULENT_START = 100;
 /// Keeps divisions by a norm finite for a flow at rest.
 constexpr double TINY = 1e-300;
+/// A run with a speed above that of light [m/s] has diverged, long before it gives NaN.
+constexpr double DIVERGED = 3e8;
 
 /// An inlet whose velocity is given.
 bool isInlet(BoundaryType type)
@@ -198,6 +201,12 @@ void SimpleSolver<Dim>::initialize()
                                                    : boxMesh(m_config));
         return;
     }
+    if constexpr (Dim == 2)
+        if (Drawing::isDrawing(m_meshFile))
+        {
+            initialize(drawingMesh(Drawing::read(std::filesystem::path(m_meshFile)), m_config));
+            return;
+        }
     Mesh       mesh;
     GmshReader       reader;
     reader.read(m_meshFile, mesh);
@@ -478,7 +487,10 @@ void SimpleSolver<Dim>::updateBoundaryValues()
                 m_givenPressure[at(f)] - (speed < 0.0 ? 0.5 * m_rho * speed * speed : 0.0);
         }
         else if (m_faceType[at(f)] == BoundaryType::SYMMETRY)
-            m_faceVelocity[at(f)] = uP - uP.dot(face.normal) * face.normal;
+        {
+            const double frame    = m_frameFlux.empty() ? 0.0 : m_frameFlux[at(f)] / face.area;
+            m_faceVelocity[at(f)] = uP + (frame - uP.dot(face.normal)) * face.normal;
+        }
     }
 }
 
@@ -846,6 +858,10 @@ void SimpleSolver<Dim>::iterate()
     m_velResidual = change.norm() / std::max(m_velocity->norm(), TINY);
     if (!std::isfinite(m_velResidual))
         throw std::runtime_error("UnstructuredNavierStokesSolver: velocity residual is non-finite");
+    for (int c = 0; c < m_mesh.numCells(); ++c)
+        if ((*m_velocity)[CellId{c}].cwiseAbs().maxCoeff() > DIVERGED)
+            throw std::runtime_error("UnstructuredNavierStokesSolver: the run diverged. Smaller "
+                                     "relaxation factors or a better mesh may help");
 }
 
 template <int Dim>
@@ -1083,6 +1099,59 @@ std::vector<WallForceIn<Dim>> SimpleSolver<Dim>::wallForces() const
         forces.push_back(force);
     }
     return forces;
+}
+
+template <int Dim>
+std::optional<double> SimpleSolver<Dim>::rotorTorque() const
+{
+    checkInitialized("rotorTorque");
+    if constexpr (Dim == 2)
+        if (m_rotor)
+        {
+            double torque = 0.0;
+            for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+            {
+                const Face& face = m_mesh.face(FaceId{f});
+                if (m_faceType[at(f)] != BoundaryType::WALL || m_turns[at(toInt(face.owner))] == 0)
+                    continue;
+                const Vector force = boundaryPressure(FaceId{f}) * m_geometry[at(f)].area
+                                     - m_rho * viscousFlux(f);
+                const Vector arm = face.centre - m_rotor->axis();
+                torque += arm.x() * force.y() - arm.y() * force.x();
+            }
+            return torque;
+        }
+    return std::nullopt;
+}
+
+template <int Dim>
+std::vector<std::string> SimpleSolver<Dim>::pressureSides() const
+{
+    checkInitialized("pressureSides");
+    bool                     driven = m_rotor.has_value();
+    std::vector<std::string> sides;
+    for (int p = 0; p < m_mesh.numPatches(); ++p)
+    {
+        if (m_mesh.patchFaces(p).empty())
+            continue;
+        const BoundaryType type = m_faceType[at(toInt(m_mesh.patchFaces(p).front()))];
+        driven                  = driven || type == BoundaryType::PRESSURE_INLET;
+        if (isOpen(type))
+            sides.push_back(m_mesh.patchName(p));
+    }
+    return driven ? sides : std::vector<std::string>{};
+}
+
+template <int Dim>
+double SimpleSolver<Dim>::flowOut(const std::string& patch) const
+{
+    checkInitialized("flowOut");
+    double sum = 0.0;
+    for (int p = 0; p < m_mesh.numPatches(); ++p)
+        if (m_mesh.patchName(p) == patch)
+            for (const FaceId f : m_mesh.patchFaces(p))
+                sum += m_flux[at(toInt(f))];
+    return sum;
 }
 
 template class SimpleSolver<2>;

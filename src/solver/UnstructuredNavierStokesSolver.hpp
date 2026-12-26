@@ -9,7 +9,7 @@
 #include "solver/FaceSystem.hpp"
 #include "solver/HeatTransfer.hpp"
 #include "solver/LeastSquaresGradient.hpp"
-#include "solver/RotatingZone.hpp"
+#include "core/RotatingZone.hpp"
 #include "solver/WallForces.hpp"
 #include "utils/Config.hpp"
 
@@ -47,7 +47,7 @@
  *   RotatingZone).
  * - Boundaries: conditions act on the faces; cells are never overwritten.
  *
- * Config keys: `mesh.file` (Gmsh 2.x ASCII), or a shape (see ShapeMesher), or `mesh.Nx`,
+ * Config keys: `mesh.file` (Gmsh 2.x ASCII, or a Drawing), or a shape (see ShapeMesher), or `mesh.Nx`,
  * `mesh.Ny`, `mesh.Lx` and `mesh.Ly` for a plain rectangle, in 3D with `mesh.Nz` and
  * `mesh.Lz` for a box; `solver.{rho,nu,alpha_u,alpha_p}`,
  * `solver.convection_scheme` (`linear_upwind` by default), `solver.tolerance`,
@@ -167,6 +167,23 @@ public:
 
     /** @brief Force of the fluid on every WALL patch, [N], or per metre of depth [N/m] in 2D. */
     [[nodiscard]] std::vector<WallForceIn<Dim>> wallForces() const;
+
+    /**
+     * @brief Torque of the fluid on the walls in the zone of `rotor.*` around its axis, per metre
+     *        of depth [N], counter-clockwise; nothing without a rotor.
+     *
+     * Times the speed of rotation, its negative is the power the rotor gives to the fluid.
+     */
+    [[nodiscard]] std::optional<double> rotorTorque() const;
+
+    /**
+     * @brief The outlets and pressure inlets of a flow whose rate is a result, because a pressure
+     *        inlet or a rotor drives it. Empty for other flows.
+     */
+    [[nodiscard]] std::vector<std::string> pressureSides() const;
+
+    /** @brief Volume flux out of the domain through a patch [m³/s], per metre of depth in 2D. */
+    [[nodiscard]] double flowOut(const std::string& patch) const;
 
 private:
     enum class Convection { UPWIND, LINEAR_UPWIND };

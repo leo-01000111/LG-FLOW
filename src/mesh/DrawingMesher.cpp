@@ -1,0 +1,554 @@
+#include "mesh/DrawingMesher.hpp"
+
+#include "core/RotatingZone.hpp"
+#include "mesh/GmshPlane.hpp"
+#include "mesh/GmshSession.hpp"
+#include "mesh/RectangleMesher.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <fstream>
+#include <limits>
+#include <numbers>
+#include <optional>
+#include <sstream>
+#include <stdexcept>
+#include <utility>
+
+namespace
+{
+constexpr double RADIANS = std::numbers::pi / 180.0;
+constexpr double SAME_POINT = 1e-6;  ///< Relative to the size of a loop.
+constexpr int    MAX_COPIES = 10000;
+constexpr double CELLS_ALONG = 40.0;  ///< Without `mesh.cell`, along the longer side.
+constexpr double MAX_CELLS   = 3e6;
+constexpr double SIZE_GROWTH = 0.2;   ///< Change of the cell size per distance.
+/// Outward corners that turn by more than this get a fan of thin cells.
+constexpr double SHARP_TURN   = std::numbers::pi / 6.0;
+constexpr int    FAN_ELEMENTS = 10;
+/// Depth of the thin cells at walls over the cell size.
+constexpr double LAYERS_DEPTH = 1.5;
+/// Part of the narrowest gap that they may fill, from each side.
+constexpr double GAP_SHARE = 0.4;
+/// Cells that overlap make their areas add up to more than this times the domain.
+constexpr double OVERLAP = 1.01;
+constexpr int    SAMPLES = 16;  ///< Points per curve that stand for it when gaps are measured.
+
+Eigen::Vector2d turned(const Eigen::Vector2d& point, const Eigen::Vector2d& centre, double angle)
+{
+    return centre + Eigen::Rotation2Dd(angle) * (point - centre);
+}
+
+/// Reads the statements one by one and complains with the line number.
+class Reader
+{
+public:
+    void read(std::istream& in, Drawing::Loop& outline, std::vector<Drawing::Loop>& holes)
+    {
+        m_outline = &outline;
+        m_holes   = &holes;
+        std::string line;
+        while (std::getline(in, line))
+        {
+            ++m_line;
+            m_fields.clear();
+            m_fields.str(line.substr(0, line.find('#')));
+            std::string word;
+            if (!(m_fields >> word))
+                continue;
+            statement(word);
+            std::string rest;
+            if (m_fields >> rest)
+                fail("'" + rest + "' does not belong here");
+        }
+        finish();
+        if (outline.empty())
+            throw std::invalid_argument("Drawing: there is no outline");
+    }
+
+private:
+    [[noreturn]] void fail(const std::string& message) const
+    {
+        throw std::invalid_argument("Drawing: line " + std::to_string(m_line) + ": " + message);
+    }
+
+    double number(const char* what)
+    {
+        double value = 0.0;
+        if (!(m_fields >> value) || !std::isfinite(value))
+            fail(std::string("needs a number for ") + what);
+        return value;
+    }
+
+    Eigen::Vector2d point(const char* x, const char* y)
+    {
+        const double first = number(x);
+        return m_unit * Eigen::Vector2d(first, number(y));
+    }
+
+    std::string patch()
+    {
+        std::string name;
+        if (!(m_fields >> name))
+            fail("needs the name of the patch at the end");
+        return name;
+    }
+
+    void statement(const std::string& word)
+    {
+        if (word == "unit")
+        {
+            if (m_loop || !m_outline->empty() || !m_holes->empty())
+                fail("the unit must come first");
+            m_unit = number("the unit");
+            if (!(m_unit > 0.0))
+                fail("the unit must be > 0");
+        }
+        else if (word == "outline" || word == "hole")
+        {
+            finish();
+            if (word == "outline" && !m_outline->empty())
+                fail("there is an outline already");
+            m_loop   = Drawing::Loop{};
+            m_isHole = word == "hole";
+        }
+        else if (word == "from")
+        {
+            if (!m_loop || m_pen)
+                fail("'from' starts an outline or a hole");
+            m_pen = point("x", "y");
+        }
+        else if (word == "line" || word == "arc")
+            curve(word == "arc");
+        else if (word == "circle")
+            circle();
+        else if (word == "repeat")
+            repeat();
+        else
+            fail("unknown word '" + word + "'");
+    }
+
+    void curve(bool arc)
+    {
+        if (!m_loop || !m_pen)
+            fail("give the first point with 'from' before this");
+        DrawnCurve c;
+        c.start = *m_pen;
+        c.end   = point("x", "y");
+        if (arc)
+        {
+            c.centre = c.end;
+            c.angle  = RADIANS * number("the angle");
+            if (!(std::abs(c.angle) > 0.0) || std::abs(c.angle) >= 2.0 * std::numbers::pi)
+                fail("the angle must lie between 0 and 360 degrees, or -360 for clockwise");
+            c.end = turned(c.start, c.centre, c.angle);
+        }
+        if (!((arc ? c.centre - c.start : Eigen::Vector2d(c.end - c.start)).norm() > 0.0))
+            fail("this has no length");
+        c.patch = patch();
+        m_loop->push_back(c);
+        m_pen = c.end;
+    }
+
+    void circle()
+    {
+        // `outline` followed by a circle is a round domain. Without either it is a hole.
+        const bool started = m_loop && m_loop->empty() && !m_pen;
+        const bool outside = started && !m_isHole;
+        if (started)
+            m_loop.reset();
+        finish();
+        const Eigen::Vector2d centre = point("x", "y");
+        const double          radius = m_unit * number("the radius");
+        if (!(radius > 0.0))
+            fail("the radius must be > 0");
+        const std::string name = patch();
+        Drawing::Loop     loop;
+        for (int k = 0; k < 4; ++k)
+        {
+            const Eigen::Vector2d right = centre + Eigen::Vector2d(radius, 0.0);
+            const double          angle = 0.5 * std::numbers::pi;
+            loop.push_back({turned(right, centre, k * angle), turned(right, centre, (k + 1) * angle),
+                            centre, angle, name});
+        }
+        (outside ? *m_outline : m_holes->emplace_back()) = loop;
+    }
+
+    void repeat()
+    {
+        finish();
+        if (m_holes->empty())
+            fail("there is no hole to repeat");
+        const double          count  = number("how many there are");
+        const Eigen::Vector2d centre = point("x", "y");
+        if (count < 2.0 || count > MAX_COPIES || std::abs(count - std::round(count)) > 0.0)
+            fail("the count must be a whole number of 2 or more");
+        const Drawing::Loop first = m_holes->back();
+        for (int k = 1; k < static_cast<int>(count); ++k)
+        {
+            Drawing::Loop copy = first;
+            for (DrawnCurve& c : copy)
+                for (Eigen::Vector2d* p : {&c.start, &c.end, &c.centre})
+                    *p = turned(*p, centre, 2.0 * std::numbers::pi * k / count);
+            m_holes->push_back(copy);
+        }
+    }
+
+    /// Puts the loop that was being drawn away.
+    void finish()
+    {
+        if (!m_loop)
+            return;
+        if (m_loop->empty())
+            fail("an outline or a hole without lines ends here");
+        double size = 0.0;
+        for (const DrawnCurve& c : *m_loop)
+            size = std::max({size, (c.end - c.start).norm(), (c.end - m_loop->front().start).norm()});
+        if (!((m_loop->back().end - m_loop->front().start).norm() <= SAME_POINT * size))
+            fail("the outline or hole that ends here is not closed");
+        m_loop->back().end = m_loop->front().start;
+        (m_isHole ? m_holes->emplace_back() : *m_outline) = *m_loop;
+        m_loop.reset();
+        m_pen.reset();
+    }
+
+    std::istringstream             m_fields;
+    int                            m_line{0};
+    double                         m_unit{1.0};
+    std::optional<Drawing::Loop>   m_loop;
+    std::optional<Eigen::Vector2d> m_pen;
+    bool                           m_isHole{false};
+    Drawing::Loop*                 m_outline{nullptr};
+    std::vector<Drawing::Loop>*    m_holes{nullptr};
+};
+
+/// Unit vector along a curve at one of its ends.
+Eigen::Vector2d direction(const DrawnCurve& c, const Eigen::Vector2d& end)
+{
+    if (!(std::abs(c.angle) > 0.0))
+        return (c.end - c.start).normalized();
+    const Eigen::Vector2d r = (end - c.centre).normalized();
+    return (c.angle > 0.0 ? 1.0 : -1.0) * Eigen::Vector2d(-r.y(), r.x());
+}
+
+/// Positive for a loop that runs counter-clockwise.
+double area(const Drawing::Loop& loop)
+{
+    double sum = 0.0;
+    for (const DrawnCurve& c : loop)
+    {
+        const double r = (c.start - c.centre).norm();
+        sum += 0.5 * (c.start.x() * c.end.y() - c.start.y() * c.end.x());
+        if (std::abs(c.angle) > 0.0)  // the piece between the arc and its chord
+            sum += 0.5 * r * r * (c.angle - std::sin(c.angle));
+    }
+    return sum;
+}
+
+std::vector<Eigen::Vector2d> samples(const Drawing::Loop& loop)
+{
+    std::vector<Eigen::Vector2d> points;
+    for (const DrawnCurve& c : loop)
+        for (int k = 0; k < SAMPLES; ++k)
+        {
+            const double part = static_cast<double>(k) / SAMPLES;
+            points.push_back(std::abs(c.angle) > 0.0
+                                 ? turned(c.start, c.centre, part * c.angle)
+                                 : Eigen::Vector2d(c.start + part * (c.end - c.start)));
+        }
+    return points;
+}
+
+/// Smallest distance from a point to a loop, whose arcs become short lines.
+double distance(const Eigen::Vector2d& p, const std::vector<Eigen::Vector2d>& loop)
+{
+    double nearest = std::numeric_limits<double>::max();
+    for (std::size_t k = 0; k < loop.size(); ++k)
+    {
+        const Eigen::Vector2d a = loop[k], along = loop[(k + 1) % loop.size()] - a;
+        const double t = std::clamp((p - a).dot(along) / along.squaredNorm(), 0.0, 1.0);
+        nearest        = std::min(nearest, (p - a - t * along).norm());
+    }
+    return nearest;
+}
+
+/// Narrowest gap between two loops, or between a loop and a circle of the rotor zone.
+double narrowestGap(const Drawing& drawing, const std::optional<RotatingZone>& rotor)
+{
+    std::vector<std::vector<Eigen::Vector2d>> loops{samples(drawing.outline())};
+    for (const Drawing::Loop& hole : drawing.holes())
+        loops.push_back(samples(hole));
+    double gap = std::numeric_limits<double>::max();
+    for (std::size_t a = 0; a < loops.size(); ++a)
+        for (const Eigen::Vector2d& p : loops[a])
+        {
+            for (std::size_t b = 0; b < loops.size(); ++b)
+                if (a != b)
+                    gap = std::min(gap, distance(p, loops[b]));
+            if (!rotor)
+                continue;
+            const double r = (p - rotor->axis()).norm();
+            gap            = std::min(gap, std::abs(r - rotor->radius()));
+            if (rotor->innerRadius() > 0.0)
+                gap = std::min(gap, std::abs(r - rotor->innerRadius()));
+        }
+    return gap;
+}
+
+double positive(const Config& config, const std::string& key, double fallback)
+{
+    const double value = config.get<double>(key, fallback);
+    if (!(value > 0.0) || !std::isfinite(value))
+        throw std::invalid_argument("Drawing: " + key + " must be > 0");
+    return value;
+}
+/// Cell sizes away from the rotor zone and in it.
+struct CellSizes
+{
+    double coarse;
+    double fine;
+};
+
+CellSizes cellSizes(const Drawing& drawing, const Config& config)
+{
+    Eigen::Vector2d low = drawing.outline().front().start, high = low;
+    for (const Eigen::Vector2d& p : samples(drawing.outline()))
+    {
+        low  = low.cwiseMin(p);
+        high = high.cwiseMax(p);
+    }
+    const double coarse = positive(config, "mesh.cell", (high - low).maxCoeff() / CELLS_ALONG);
+    return {coarse,
+            RotatingZone::read(config) ? positive(config, "rotor.cell", coarse) : coarse};
+}
+
+/// Area of the fluid.
+double fluidArea(const Drawing& drawing)
+{
+    double sum = std::abs(area(drawing.outline()));
+    for (const Drawing::Loop& hole : drawing.holes())
+        sum -= std::abs(area(hole));
+    return sum;
+}
+}  // namespace
+
+bool Drawing::isDrawing(const std::filesystem::path& file) { return file.extension() == ".draw"; }
+
+Drawing Drawing::read(std::istream& in)
+{
+    Drawing drawing;
+    Reader().read(in, drawing.m_outline, drawing.m_holes);
+    return drawing;
+}
+
+Drawing Drawing::read(const std::filesystem::path& file)
+{
+    std::ifstream in(file);
+    if (!in)
+        throw std::invalid_argument("Drawing: cannot open '" + file.string() + "'");
+    return read(in);
+}
+
+double expectedCells(const Drawing& drawing, const Config& config)
+{
+    const double    triangle = 0.25 * std::sqrt(3.0);  // area for sides of length 1
+    const CellSizes size     = cellSizes(drawing, config);
+    const double    whole    = fluidArea(drawing);
+    const auto      rotor    = RotatingZone::read(config);
+    const double    zone     = rotor ? std::min(whole, std::numbers::pi * rotor->radius()
+                                                           * rotor->radius())
+                                     : 0.0;
+    return (zone / (size.fine * size.fine) + (whole - zone) / (size.coarse * size.coarse))
+           / triangle;
+}
+
+UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
+{
+    if (!(expectedCells(drawing, config) < MAX_CELLS))
+        throw std::invalid_argument("Drawing: mesh.cell or rotor.cell is so small that there would "
+                                    "be more than 3 million cells");
+#ifdef LGFLOW_HAS_GMSH
+    const auto [coarse, fine] = cellSizes(drawing, config);
+    const auto rotor          = RotatingZone::read(config);
+
+    try
+    {
+        namespace geo   = gmsh::model::geo;
+        namespace field = gmsh::model::mesh::field;
+        const GmshSession session;
+
+        std::vector<std::pair<int, std::string>> patches;
+        std::vector<double> walls, ends, corners;  // of the thin cells; corners get a fan
+        const auto isWall = [&](const std::string& name) {
+            std::string type = config.get<std::string>("bc." + name + ".type", std::string("WALL"));
+            std::transform(type.begin(), type.end(), type.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            return type == "WALL";
+        };
+        const auto addLoop = [&](const Drawing::Loop& loop) {
+            std::vector<int>  points, curves;
+            const std::size_t size = loop.size();
+            for (const DrawnCurve& c : loop)
+                points.push_back(geo::addPoint(c.start.x(), c.start.y(), 0));
+            const double turning = area(loop) > 0.0 ? 1.0 : -1.0;
+            const double inside  = &loop == &drawing.outline() ? -turning : turning;
+            for (std::size_t k = 0; k < size; ++k)
+            {
+                const DrawnCurve& before = loop[(k + size - 1) % size];
+                const DrawnCurve& c      = loop[k];
+                const bool        wall   = isWall(c.patch);
+                if (wall != isWall(before.patch))
+                    ends.push_back(points[k]);
+                else if (wall)
+                {
+                    // Does the wall turn away from the fluid here?
+                    const Eigen::Vector2d in = direction(before, before.end);
+                    const Eigen::Vector2d out = direction(c, c.start);
+                    const double turn = std::atan2(in.x() * out.y() - in.y() * out.x(), in.dot(out));
+                    if (inside * turn > SHARP_TURN)
+                        corners.push_back(points[k]);
+                }
+                const int         last = points[(k + 1) % points.size()];
+                if (!(std::abs(c.angle) > 0.0))
+                    curves.push_back(geo::addLine(points[k], last));
+                else
+                {
+                    // Gmsh draws arcs of less than half a circle.
+                    const int parts =
+                        static_cast<int>(std::ceil(std::abs(c.angle) / (0.6 * std::numbers::pi)));
+                    const int middle = geo::addPoint(c.centre.x(), c.centre.y(), 0);
+                    int       from   = points[k];
+                    for (int n = 1; n <= parts; ++n)
+                    {
+                        const Eigen::Vector2d p = turned(c.start, c.centre, n * c.angle / parts);
+                        const int to = n == parts ? last : geo::addPoint(p.x(), p.y(), 0);
+                        curves.push_back(geo::addCircleArc(from, middle, to));
+                        patches.emplace_back(curves.back(), c.patch);
+                        from = to;
+                    }
+                    continue;
+                }
+                patches.emplace_back(curves.back(), c.patch);
+            }
+            for (std::size_t k = patches.size() - curves.size(); k < patches.size(); ++k)
+                if (isWall(patches[k].second))
+                    walls.push_back(patches[k].first);
+            return geo::addCurveLoop(curves);
+        };
+        const int outer = addLoop(drawing.outline());
+        // The circles of the zone separate surfaces, so that edges of cells follow them.
+        std::vector<int>                 circles;
+        std::array<std::vector<int>, 3>  holes;  // outside, in the zone, within its inner circle
+        const auto                       region = [&](const Eigen::Vector2d& p) {
+            if (!rotor)
+                return std::size_t{0};
+            const double r = (p - rotor->axis()).norm();
+            return r >= rotor->radius() ? std::size_t{0}
+                   : r >= rotor->innerRadius() ? std::size_t{1} : std::size_t{2};
+        };
+        for (const Drawing::Loop& hole : drawing.holes())
+        {
+            const std::size_t where = region(hole.front().start);
+            for (const DrawnCurve& c : hole)
+                if (region(c.start) != where
+                    || region(std::abs(c.angle) > 0.0 ? turned(c.start, c.centre, 0.5 * c.angle)
+                                                      : Eigen::Vector2d(0.5 * (c.start + c.end)))
+                           != where)
+                    throw std::invalid_argument(
+                        "Drawing: a hole lies across the edge of the rotor zone. Change "
+                        "rotor.radius or rotor.inner_radius");
+            holes[where].push_back(addLoop(hole));
+        }
+        const auto addCircle = [&](double radius) {
+            const int          middle = geo::addPoint(rotor->axis().x(), rotor->axis().y(), 0);
+            std::array<int, 4> points{};
+            for (std::size_t k = 0; k < 4; ++k)
+            {
+                const Eigen::Vector2d p =
+                    turned(rotor->axis() + Eigen::Vector2d(radius, 0.0), rotor->axis(),
+                           0.5 * std::numbers::pi * static_cast<double>(k));
+                points[k] = geo::addPoint(p.x(), p.y(), 0);
+            }
+            std::vector<int> arcs;
+            for (std::size_t k = 0; k < 4; ++k)
+                arcs.push_back(geo::addCircleArc(points[k], middle, points[(k + 1) % 4]));
+            return geo::addCurveLoop(arcs);
+        };
+        std::vector<int> surfaces;
+        const auto       addSurface = [&](int around, const std::vector<int>& without) {
+            std::vector<int> loops{around};
+            loops.insert(loops.end(), without.begin(), without.end());
+            surfaces.push_back(geo::addPlaneSurface(loops));
+        };
+        if (rotor)
+        {
+            const int edge = addCircle(rotor->radius());
+            if (rotor->innerRadius() > 0.0)
+            {
+                const int core = addCircle(rotor->innerRadius());
+                addSurface(core, holes[2]);
+                holes[1].push_back(core);
+            }
+            addSurface(edge, holes[1]);
+            holes[0].push_back(edge);
+        }
+        addSurface(outer, holes[0]);
+        geo::synchronize();
+
+        // `fine` in the zone, changing by a fifth of the distance outside it.
+        const int everywhere = field::add("Ball");
+        field::setNumber(everywhere, "VIn", fine);
+        field::setNumber(everywhere, "VOut", coarse);
+        field::setNumber(everywhere, "Radius", rotor ? rotor->radius() : 0.0);
+        field::setNumber(everywhere, "Thickness", std::abs(coarse - fine) / SIZE_GROWTH);
+        field::setNumber(everywhere, "XCenter", rotor ? rotor->axis().x() : 0.0);
+        field::setNumber(everywhere, "YCenter", rotor ? rotor->axis().y() : 0.0);
+        field::setAsBackgroundMesh(everywhere);
+
+        if (const double first = wallCell(config); first > 0.0 && !walls.empty())
+        {
+            const int layers = field::add("BoundaryLayer");
+            field::setNumbers(layers, "CurvesList", walls);
+            field::setNumbers(layers, "PointsList", ends);
+            field::setNumbers(layers, "FanPointsList", corners);
+            field::setNumber(layers, "Size", first);
+            field::setNumber(layers, "Ratio", WALL_GROWTH);
+            field::setNumber(layers, "Quads", 1);
+            field::setNumber(layers, "Thickness",
+                             std::max(first, std::min(LAYERS_DEPTH * std::min(coarse, fine),
+                                                      GAP_SHARE * narrowestGap(drawing, rotor))));
+            field::setAsBoundaryLayer(layers);
+            gmsh::option::setNumber("Mesh.BoundaryLayerFanElements", FAN_ELEMENTS);
+        }
+        gmsh::option::setNumber("Mesh.MeshSizeExtendFromBoundary", 0);
+        gmsh::option::setNumber("Mesh.MeshSizeFromPoints", 0);
+        gmsh::option::setNumber("Mesh.Algorithm", 6);  // frontal Delaunay
+        gmsh::model::mesh::generate(2);
+        UnstructuredMesh mesh = copyPlaneMesh(surfaces, patches);
+
+        double covered = 0.0;
+        for (int c = 0; c < mesh.numCells(); ++c)
+            covered += mesh.cell(CellId{c}).volume;
+        if (covered > OVERLAP * fluidArea(drawing))
+            throw std::runtime_error("cells overlap. Make the cells smaller or leave out "
+                                     "mesh.wall_cell");
+        return mesh;
+    }
+    catch (const std::invalid_argument&)
+    {
+        throw;
+    }
+    catch (const std::exception& e)
+    {
+        throw std::runtime_error(std::string("Drawing: Gmsh could not mesh the domain: ")
+                                 + e.what());
+    }
+#else
+    (void)drawing;
+    (void)config;
+    throw std::runtime_error("Drawing: this build has no mesh generator; install Gmsh and build "
+                             "again to run cases with a drawing");
+#endif
+}

@@ -335,9 +335,35 @@ then solved in a frame that turns with it, while the mesh stands still (a frozen
 |---|---|---|
 | `rotor.speed` | `0` | Speed of rotation, counter-clockwise [rad/s]; 0 for no rotor |
 | `rotor.x`, `rotor.y` | `0` | Axis [m] |
-| `rotor.radius` | none | Radius of the turning zone [m]. Edges of the mesh should follow this circle |
+| `rotor.radius` | `1` | Radius of the turning zone [m]. Edges of the mesh should follow this circle |
 
-Walls in the zone turn with it. `rotor` keys only work in `lgflow` so far, not in the app.
+Walls in the zone turn with it. `lgflow` prints the torque and the flow rate at the end; the app
+shows them under Forces. `rotor.inner_radius` [m] leaves the middle of the circle standing still.
+
+### Drawings
+
+`mesh.file` also takes a drawing, a text file that ends in `.draw`, and meshes it with triangles
+(this needs Gmsh). It has an outline and any number of holes, one statement per line:
+
+```
+unit 0.01                    # lengths in this file times 0.01 are metres
+outline
+from 0 0
+line 40 0 floor              # to the point (40, 0); this side is called floor
+arc 40 10 180 end            # around (40, 10), 180 degrees counter-clockwise
+line 0 20 lid
+line 0 0 inlet               # the last one ends at the first point
+circle 10 10 2 pipe          # a round hole: centre, radius, name
+repeat 3 20 10               # that hole 3 times in all, evenly around (20, 10)
+```
+
+`hole` starts a hole with an outline of its own, written like `outline`. `cases/fan` is an example.
+
+| Key | Default | Description |
+|---|---|---|
+| `mesh.cell` | a 40th of the drawing | Size of the cells [m] |
+| `rotor.cell` | `mesh.cell` | Size of the cells in the rotor zone, whose circles the mesh follows [m] |
+| `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]; 0 for no thin cells |
 
 In 3D the shape comes from an STL file, text or binary, and tetrahedra fill the box around it:
 

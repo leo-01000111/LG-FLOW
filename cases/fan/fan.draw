@@ -1,0 +1,21 @@
+# A radial fan in its housing, seen along the axis. Lengths in centimetres.
+unit 0.01
+
+outline
+from 25 -37
+line 25 -14 outlet
+line 23.7123 -14 housing       # the tongue
+arc 3 0 34.0558 housing        # the narrow side of the spiral, radius 25
+arc -5 0 90 housing            # radius 33
+arc -5 -2 180 housing          # radius 35
+line 25 -37 housing
+
+circle 0 0 7 inlet
+
+hole
+from -0.5 10
+line 0.5 10 blade
+line 0.5 20 blade
+line -0.5 20 blade
+line -0.5 10 blade
+repeat 11 0 0

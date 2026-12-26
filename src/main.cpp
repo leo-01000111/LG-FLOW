@@ -34,6 +34,18 @@ void reportYPlus(double yPlus)
         Logger::get().warn("y+ should be about 1 or less; make mesh.wall_cell smaller");
 }
 
+/** @brief Logs what flows through the open sides, which is a result where a pressure is given. */
+void reportFlow(const UnstructuredNavierStokesSolver& solver, const Config& config)
+{
+    for (const std::string& side : solver.pressureSides())
+        Logger::get().info(std::format("Flow in through {} [m²/s]: {:.6g}", side,
+                                       -solver.flowOut(side)));
+    if (const std::optional<double> torque = solver.rotorTorque())
+        Logger::get().info(std::format("Torque of the fluid on the rotor [N]: {:.6g}, power it "
+                                       "takes [W/m]: {:.6g}", *torque,
+                                       -*torque * config.get<double>("rotor.speed")));
+}
+
 /** @brief Runs a case with a mesh file, a shape in the domain or heat. */
 void runUnstructured(const Config& config)
 {
@@ -47,6 +59,7 @@ void runUnstructured(const Config& config)
                       heat ? &heat->temperature() : nullptr);
     Logger::get().info("VTK output written to " + outDir + "/result.vtk");
     reportForces(outDir, solver.wallForces());
+    reportFlow(solver, config);
     if (solver.turbulence())
         reportYPlus(solver.largestYPlus());
     if (!heat)

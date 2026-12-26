@@ -1,5 +1,5 @@
 #include "TestMeshes.hpp"
-#include "solver/RotatingZone.hpp"
+#include "core/RotatingZone.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include <gtest/gtest.h>
@@ -110,6 +110,7 @@ TEST(RotatingZone, Read_SpeedZeroOrBadRadius_IsNothingOrThrows)
     c.set("rotor.speed", 0.0);
     EXPECT_FALSE(RotatingZone::read(c).has_value());
     c.set("rotor.speed", 3.0);
+    c.set("rotor.radius", 0.0);
     EXPECT_THROW((void)RotatingZone::read(c), std::invalid_argument);
     c.set("rotor.radius", 0.2);
     EXPECT_TRUE(RotatingZone::read(c).has_value());
