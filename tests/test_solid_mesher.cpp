@@ -9,8 +9,10 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <numbers>
 #include <string>
+#include <vector>
 
 namespace
 {
@@ -206,6 +208,41 @@ TEST(WallLayers, SolidMesh_BoxWithCorners_HasThinPrismsOnTheWholeWall)
     }
     EXPECT_LT(largest, 1.5e-4);  // a little more where the cells lean at an edge
     EXPECT_GT(largest, 0.9e-4);
+}
+
+TEST(WallLayers, RepairFlatCells_NodeCloseToAWall_MovesAway)
+{
+    // A cube of 12 tetrahedra around a node that nearly lies on the bottom.
+    VolumeMesh mesh;
+    for (int c = 0; c < 8; ++c)
+        mesh.addNode(Eigen::Vector3i(c & 1, c >> 1 & 1, c >> 2).cast<double>());
+    const NodeId     middle         = mesh.addNode({0.5, 0.5, 0.001});
+    constexpr int    SIDES[12][3]   = {{0, 1, 3}, {0, 3, 2}, {4, 5, 7}, {4, 7, 6},
+                                       {0, 1, 5}, {0, 5, 4}, {2, 3, 7}, {2, 7, 6},
+                                       {0, 2, 6}, {0, 6, 4}, {1, 3, 7}, {1, 7, 5}};
+    const int        wall = mesh.addPatch("wall"), rest = mesh.addPatch("rest");
+    std::map<VolumeMesh::FaceKey, int> patches;
+    for (int t = 0; t < 12; ++t)
+    {
+        std::vector<NodeId> nodes{NodeId{SIDES[t][0]}, NodeId{SIDES[t][1]}, NodeId{SIDES[t][2]}};
+        patches[VolumeMesh::keyOf(nodes)] = t < 2 ? wall : rest;
+        nodes.push_back(middle);
+        mesh.addCell(nodes);
+    }
+    mesh.buildConnectivity(patches);
+
+    const VolumeMesh better = repairFlatCells(mesh, "wall");
+    ASSERT_EQ(better.numCells(), 12);
+    double volume = 0.0, smallest = 1.0;
+    for (int c = 0; c < better.numCells(); ++c)
+    {
+        volume += better.cell(CellId{c}).volume;
+        smallest = std::min(smallest, better.cell(CellId{c}).volume);
+    }
+    EXPECT_NEAR(volume, 1.0, 1e-12);
+    EXPECT_GT(smallest, 0.05);  // 1/12 with the node in the middle, 0.0002 before
+    EXPECT_EQ(better.patchFaces("wall").size(), 2u);
+    EXPECT_EQ(better.patchFaces("rest").size(), 10u);
 }
 
 TEST(WallLayers, AddWallLayers_UnusableInput_Throws)

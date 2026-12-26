@@ -1619,3 +1619,16 @@ Rules:
 - Validation:
   - CI on macOS 15: 432 tests passed, `lgflow --check` passed, and the packed app drew the heated
     cube in 3D with the libraries of the build moved away. Nobody has used it on a real Mac yet.
+
+## 2026-12-26 (Europe/Warsaw) - Flat cells on solids, and release 0.9.0
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - About one mesh in eight around the doughnut showed speeds of 2.2 m/s in single cells, where the
+    flow has 1.3 m/s. These were flat tetrahedra around a needle in Gmsh's surface mesh.
+  - `repairFlatCells` uses the repair of `WallLayers` for meshes without thin cells too.
+  - Version 0.9.0.
+- Validation:
+  - Eight new meshes of the doughnut: no such speeds, and the pressure drag varies by 0.7 % from mesh
+    to mesh instead of 2.2 %.
+  - Unit test `WallLayers.RepairFlatCells_NodeCloseToAWall_MovesAway`.

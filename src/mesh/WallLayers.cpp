@@ -338,6 +338,38 @@ VolumeMesh withoutFlatCells(const VolumeMesh& mesh, const std::string& patch)
 }
 }  // namespace
 
+VolumeMesh repairFlatCells(const VolumeMesh& given, const std::string& patch)
+{
+    for (int c = 0; c < given.numCells(); ++c)
+        if (given.cell(CellId{c}).nodes.size() != 4)
+            throw std::invalid_argument("repairFlatCells: only works on tetrahedra");
+    const VolumeMesh  mesh = withoutFlatCells(given, patch);
+    Positions         x;
+    std::vector<bool> fixed(at(mesh.numNodes()), false);
+    for (int n = 0; n < mesh.numNodes(); ++n)
+        x.push_back(mesh.position(NodeId{n}));
+
+    VolumeMesh                         result;
+    std::map<VolumeMesh::FaceKey, int> patches;
+    for (int p = 0; p < mesh.numPatches(); ++p)
+    {
+        const int index = result.addPatch(mesh.patchName(p));
+        for (const FaceId id : mesh.patchFaces(p))
+        {
+            patches[VolumeMesh::keyOf(mesh.face(id).nodes)] = index;
+            for (const NodeId n : mesh.face(id).nodes)
+                fixed[at(toInt(n))] = true;
+        }
+    }
+    Repair(mesh, x, fixed)(x);
+    for (const Eigen::Vector3d& p : x)
+        result.addNode(p);
+    for (int c = 0; c < mesh.numCells(); ++c)
+        result.addCell(mesh.cell(CellId{c}).nodes);
+    result.buildConnectivity(patches);
+    return result;
+}
+
 VolumeMesh addWallLayers(const VolumeMesh& given, const std::string& patch, const LayerSizes& sizes)
 {
     if (!(sizes.first > 0.0 && sizes.growth > 1.0 && sizes.last > 0.0 && sizes.thickness > 0.0))

@@ -302,7 +302,7 @@ VolumeMesh SolidMesher::mesh(const Config& config)
         const VolumeMesh cells = copyVolume(fluid, faces);
         const double     first = wallCell(config);
         if (!(first > 0.0))
-            return cells;
+            return repairFlatCells(cells, "shape");
         return addWallLayers(cells, "shape",
                              {first, WALL_GROWTH, coarse / refinement, LAYER_SHARE * (high - low).minCoeff()});
     }

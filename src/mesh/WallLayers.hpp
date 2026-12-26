@@ -14,6 +14,21 @@ struct LayerSizes
 };
 
 /**
+ * @brief Gives the flat cells of a mesh of tetrahedra a better shape.
+ *
+ * Interpolation goes wrong in flat cells, which then show speeds that are not there. Those that lie
+ * on the wall with two faces are left out, which moves the wall by their thickness. Around the
+ * others the nodes inside the fluid move to where the worst cell gets its best shape (Freitag &
+ * Ollivier-Gooch 1997, Int. J. Numer. Meth. Eng. 40, 3979-4002).
+ *
+ * @param mesh  Tetrahedra.
+ * @param patch The wall.
+ * @return The new mesh with the same patches.
+ * @throws std::invalid_argument for other cells.
+ */
+[[nodiscard]] VolumeMesh repairFlatCells(const VolumeMesh& mesh, const std::string& patch);
+
+/**
  * @brief Puts layers of thin prisms between a wall and the cells of a mesh of tetrahedra.
  *
  * The nodes on the wall move into the fluid along the direction that all triangles around them
