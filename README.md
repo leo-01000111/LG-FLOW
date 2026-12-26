@@ -716,6 +716,20 @@ cells are thinner at the walls, and LG-Flow solves half the cube with symmetry i
 
 At Ra = 10⁶ the solution did not settle with 20 or 40 cells per side. With 56 it gives 8.6607.
 
+### Bump whose place varies across the channel, turbulent, 3D
+
+The same bump, shifted along the flow by up to 0.3 across the channel, compared with
+[NASA's 3D case](https://tmbwg.github.io/turbmodels/bump3d_sa.html). CTest `Bump3D`, slow, runs the
+small mesh. Both meshes ran for 3 000 iterations, after which the lift still falls slowly.
+
+| | Cells | Lift | Drag | Of it friction |
+|---|---|---|---|---|
+| LG-Flow, SA | 32 256 | 0.02516 | 0.004055 | 0.003197 |
+| LG-Flow, SA | 258 048 | 0.02567 | 0.003671 | 0.003213 |
+| CFL3D, SA | 28 160 | 0.02347 | 0.005169 | 0.003188 |
+| CFL3D, SA | 225 280 | 0.02461 | 0.003892 | 0.003196 |
+| CFL3D, SA | 14 417 920 | 0.02501 | 0.003590 | 0.003206 |
+
 ### Square duct, turbulent, 3D
 
 Friction factor far from the inlet of a square duct at Re = 40 000, compared with the correlation
@@ -908,7 +922,7 @@ LG-FLOW/
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
 | Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`), lift and drag over a bump within 2 % (`Bump`) |
-| Three dimensions | Laminar flow, heat and turbulence on tetrahedra, pyramids, prisms and hexahedra. Boxes and mesh files, in `lgflow` and the desktop app. Drag of a sphere within 1.6 % (`Sphere` runs a coarser mesh). Cube with a moving lid within 2.5 % of published values (`CubeCavity`), heated cube within 0.4 % (`HeatedCube`), friction in a turbulent square duct within 2 % with SA and 4 % with SST (`SquareDuct`) |
+| Three dimensions | Laminar flow, heat and turbulence on tetrahedra, pyramids, prisms and hexahedra. Boxes and mesh files, in `lgflow` and the desktop app. Drag of a sphere within 1.6 % (`Sphere` runs a coarser mesh). Cube with a moving lid within 2.5 % of published values (`CubeCavity`), heated cube within 0.4 % (`HeatedCube`), friction in a turbulent square duct within 2 % with SA and 4 % with SST (`SquareDuct`), lift and drag of NASA's 3D bump within 3 % (`Bump3D` runs a coarser mesh) |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 
 `HISTORY.md` is the engineering log, with one entry per change. Open work and

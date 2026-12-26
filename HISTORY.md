@@ -1632,3 +1632,16 @@ Rules:
   - Eight new meshes of the doughnut: no such speeds, and the pressure drag varies by 0.7 % from mesh
     to mesh instead of 2.2 %.
   - Unit test `WallLayers.RepairFlatCells_NodeCloseToAWall_MovesAway`.
+
+## 2026-12-26 (Europe/Warsaw) - NASA's bump in 3D
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `Bump3D` compares lift, drag and friction with NASA's 3D bump, Spalart-Allmaras model.
+  - Runs with 16 cells across did not settle at first. The disturbance began 8 to 18 lengths away,
+    in cells 8 long and 0.06 wide whose rows were shifted against each other. First-order convection
+    settled, less relaxation did not help. The test mesh is now straight one length away from the
+    wall.
+- Validation:
+  - 32 256 cells: drag 0.004055, friction 0.3 % below NASA's finest grid. 258 048 cells: lift 2.6 %
+    and drag 2.3 % above it, friction 0.2 % above it.

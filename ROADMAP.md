@@ -215,9 +215,9 @@ are not planned.
       and forces.
 - [x] **Heat in 3D:** done 2026-12-25. Heated cube at Ra = 10³ to 10⁶ within 0.4 % of Tric et al.
       (2000) (`HeatedCube`). Solid bodies in 3D wait for 3D shapes.
-- [ ] **Turbulence and wall layers in 3D.** Both models and layers in boxes since 2026-12-25,
+- [x] **Turbulence and wall layers in 3D:** done 2026-12-26. Both models and layers in boxes since 2026-12-25,
       tested on a square duct (`SquareDuct`). Layers around solids since 2026-12-26 (`WallLayers`).
-      Open: NASA's 3D bump. **L**
+      NASA's 3D bump on 258 048 cells: lift and drag within 3 %, friction within 0.3 % (`Bump3D`).
 - [x] **Gentler start of turbulent runs:** done 2026-12-26. They start from the inlet velocity, and
       the aerofoil example converges from -8 to 10 degrees with the default relaxation.
 - [x] **Several cores:** done 2026-12-26 for everything but the set-up of multigrid and the
@@ -225,6 +225,8 @@ are not planned.
       instead of 21 s for 15 iterations.
 - [x] **3D view** in the app, with VTK (BSD licence [8]): done 2026-12-26. Boxes and mesh files,
       slice, streamlines, mesh, pressure on bodies, and picking sides with a click.
+- [ ] **Long slanted cells.** Second-order convection does not settle where cells are 100 times
+      longer than wide and their rows are shifted against each other. First order does. **M**
 
 ### A first course, start to finish
 

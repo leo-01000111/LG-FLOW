@@ -124,7 +124,7 @@ set_tests_properties(ManufacturedSolution PROPERTIES TIMEOUT 900 LABELS "slow;va
 
 # ── Unstructured solver: Poiseuille channel, and the DFG cylinder benchmarks 2D-1 and 2D-2 ──
 add_executable(lgflow_unstructured_validation
-    test_cylinder.cpp test_flat_plate.cpp test_heated_cavity.cpp test_heated_cube.cpp test_naca0012.cpp test_bump.cpp test_cube_cavity.cpp test_sphere.cpp test_square_duct.cpp test_unstructured_channel.cpp)
+    test_cylinder.cpp test_flat_plate.cpp test_heated_cavity.cpp test_heated_cube.cpp test_naca0012.cpp test_bump.cpp test_bump3d.cpp test_cube_cavity.cpp test_sphere.cpp test_square_duct.cpp test_unstructured_channel.cpp)
 target_link_libraries(lgflow_unstructured_validation PRIVATE
     flowcore_lib GTest::GTest GTest::Main)
 if(WIN32)
@@ -144,6 +144,8 @@ add_test(NAME Naca0012 COMMAND lgflow_unstructured_validation --gtest_filter=Nac
 set_tests_properties(Naca0012 PROPERTIES TIMEOUT 3600 LABELS "slow;validation")
 add_test(NAME Bump COMMAND lgflow_unstructured_validation --gtest_filter=Bump.*)
 set_tests_properties(Bump PROPERTIES TIMEOUT 3600 LABELS "slow;validation")
+add_test(NAME Bump3D COMMAND lgflow_unstructured_validation --gtest_filter=Bump3D.*)
+set_tests_properties(Bump3D PROPERTIES TIMEOUT 3600 LABELS "slow;validation")
 add_test(NAME CubeCavity COMMAND lgflow_unstructured_validation --gtest_filter=CubeCavity.*)
 set_tests_properties(CubeCavity PROPERTIES TIMEOUT 3600 LABELS "slow;validation")
 add_test(NAME HeatedCube COMMAND lgflow_unstructured_validation --gtest_filter=HeatedCube.*)
