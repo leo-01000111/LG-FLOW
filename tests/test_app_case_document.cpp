@@ -2,7 +2,9 @@
 #include "mesh/ShapeMesher.hpp"
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
 
@@ -371,4 +373,39 @@ TEST(CaseDocument, StlShape_FolderWithAnyLetters_IsFound)
     document.load(folder + "/case.lgflow");
     ASSERT_NE(document.surface(), nullptr);
     EXPECT_NE(document.surface()->find("shape"), nullptr);
+}
+
+// The promise in the README: a newer version opens the case files of an older one. The files are
+// copies from that release and must stay as they are.
+TEST(CaseDocument, Load_CasesOfRelease080_StillWork)
+{
+    const QString folder = QString(LGFLOW_SOURCE_DIR) + "/tests/data/v0.8.0/cases";
+    int           files  = 0;
+    for (QDirIterator found(folder, {"*.cfg"}, QDir::Files, QDirIterator::Subdirectories);
+         found.hasNext(); ++files)
+    {
+        const QString path = found.next();
+        SCOPED_TRACE(path.toStdString());
+        CaseDocument document;
+        ASSERT_NO_THROW(document.load(path));
+        for (const auto& problem : document.problems())
+            ADD_FAILURE() << problem.setting->key.toStdString() << ": " << problem.message.toStdString();
+        EXPECT_FALSE(document.hasEdits());
+        // Every setting in the file still has a meaning. The app leaves some to `lgflow`: limits of
+        // the validation programs, sides of 2D mesh files, and the short name of a lid's speed.
+        const QRegularExpression elsewhere(
+            "^(validation\\..*|bc\\.(inlet|outlet|wall_top|wall_bottom|shape)\\..*|bc\\.top\\.value)$");
+        QFile text(path);
+        ASSERT_TRUE(text.open(QIODevice::ReadOnly | QIODevice::Text));
+        while (!text.atEnd())
+        {
+            const QString line = QString::fromUtf8(text.readLine()).section('#', 0, 0).trimmed();
+            const QString key  = line.section('=', 0, 0).trimmed();
+            if (!key.isEmpty() && !elsewhere.match(key).hasMatch())
+            {
+                EXPECT_NE(document.find(key), nullptr) << key.toStdString();
+            }
+        }
+    }
+    EXPECT_EQ(files, 16);
 }

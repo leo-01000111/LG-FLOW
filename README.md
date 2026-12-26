@@ -218,6 +218,16 @@ Config files are plain text, one `key = value` per line. Lines starting with `#`
 are comments, and a comment may follow a number. A number that cannot be read as
 a whole is an error, so `solver.max_iter = 1e5` is refused (write `100000`). Keys not listed below are ignored.
 
+Case files are plain text and stay readable:
+
+- A newer version opens the case files of every version from 0.8.0 on. When a setting gets a new
+  name, the old one keeps working. `tests/data` has the example cases of that release, and a test
+  opens them all.
+- From 1.0 on, a file means the same within one major version: the same settings, defaults and
+  units. If a default changes, that is a new major version, and the changelog says so. Results may
+  still change a little when a scheme gets better.
+- An older version may meet settings that it does not know in a newer file. It ignores them.
+
 ### Mesh and solver (structured grid, `lgflow`)
 
 | Key | Default | Description |
