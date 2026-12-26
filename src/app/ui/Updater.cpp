@@ -1,4 +1,5 @@
 #include "ui/Updater.hpp"
+#include "ui/ProgramFolder.hpp"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
@@ -41,7 +42,7 @@ QNetworkRequest request(const QUrl& url, std::chrono::seconds timeout)
 
 Updater::Source Updater::Source::github()
 {
-    const QString folder = QCoreApplication::applicationDirPath();
+    const QString folder = programFolder();
     Source source;
     source.latest    = QUrl("https://api.github.com/repos/leo-01000111/LG-FLOW/releases/latest");
     source.downloads = "https://github.com/leo-01000111/LG-FLOW/releases/download/";

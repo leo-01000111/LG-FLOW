@@ -5,6 +5,7 @@
 #include "ui/CaseTree.hpp"
 #include "ui/CentrePane.hpp"
 #include "ui/CommandPalette.hpp"
+#include "ui/ProgramFolder.hpp"
 #include "ui/ResidualPlot.hpp"
 #include "ui/SettingsForm.hpp"
 #include "ui/Style.hpp"
@@ -809,7 +810,7 @@ void MainWindow::showTab(int tab)
 
 QString MainWindow::userFolder() const
 {
-    if (QFileInfo(m_casesRoot).absolutePath() != QCoreApplication::applicationDirPath())
+    if (QFileInfo(m_casesRoot).absolutePath() != programFolder())
         return {};
     return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/LG-Flow";
 }

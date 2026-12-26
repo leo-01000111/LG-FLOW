@@ -21,6 +21,7 @@
  */
 #include "ui/CentrePane.hpp"
 #include "ui/MainWindow.hpp"
+#include "ui/ProgramFolder.hpp"
 #include "ui/Style.hpp"
 #include "ui/Updater.hpp"
 
@@ -46,7 +47,7 @@ namespace
 /// source tree, then up from the exe.
 QString findCasesRoot()
 {
-    const QString installed = QCoreApplication::applicationDirPath() + "/cases";
+    const QString installed = programFolder() + "/cases";
     if (QFileInfo(installed).isDir())
         return installed;
     if (QFileInfo("cases").isDir())

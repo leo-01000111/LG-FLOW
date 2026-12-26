@@ -73,6 +73,8 @@ add_library(lgflow_app_ui STATIC
     ui/OpenGLSupport.cpp
     ui/OpenGLSupport.hpp
     ui/PreferencesDialog.cpp
+    ui/ProgramFolder.cpp
+    ui/ProgramFolder.hpp
     ui/PreferencesDialog.hpp
     ui/ResidualPlot.cpp
     ui/ResidualPlot.hpp
