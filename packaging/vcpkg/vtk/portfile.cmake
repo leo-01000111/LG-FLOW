@@ -39,7 +39,15 @@ vcpkg_cmake_install()
 vcpkg_copy_pdbs()
 vcpkg_cmake_config_fixup(CONFIG_PATH lib/cmake/vtk)
 
-# VTK's CMake files refer to these two, so they have to stay.
-vcpkg_copy_tools(TOOL_NAMES vtkProbeOpenGLVersion vtkTestOpenGLVersion AUTO_CLEAN)
+# VTK's CMake files refer to these two, so they have to stay. Not every system gets both.
+set(tools "")
+foreach(tool IN ITEMS vtkProbeOpenGLVersion vtkTestOpenGLVersion)
+    if(EXISTS "${CURRENT_PACKAGES_DIR}/bin/${tool}${VCPKG_TARGET_EXECUTABLE_SUFFIX}")
+        list(APPEND tools ${tool})
+    endif()
+endforeach()
+if(tools)
+    vcpkg_copy_tools(TOOL_NAMES ${tools} AUTO_CLEAN)
+endif()
 
 vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/Copyright.txt")
