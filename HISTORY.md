@@ -1593,3 +1593,16 @@ Rules:
 - Validation:
   - `ctest -LE slow`: all passed.
   - Looked at a step with a round hole away from the origin (4 491 triangles, Re = 100).
+
+## 2026-12-26 (Europe/Warsaw) - Package for Linux
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `packaging/linux/package.sh` packs a Release build with Qt, Gmsh, VTK and the parts of X11 and
+    Wayland that a system may lack. `LGFLOW_NATIVE=OFF` leaves out `-march=native`.
+  - `packaging/linux/try-package.sh` runs the package in a bare Ubuntu 24.04 container: missing
+    libraries, `lgflow --check`, the doughnut, and the app with the heated cube through X11.
+  - `.github/actions/linux-package` has all steps. CI runs it when started by hand, and the release
+    workflow attaches the package to the release.
+- Validation:
+  - CI: `ctest -LE slow` passed in the package build, and the package ran in the container (63 MB).

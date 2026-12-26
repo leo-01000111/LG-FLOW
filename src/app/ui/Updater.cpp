@@ -270,7 +270,7 @@ Updater::Choice Updater::ask(const Release& release)
 void Updater::offerPage(const Release& release)
 {
     const QString how = m_source.copy == Copy::UNPACKED
-                            ? "This copy came from the zip, which cannot update itself."
+                            ? "This copy came as an archive, which cannot update itself."
                             : "This copy was built from source, so it cannot update itself.";
     if (QMessageBox::question(m_window, "Update available",
                               QString("LG-Flow %1 is available. You have %2. %3 Open the "
