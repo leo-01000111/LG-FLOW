@@ -219,8 +219,9 @@ are not planned.
       tested on a square duct (`SquareDuct`). Open: NASA's 3D bump, layers around shapes. **L**
 - [ ] **Gentler start of turbulent runs.** The tilted aerofoil example diverged within 30 steps with
       the default relaxation; the example now sets its own. **S**
-- [ ] **Several cores.** Gradients and transport equations since 2026-12-25. Open: assembly,
-      multigrid and the incomplete LU factors. **M**
+- [x] **Several cores:** done 2026-12-26 for everything but the set-up of multigrid and the
+      source terms of the turbulence models. A turbulent duct with 134 480 cells takes 5.8 s
+      instead of 21 s for 15 iterations.
 - [ ] **3D view** in the app, with VTK (BSD licence [8]). Boxes since 2026-12-25: slice,
       streamlines, mesh, selected side. Open: 3D mesh files, picking sides in the view. **M**
 

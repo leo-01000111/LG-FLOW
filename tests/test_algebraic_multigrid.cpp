@@ -1,4 +1,5 @@
 #include "solver/AlgebraicMultigrid.hpp"
+#include "utils/Parallel.hpp"
 
 #include <gtest/gtest.h>
 
@@ -100,6 +101,23 @@ TEST(AlgebraicMultigrid, Update_NewCoefficients_SolvesTheNewMatrix)
     EXPECT_LE((found->x - exact).norm(), 1e-7 * exact.norm());
     solver.update(laplacian(20, 1, 1.0));  // another size starts over
     EXPECT_TRUE(solver.solve(Eigen::VectorXd::Ones(400), 1e-8, 30));
+}
+
+// 14 400 unknowns are several blocks of rows, each swept on its own.
+TEST(AlgebraicMultigrid, Solve_AnyNumberOfThreads_GivesTheSameBits)
+{
+    const Matrix a = laplacian(120, 1, 1.0);
+    EXPECT_LE(iterations(a), 22);
+    const auto solve = [&](int threads) {
+        Parallel::setThreads(threads);
+        AlgebraicMultigrid solver;
+        solver.compute(a);
+        return solver.solve(Eigen::VectorXd::Ones(a.rows()), 1e-8, 40).value().x;
+    };
+    const Eigen::VectorXd one = solve(1);
+    EXPECT_TRUE((solve(2).array() == one.array()).all());
+    EXPECT_TRUE((solve(7).array() == one.array()).all());
+    Parallel::setThreads(0);
 }
 
 TEST(AlgebraicMultigrid, Solve_TooFewIterations_ReturnsNothing)

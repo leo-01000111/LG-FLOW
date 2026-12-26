@@ -3,6 +3,7 @@
 #include "core/BoundaryCondition.hpp"
 #include "mesh/MeshTraits.hpp"
 #include "solver/FaceGeometry.hpp"
+#include "solver/FaceSystem.hpp"
 #include "solver/LeastSquaresGradient.hpp"
 #include "utils/Config.hpp"
 
@@ -168,6 +169,7 @@ private:
     std::vector<FaceGeometryIn<Dim>>        m_solidGeometry;
     std::vector<std::pair<int, int>> m_shared;  ///< Fluid face and solid face.
     std::vector<BoundaryType>        m_faceType;
+    FaceSystem                       m_system;  ///< Fluid, solid and what links them.
 };
 
 using HeatTransfer = HeatTransferIn<2>;

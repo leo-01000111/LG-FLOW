@@ -3,6 +3,7 @@
 #include "core/BoundaryCondition.hpp"
 #include "mesh/MeshTraits.hpp"
 #include "solver/FaceGeometry.hpp"
+#include "solver/FaceSystem.hpp"
 #include "solver/LeastSquaresGradient.hpp"
 #include "utils/Config.hpp"
 
@@ -85,7 +86,7 @@ protected:
     };
 
     /** @brief One relaxed solve, central diffusion. @return Relative change of q. */
-    [[nodiscard]] double advance(const Transport& equation, std::span<const double> flux) const;
+    [[nodiscard]] double advance(const Transport& equation, std::span<const double> flux);
 
     double m_nu{0.01};
     double m_alpha{0.7};
@@ -96,6 +97,7 @@ protected:
     std::span<const FaceGeometryIn<Dim>>       m_geometry;
     std::vector<BoundaryType>                  m_faceType;
     std::vector<double>                        m_distance;
+    FaceSystem                                 m_system;
     std::optional<LeastSquaresGradientIn<Dim>> m_gradientOf;  ///< Known at walls and inlets.
 };
 

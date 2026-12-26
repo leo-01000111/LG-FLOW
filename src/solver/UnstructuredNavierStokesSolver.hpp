@@ -6,6 +6,7 @@
 #include "solver/AlgebraicMultigrid.hpp"
 #include "solver/TurbulenceModel.hpp"
 #include "solver/FaceGeometry.hpp"
+#include "solver/FaceSystem.hpp"
 #include "solver/HeatTransfer.hpp"
 #include "solver/LeastSquaresGradient.hpp"
 #include "solver/WallForces.hpp"
@@ -241,6 +242,7 @@ private:
                                                 const Eigen::VectorXd&            imbalance);
 
     PressureMethod     m_pressureMethod{PressureMethod::AUTO};
+    FaceSystem         m_system;  ///< Of momentum, then of the pressure correction.
     AlgebraicMultigrid m_multigrid;
     int                m_freshSteps{0};       ///< Multigrid iterations right after a set-up.
     bool               m_levelsAreOld{true};  ///< The next solve sets the levels up again.

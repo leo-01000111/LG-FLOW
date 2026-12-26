@@ -115,13 +115,16 @@ TEST(TransportSolver, Solve_AnyNumberOfThreads_GivesTheSameBits)
 {
     const TransportSolver::Matrix matrix = transport(120);
     const Eigen::VectorXd         b      = wave(matrix.rows());
-    const TransportSolver solver(matrix, TransportSolver::Preconditioner::DIAGONAL);
-    Parallel::setThreads(1);
-    const Eigen::VectorXd one = solver.solve(b, 1e-6, 200);
-    for (const int threads : {2, 7})
+    for (const auto kind : {TransportSolver::Preconditioner::DIAGONAL,
+                            TransportSolver::Preconditioner::INCOMPLETE_LU})
     {
-        Parallel::setThreads(threads);
-        EXPECT_TRUE((solver.solve(b, 1e-6, 200).array() == one.array()).all());
+        const auto solve = [&](int threads) {
+            Parallel::setThreads(threads);
+            return TransportSolver(matrix, kind).solve(b, 1e-6, 200);
+        };
+        const Eigen::VectorXd one = solve(1);
+        EXPECT_TRUE((solve(2).array() == one.array()).all());
+        EXPECT_TRUE((solve(7).array() == one.array()).all());
     }
     Parallel::setThreads(0);
 }

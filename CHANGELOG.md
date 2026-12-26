@@ -16,7 +16,7 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.7.0.
 
 ### Changed
 
-- Runs in 3D take about 30 % less time, and turbulent runs in 2D about 25 %.
+- Runs in 3D take at least 30 % less time, and turbulent runs less than half.
 
 - The unstructured solver uses several cores (`solver.threads`). Results do not depend on how many.
 

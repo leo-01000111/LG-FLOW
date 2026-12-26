@@ -178,6 +178,7 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
 {
     m_mesh = mesh;
     m_geometry = faceGeometry(m_mesh);
+    m_system   = FaceSystem(m_mesh.numCells(), faceLinks<Dim>(m_mesh));
     readBoundaries();
 
     std::vector<bool> velocityKnown(at(m_mesh.numFaces()), false);
@@ -385,18 +386,20 @@ std::vector<double> SimpleSolver<Dim>::facePressures() const
 {
     const CellField<double>& p = *m_pressure;
     std::vector<double>              result(at(m_mesh.numFaces()), 0.0);
-    for (int f = 0; f < m_mesh.numFaces(); ++f)
-    {
-        const Face&     face = m_mesh.face(FaceId{f});
-        const FaceGeometryIn<Dim>& g    = m_geometry[at(f)];
-        if (f < m_mesh.numInteriorFaces())
-            result[at(f)] = (1.0 - g.weight) * p[face.owner] + g.weight * p[face.neighbour]
-                            + interpolate(*m_gradP, f).dot(g.skew);
-        else if (m_faceType[at(f)] == BoundaryType::OUTLET)
-            result[at(f)] = m_facePressure[at(f)];
-        else
-            result[at(f)] = p[face.owner] + (*m_gradP)[face.owner].dot(g.d);
-    }
+    Parallel::forRange(m_mesh.numFaces(), [&](int first, int last) {
+        for (int f = first; f < last; ++f)
+        {
+            const Face&                face = m_mesh.face(FaceId{f});
+            const FaceGeometryIn<Dim>& g    = m_geometry[at(f)];
+            if (f < m_mesh.numInteriorFaces())
+                result[at(f)] = (1.0 - g.weight) * p[face.owner] + g.weight * p[face.neighbour]
+                                + interpolate(*m_gradP, f).dot(g.skew);
+            else if (m_faceType[at(f)] == BoundaryType::OUTLET)
+                result[at(f)] = m_facePressure[at(f)];
+            else
+                result[at(f)] = p[face.owner] + (*m_gradP)[face.owner].dot(g.d);
+        }
+    });
     return result;
 }
 
@@ -437,84 +440,73 @@ void SimpleSolver<Dim>::solveMomentum()
     const int   N = m_mesh.numCells();
     const auto& u = *m_velocity;
 
-    std::vector<double>                 diagonal(at(N), 0.0);
-    std::vector<Eigen::Triplet<double>> entries;
-    entries.reserve(at(N + 2 * m_mesh.numInteriorFaces()));
-    // Residual of the full scheme at the current state: what flows in minus what flows out.
-    std::vector<Vector> residual(at(N), Vector::Zero());
-
     const double secondOrder =
         m_turbulence ? std::min(1.0, static_cast<double>(m_iteration) / TURBULENT_START) : 1.0;
     const std::vector<double> pressures = facePressures();
-    for (int f = 0; f < m_mesh.numFaces(); ++f)
-    {
-        const Face&     face     = m_mesh.face(FaceId{f});
-        const FaceGeometryIn<Dim>& g        = m_geometry[at(f)];
-        const double        flux     = m_flux[at(f)];
-        const bool          interior = f < m_mesh.numInteriorFaces();
-        const int           P        = toInt(face.owner);
-
-        Vector carried = m_faceVelocity[at(f)];
-        if (interior)
+    // Residual of the full scheme at the current state: what flows in minus what flows out.
+    std::vector<FaceSystem::Share<Dim>> shares(at(m_mesh.numFaces()));
+    Parallel::forRange(m_mesh.numFaces(), [&](int first, int last) {
+        for (int f = first; f < last; ++f)
         {
-            const CellId up = flux >= 0.0 ? face.owner : face.neighbour;
-            carried         = u[up];
-            if (m_convection == Convection::LINEAR_UPWIND)
-                carried += secondOrder * (*m_gradU)[up] * m_reach[at(f)][flux >= 0.0 ? 0 : 1];
+            const Face&                face     = m_mesh.face(FaceId{f});
+            const FaceGeometryIn<Dim>& g        = m_geometry[at(f)];
+            const double               flux     = m_flux[at(f)];
+            const bool                 interior = f < m_mesh.numInteriorFaces();
+            FaceSystem::Share<Dim>&    share    = shares[at(f)];
+
+            Vector carried = m_faceVelocity[at(f)];
+            if (interior)
+            {
+                const CellId up = flux >= 0.0 ? face.owner : face.neighbour;
+                carried         = u[up];
+                if (m_convection == Convection::LINEAR_UPWIND)
+                    carried += secondOrder * (*m_gradU)[up] * m_reach[at(f)][flux >= 0.0 ? 0 : 1];
+            }
+            // Subtracting u_P Σ F leaves a uniform flow unchanged before mass is conserved.
+            const Vector common = viscousFlux(f) - pressures[at(f)] / m_rho * g.area;
+            share.owner         = common - flux * (carried - u[face.owner]);
+
+            const double diffusion = viscosity(f) * g.diffusion;
+            if (interior)
+            {
+                share.neighbour   = -(common - flux * (carried - u[face.neighbour]));
+                share.ofOwner     = diffusion + std::max(-flux, 0.0);
+                share.ofNeighbour = diffusion + std::max(flux, 0.0);
+            }
+            else if (m_faceType[at(f)] != BoundaryType::OUTLET)
+                share.ofOwner = diffusion + std::max(-flux, 0.0);
         }
-        // Subtracting u_P Σ F leaves a uniform flow unchanged before mass is conserved.
-        const Vector common = viscousFlux(f) - pressures[at(f)] / m_rho * g.area;
-        residual[at(P)] += common - flux * (carried - u[face.owner]);
+    });
+    Eigen::Matrix<double, Eigen::Dynamic, Dim> rhs;
+    m_system.assemble<Dim>(shares, rhs);
 
-        const double diffusion = viscosity(f) * g.diffusion;
-        if (interior)
-        {
-            const int Q = toInt(face.neighbour);
-            residual[at(Q)] -= common - flux * (carried - u[face.neighbour]);
-            const double toP = diffusion + std::max(-flux, 0.0);
-            const double toQ = diffusion + std::max(flux, 0.0);
-            diagonal[at(P)] += toP;
-            diagonal[at(Q)] += toQ;
-            entries.emplace_back(P, Q, -toP);
-            entries.emplace_back(Q, P, -toQ);
-        }
-        else if (m_faceType[at(f)] != BoundaryType::OUTLET)
-            diagonal[at(P)] += diffusion + std::max(-flux, 0.0);
-    }
-
-    for (int c = 0; m_heat && c < N; ++c)
-        residual[at(c)] += m_mesh.cell(CellId{c}).volume * m_heat->buoyancy(CellId{c});
-
-    if (m_timeScheme == TimeScheme::BDF2)
-    {
-        // (3 u − 4 u¹ + u²)/(2 dt); implicit Euler while there is only one old state.
-        const bool second = m_oldVelocity.size() > 1;
-        for (int c = 0; c < N; ++c)
+    const bool second = m_oldVelocity.size() > 1;
+    Parallel::forRange(N, [&](int first, int last) {
+        for (int c = first; c < last; ++c)
         {
             const CellId id{c};
-            const double inertia = m_mesh.cell(id).volume / m_dt;
-            residual[at(c)] -= inertia
-                               * (second ? Vector(1.5 * u[id] - 2.0 * m_oldVelocity[0][id]
-                                                           + 0.5 * m_oldVelocity[1][id])
-                                         : Vector(u[id] - m_oldVelocity[0][id]));
-            diagonal[at(c)] += (second ? 1.5 : 1.0) * inertia;
+            const double volume   = m_mesh.cell(id).volume;
+            double&      diagonal = m_system.diagonal(c);
+            if (m_heat)
+                rhs.row(c) += volume * m_heat->buoyancy(id).transpose();
+            if (m_timeScheme == TimeScheme::BDF2)
+            {
+                // (3 u − 4 u¹ + u²)/(2 dt); implicit Euler while there is only one old state.
+                const double inertia = volume / m_dt;
+                const Vector change  = second ? Vector(1.5 * u[id] - 2.0 * m_oldVelocity[0][id]
+                                                       + 0.5 * m_oldVelocity[1][id])
+                                              : Vector(u[id] - m_oldVelocity[0][id]);
+                rhs.row(c) -= inertia * change.transpose();
+                diagonal += (second ? 1.5 : 1.0) * inertia;
+            }
+            diagonal /= m_alphaU;  // implicit relaxation, Patankar (1980) eq. 6.36
+            m_response[at(c)] = volume / diagonal;
         }
-    }
-
-    Eigen::Matrix<double, Eigen::Dynamic, Dim> rhs(N, Dim);
-    for (int c = 0; c < N; ++c)
-    {
-        diagonal[at(c)] /= m_alphaU;  // implicit relaxation, Patankar (1980) eq. 6.36
-        entries.emplace_back(c, c, diagonal[at(c)]);
-        m_response[at(c)] = m_mesh.cell(CellId{c}).volume / diagonal[at(c)];
-        rhs.row(c)        = residual[at(c)];
-    }
-    Eigen::SparseMatrix<double, Eigen::RowMajor> matrix(N, N);
-    matrix.setFromTriplets(entries.begin(), entries.end());
+    });
 
     // Solved for the change of u, so that a loose tolerance still converges fully.
     Eigen::Matrix<double, Eigen::Dynamic, Dim> change(N, Dim);
-    const TransportSolver solver(matrix, m_turbulence
+    const TransportSolver solver(m_system.matrix(), m_turbulence
                                              ? TransportSolver::Preconditioner::INCOMPLETE_LU
                                              : TransportSolver::Preconditioner::DIAGONAL);
     Parallel::run(Dim, [&](int i) {
@@ -574,42 +566,37 @@ void SimpleSolver<Dim>::correctPressure()
 
     // Rhie-Chow fluxes of the predicted velocity. m_flux still holds the last iteration.
     std::vector<double>    conductance(at(m_mesh.numFaces()), 0.0);
-    Eigen::VectorXd        imbalance = Eigen::VectorXd::Zero(N);
-    std::vector<double>    diagonal(at(N), 0.0);
-    std::vector<Eigen::Triplet<double>> entries;
-    for (int f = 0; f < m_mesh.numFaces(); ++f)
-    {
-        const Face&     face     = m_mesh.face(FaceId{f});
-        const FaceGeometryIn<Dim>& g        = m_geometry[at(f)];
-        const bool          interior = f < m_mesh.numInteriorFaces();
-        const int           P        = toInt(face.owner);
-        if (interior)
+    std::vector<FaceSystem::Share<1>> shares(at(m_mesh.numFaces()));
+    Parallel::forRange(m_mesh.numFaces(), [&](int first, int last) {
+        for (int f = first; f < last; ++f)
         {
-            const int    Q = toInt(face.neighbour);
-            const double response =
-                (1.0 - g.weight) * m_response[at(P)] + g.weight * m_response[at(Q)];
-            const double k = response * g.diffusion / m_rho;
-            // interpolated − compact pressure gradient, both along d
-            m_flux[at(f)] += k * (interpolate(*m_gradP, f).dot(g.d)
-                                  - (p[face.neighbour] - p[face.owner]));
-            conductance[at(f)] = k;
-            diagonal[at(P)] += k;
-            diagonal[at(Q)] += k;
-            entries.emplace_back(P, Q, -k);
-            entries.emplace_back(Q, P, -k);
-            imbalance[Q] += m_flux[at(f)];
+            const Face&                face  = m_mesh.face(FaceId{f});
+            const FaceGeometryIn<Dim>& g     = m_geometry[at(f)];
+            FaceSystem::Share<1>&      share = shares[at(f)];
+            if (f < m_mesh.numInteriorFaces())
+            {
+                const double response = (1.0 - g.weight) * m_response[at(toInt(face.owner))]
+                                        + g.weight * m_response[at(toInt(face.neighbour))];
+                const double k = response * g.diffusion / m_rho;
+                // interpolated − compact pressure gradient, both along d
+                m_flux[at(f)] += k * (interpolate(*m_gradP, f).dot(g.d)
+                                      - (p[face.neighbour] - p[face.owner]));
+                conductance[at(f)] = share.ofOwner = share.ofNeighbour = k;
+                share.neighbour[0]                                     = m_flux[at(f)];
+            }
+            else if (m_faceType[at(f)] == BoundaryType::OUTLET)
+            {
+                const double k = m_response[at(toInt(face.owner))] * g.diffusion / m_rho;
+                m_flux[at(f)]  = m_faceVelocity[at(f)].dot(g.area)
+                                + k * ((*m_gradP)[face.owner].dot(g.d)
+                                       - (m_facePressure[at(f)] - p[face.owner]));
+                conductance[at(f)] = share.ofOwner = k;
+            }
+            share.owner[0] = -m_flux[at(f)];
         }
-        else if (m_faceType[at(f)] == BoundaryType::OUTLET)
-        {
-            const double k = m_response[at(P)] * g.diffusion / m_rho;
-            m_flux[at(f)] = m_faceVelocity[at(f)].dot(g.area)
-                            + k * ((*m_gradP)[face.owner].dot(g.d)
-                                   - (m_facePressure[at(f)] - p[face.owner]));
-            conductance[at(f)] = k;
-            diagonal[at(P)] += k;
-        }
-        imbalance[P] -= m_flux[at(f)];
-    }
+    });
+    Eigen::VectorXd imbalance;
+    m_system.assemble<1>(shares, imbalance);
 
     // Mass imbalance before the correction, relative to its early maximum.
     const double raw = imbalance.norm();
@@ -622,24 +609,22 @@ void SimpleSolver<Dim>::correctPressure()
     // Without an outlet p' is only known up to a constant; this fixes it. The equations of
     // the other cells still hold because the imbalances sum to zero.
     if (!m_hasOutlet)
-        diagonal[0] *= 2.0;
-    for (int c = 0; c < N; ++c)
-        entries.emplace_back(c, c, diagonal[at(c)]);
-    AlgebraicMultigrid::Matrix matrix(N, N);
-    matrix.setFromTriplets(entries.begin(), entries.end());
-    const Eigen::VectorXd correction = solvePressure(matrix, imbalance);
+        m_system.diagonal(0) *= 2.0;
+    const Eigen::VectorXd correction = solvePressure(m_system.matrix(), imbalance);
     if (!correction.allFinite())
         throw std::runtime_error("UnstructuredNavierStokesSolver: non-finite pressure correction");
 
     CellField<double> pPrime(m_mesh, 0.0);
     for (int c = 0; c < N; ++c)
         pPrime[CellId{c}] = correction[c];
-    for (int f = 0; f < m_mesh.numFaces(); ++f)
-    {
-        const Face& face  = m_mesh.face(FaceId{f});
-        const double    other = f < m_mesh.numInteriorFaces() ? pPrime[face.neighbour] : 0.0;
-        m_flux[at(f)] -= conductance[at(f)] * (other - pPrime[face.owner]);
-    }
+    Parallel::forRange(m_mesh.numFaces(), [&](int first, int last) {
+        for (int f = first; f < last; ++f)
+        {
+            const Face&  face  = m_mesh.face(FaceId{f});
+            const double other = f < m_mesh.numInteriorFaces() ? pPrime[face.neighbour] : 0.0;
+            m_flux[at(f)] -= conductance[at(f)] * (other - pPrime[face.owner]);
+        }
+    });
     const auto gradient = m_pressureGradient->compute(pPrime, m_facePressure);
     for (int c = 0; c < N; ++c)
     {
@@ -669,23 +654,26 @@ void SimpleSolver<Dim>::iterate()
     // (Majumdar 1988; Choi 1999, both Numer. Heat Transfer). m_flux becomes the
     // interpolated flux plus these terms; correctPressure() adds the pressure part.
     const bool second = m_oldVelocity.size() > 1;
-    for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
-    {
-        const Face& face = m_mesh.face(FaceId{f});
-        double          flux = interpolatedFlux(*m_velocity, f)
-                      + (1.0 - m_alphaU) * (m_flux[at(f)] - interpolatedFlux(before, f));
-        if (m_timeScheme == TimeScheme::BDF2)
+    Parallel::forRange(m_mesh.numInteriorFaces(), [&](int first, int last) {
+        for (int f = first; f < last; ++f)
         {
-            const double w     = m_geometry[at(f)].weight;
-            const double ratio = ((1.0 - w) * m_response[at(toInt(face.owner))]
-                                  + w * m_response[at(toInt(face.neighbour))])
-                                 / m_dt;
-            flux += ratio
-                    * (second ? 2.0 * m_oldFluxExcess[0][at(f)] - 0.5 * m_oldFluxExcess[1][at(f)]
-                              : m_oldFluxExcess[0][at(f)]);
+            const Face& face = m_mesh.face(FaceId{f});
+            double      flux = interpolatedFlux(*m_velocity, f)
+                          + (1.0 - m_alphaU) * (m_flux[at(f)] - interpolatedFlux(before, f));
+            if (m_timeScheme == TimeScheme::BDF2)
+            {
+                const double w     = m_geometry[at(f)].weight;
+                const double ratio = ((1.0 - w) * m_response[at(toInt(face.owner))]
+                                      + w * m_response[at(toInt(face.neighbour))])
+                                     / m_dt;
+                flux += ratio
+                        * (second
+                               ? 2.0 * m_oldFluxExcess[0][at(f)] - 0.5 * m_oldFluxExcess[1][at(f)]
+                               : m_oldFluxExcess[0][at(f)]);
+            }
+            m_flux[at(f)] = flux;
         }
-        m_flux[at(f)] = flux;
-    }
+    });
     correctPressure();
     if (m_heat)  // last, because it needs fluxes that conserve mass
         m_heat->solve(m_flux,

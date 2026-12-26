@@ -1,10 +1,10 @@
 #include "solver/HeatTransfer.hpp"
 
 #include "solver/TransportSolver.hpp"
-
-#include <Eigen/SparseCore>
+#include "utils/Parallel.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -154,6 +154,17 @@ void HeatTransferIn<Dim>::initialize(const Mesh&                          mesh,
         anchored = readPatches(*m_solid, walls) || anchored;
         pairFaces();
     }
+    std::vector<std::array<int, 2>> links = faceLinks<Dim>(mesh);
+    if (m_solid)
+    {
+        const int offset = m_solid->offset;
+        for (const auto& [owner, neighbour] : faceLinks<Dim>(*m_solidMesh))
+            links.push_back({owner + offset, neighbour < 0 ? -1 : neighbour + offset});
+        for (const auto& [f, g] : m_shared)
+            links.push_back({toInt(mesh.face(FaceId{f}).owner),
+                             offset + toInt(m_solidMesh->face(FaceId{g}).owner)});
+    }
+    m_system   = FaceSystem(mesh.numCells() + (m_solid ? m_solidMesh->numCells() : 0), links);
     require(anchored || !steady,
             "a steady run needs bc.<patch>.temperature on at least one wall or inlet");
     m_residual = 1.0;
@@ -248,84 +259,80 @@ void HeatTransferIn<Dim>::solve(std::span<const double> flux, std::optional<doub
         *r->gradient = r->gradientOf->compute(*r->temperature, r->faceTemperature);
     updateSharedFaces();
 
-    const int N = m_fluid.mesh->numCells() + (m_solid ? m_solidMesh->numCells() : 0);
-    std::vector<double>                 diagonal(at(N), 0.0);
-    std::vector<Eigen::Triplet<double>> entries;
-    Eigen::VectorXd                     residual = Eigen::VectorXd::Zero(N);  // [W/m]
+    // Faces of the fluid, those of the solid, and the pairs that touch, as in initialize().
+    std::vector<FaceSystem::Share<1>> shares;
     for (const Region* r : regions)
     {
-        const Mesh& mesh = *r->mesh;
-        const auto&             T    = *r->temperature;
-        for (int f = 0; f < mesh.numFaces(); ++f)
-        {
-            const Face& face      = mesh.face(FaceId{f});
-            const int       P         = r->offset + toInt(face.owner);
-            const double    F         = r == &m_fluid ? r->capacity * flux[at(f)] : 0.0;
-            const double    diffusive = diffusiveFlux(*r, f);
-            const double    direct    = r->conductivity * r->geometry[at(f)].diffusion;
-            if (f < mesh.numInteriorFaces())
+        const Mesh&       mesh  = *r->mesh;
+        const auto&       T     = *r->temperature;
+        const std::size_t start = shares.size();
+        shares.resize(start + at(mesh.numFaces()));
+        Parallel::forRange(mesh.numFaces(), [&](int first, int last) {
+            for (int f = first; f < last; ++f)
             {
-                const int    Q       = r->offset + toInt(face.neighbour);
-                const CellId up      = F >= 0.0 ? face.owner : face.neighbour;
-                double       carried = T[up];
-                if (m_linearUpwind)
-                    carried += (*r->gradient)[up].dot(face.centre - mesh.cell(up).centre);
-                // Subtracting T_P Σ F keeps a uniform temperature uniform.
-                residual[P] += diffusive - F * (carried - T[face.owner]);
-                residual[Q] -= diffusive - F * (carried - T[face.neighbour]);
-                const double toP = direct + std::max(-F, 0.0);
-                const double toQ = direct + std::max(F, 0.0);
-                diagonal[at(P)] += toP;
-                diagonal[at(Q)] += toQ;
-                entries.emplace_back(P, Q, -toP);
-                entries.emplace_back(Q, P, -toQ);
+                const Face&           face      = mesh.face(FaceId{f});
+                const double          F         = r == &m_fluid ? r->capacity * flux[at(f)] : 0.0;
+                const double          diffusive = diffusiveFlux(*r, f);
+                const double          direct    = r->conductivity * r->geometry[at(f)].diffusion;
+                FaceSystem::Share<1>& share     = shares[start + at(f)];
+                if (f < mesh.numInteriorFaces())
+                {
+                    const CellId up      = F >= 0.0 ? face.owner : face.neighbour;
+                    double       carried = T[up];
+                    if (m_linearUpwind)
+                        carried += (*r->gradient)[up].dot(face.centre - mesh.cell(up).centre);
+                    // Subtracting T_P Σ F keeps a uniform temperature uniform.
+                    share.owner[0]     = diffusive - F * (carried - T[face.owner]);
+                    share.neighbour[0] = -(diffusive - F * (carried - T[face.neighbour]));
+                    share.ofOwner      = direct + std::max(-F, 0.0);
+                    share.ofNeighbour  = direct + std::max(F, 0.0);
+                }
+                else if (r->condition[at(f)] == Condition::TEMPERATURE)
+                {
+                    share.owner[0] = diffusive - F * (r->faceTemperature[at(f)] - T[face.owner]);
+                    share.ofOwner  = direct + std::max(-F, 0.0);
+                }
+                else  // with FLUX the fluid leaves, or returns, at the cell temperature
+                    share.owner[0] = diffusive;
             }
-            else if (r->condition[at(f)] == Condition::TEMPERATURE)
-            {
-                residual[P] += diffusive - F * (r->faceTemperature[at(f)] - T[face.owner]);
-                diagonal[at(P)] += direct + std::max(-F, 0.0);
-            }
-            else  // with FLUX the fluid leaves, or returns, at the cell temperature
-                residual[P] += diffusive;
-        }
-        for (int c = 0; c < mesh.numCells(); ++c)
-        {
-            const CellId id{c};
-            const int    row = r->offset + c;
-            residual[row] += r->source * mesh.cell(id).volume;
-            if (!timeStep)
-                continue;
-            // BDF2, or implicit Euler while there is only one old state.
-            const bool   second  = r->old.size() > 1;
-            const double inertia = r->capacity * mesh.cell(id).volume / *timeStep;
-            residual[row] -= inertia
-                             * (second ? 1.5 * T[id] - 2.0 * r->old[0][id] + 0.5 * r->old[1][id]
-                                       : T[id] - r->old[0][id]);
-            diagonal[at(row)] += (second ? 1.5 : 1.0) * inertia;
-        }
+        });
     }
     for (const auto& [f, g] : m_shared)
     {
         // Two resistances in series.
         const double a = m_fluid.conductivity * m_fluid.geometry[at(f)].diffusion;
         const double b = m_solid->conductivity * m_solid->geometry[at(g)].diffusion;
-        const double through = a * b / (a + b);
-        const int    P       = toInt(m_fluid.mesh->face(FaceId{f}).owner);
-        const int    Q       = m_solid->offset + toInt(m_solidMesh->face(FaceId{g}).owner);
-        diagonal[at(P)] += through;
-        diagonal[at(Q)] += through;
-        entries.emplace_back(P, Q, -through);
-        entries.emplace_back(Q, P, -through);
+        FaceSystem::Share<1>& share = shares.emplace_back();
+        share.ofOwner = share.ofNeighbour = a * b / (a + b);
     }
-    for (int c = 0; c < N; ++c)
-        entries.emplace_back(c, c, diagonal[at(c)] / m_alpha);
+    Eigen::VectorXd residual;  // [W/m]
+    m_system.assemble<1>(shares, residual);
+    for (const Region* r : regions)
+        for (int c = 0; c < r->mesh->numCells(); ++c)
+        {
+            const CellId id{c};
+            const auto&  T        = *r->temperature;
+            const int    row      = r->offset + c;
+            double&      diagonal = m_system.diagonal(row);
+            residual[row] += r->source * r->mesh->cell(id).volume;
+            if (timeStep)
+            {
+                // BDF2, or implicit Euler while there is only one old state.
+                const bool   second  = r->old.size() > 1;
+                const double inertia = r->capacity * r->mesh->cell(id).volume / *timeStep;
+                residual[row] -=
+                    inertia
+                    * (second ? 1.5 * T[id] - 2.0 * r->old[0][id] + 0.5 * r->old[1][id]
+                              : T[id] - r->old[0][id]);
+                diagonal += (second ? 1.5 : 1.0) * inertia;
+            }
+            diagonal /= m_alpha;
+        }
 
     // Solved for the change of T.
-    Eigen::SparseMatrix<double, Eigen::RowMajor> matrix(N, N);
-    matrix.setFromTriplets(entries.begin(), entries.end());
     // A metal in air gives coefficients that differ by 10⁴, too much for the diagonal alone.
     const Eigen::VectorXd change =
-        TransportSolver(matrix, m_solid ? TransportSolver::Preconditioner::INCOMPLETE_LU
+        TransportSolver(m_system.matrix(), m_solid ? TransportSolver::Preconditioner::INCOMPLETE_LU
                                         : TransportSolver::Preconditioner::DIAGONAL)
             .solve(residual, REDUCTION, MAX_STEPS);
     if (!change.allFinite())

@@ -1419,3 +1419,20 @@ Rules:
   - The download button on the front page and step 1 of the guide lead there.
 - Risks/TODOs:
   - Update the written version and checksums (`install.html`, `install.js`) at a release.
+
+## 2026-12-26 (Europe/Warsaw) - Faster Unstructured Runs
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `FaceSystem` looks up the places of the coefficients once and lets each cell collect from its
+    faces, in place of a list that was sorted for every matrix.
+  - The incomplete LU factors are ILU(0) in blocks of 4096 rows, no longer Eigen's ILUT, whose
+    set-up took half of a turbulent run. The multigrid sweeps use the same blocks.
+  - 15 iterations, best of 3 runs, before and after. Turbulent duct with 134 480 cells: 23.1 s and
+    10.9 s with 1 thread, 21.3 s and 5.8 s with 6. Laminar cube with 110 592 cells: 6.7 s and 5.7 s
+    with 1 thread, 5.4 s and 3.4 s with 6.
+  - Whole runs: `flat_plate` 37 s and 16 s, `airfoil` at 0 degrees 256 s and 123 s, measured while
+    other programs were running. The number of iterations is the same and the drag agrees to 6 digits.
+  - Results are still the same bit for bit for any number of threads.
+- Risks/TODOs:
+  - The set-up of multigrid and the source terms of the turbulence models run on one core.

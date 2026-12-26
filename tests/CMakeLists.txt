@@ -24,6 +24,7 @@ add_executable(lgflow_tests
     test_k_omega_sst.cpp
     test_wall_distance.cpp
     test_parallel.cpp
+    test_face_system.cpp
     test_volume_turbulence.cpp
     test_algebraic_multigrid.cpp
     test_least_squares_gradient.cpp
@@ -98,7 +99,8 @@ if(TARGET lgflow_app_core)
             COMMAND_EXPAND_LISTS)
     endif()
     add_test(NAME LgflowAppWindow COMMAND lgflow_app_ui_tests)
-    set_tests_properties(LgflowAppWindow PROPERTIES ENVIRONMENT
+    # Waits for solver runs with a time limit, so it must not share the machine.
+    set_tests_properties(LgflowAppWindow PROPERTIES RUN_SERIAL TRUE ENVIRONMENT
         "QT_QPA_PLATFORM=offscreen;QT_PLUGIN_PATH=${qt_bin}/../plugins")
 endif()
 

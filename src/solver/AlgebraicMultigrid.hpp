@@ -13,7 +13,8 @@
  * any number of dimensions: only the matrix is used. Smoothed aggregation, Vanek, Mandel and
  * Brezina (1996), Computing 56, 179-196: cells that are strongly coupled are grouped, each
  * group becomes one unknown of the next level, and the interpolation back is smoothed once.
- * One V-cycle with a Gauss-Seidel sweep before and after is the preconditioner.
+ * One V-cycle with a Gauss-Seidel sweep before and after is the preconditioner. The sweeps
+ * treat blocks of rows of a fixed size on their own, to share them between threads.
  */
 class AlgebraicMultigrid
 {

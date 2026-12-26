@@ -1,9 +1,9 @@
 #pragma once
 
-#include <Eigen/IterativeLinearSolvers>
+#include <Eigen/Dense>
 #include <Eigen/SparseCore>
 
-#include <optional>
+#include <vector>
 
 /**
  * @brief BiCGSTAB for the matrices of transport equations, which are not symmetric.
@@ -21,10 +21,12 @@ public:
     enum class Preconditioner
     {
         DIAGONAL,
-        INCOMPLETE_LU  ///< For thin cells at walls, which are too much for the diagonal.
+        /// For thin cells at walls, which are too much for the diagonal. Factors with the
+        /// entries of the matrix only, ILU(0), each block of rows on its own.
+        INCOMPLETE_LU
     };
 
-    /** @brief Prepares the preconditioner. @param matrix Must outlive this object. */
+    /** @brief Prepares the preconditioner. @param matrix With sorted rows; must outlive this. */
     TransportSolver(const Matrix& matrix, Preconditioner preconditioner);
 
     /**
@@ -37,9 +39,10 @@ public:
 
 private:
     void precondition(const Eigen::VectorXd& in, Eigen::VectorXd& out) const;
-    void multiply(const Eigen::VectorXd& x, Eigen::VectorXd& out) const;
+    void factorize();
 
-    const Matrix*                                m_matrix;
-    Eigen::VectorXd                              m_inverse;  ///< 1 over the diagonal.
-    std::optional<Eigen::IncompleteLUT<double>> m_factors;
+    const Matrix*       m_matrix;
+    Eigen::VectorXd     m_inverse;   ///< 1 over the diagonal, of the factors if there are any.
+    std::vector<double> m_factors;   ///< At the places of the matrix; L has ones on its diagonal.
+    std::vector<int>    m_diagonal;  ///< Place of the diagonal of each row, with factors only.
 };

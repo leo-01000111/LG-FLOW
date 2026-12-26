@@ -73,6 +73,8 @@ set(FLOWCORE_SOURCES
     src/solver/LeastSquaresGradient.cpp
     src/solver/EddyViscosity.cpp
     src/solver/AlgebraicMultigrid.cpp
+    src/solver/BlockAlgebra.cpp
+    src/solver/FaceSystem.cpp
     src/solver/KOmegaSst.cpp
     src/solver/TransportSolver.cpp
     src/solver/TurbulenceModel.cpp

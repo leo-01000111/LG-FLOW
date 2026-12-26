@@ -1,6 +1,10 @@
 #include "solver/AlgebraicMultigrid.hpp"
 
+#include "solver/BlockAlgebra.hpp"
+#include "utils/Parallel.hpp"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -137,14 +141,39 @@ Matrix smoothedInterpolation(const Matrix& strong, const std::vector<int>& group
     return p;
 }
 
-/// One Gauss-Seidel update of row i.
-void relax(const Matrix& a, const Eigen::VectorXd& d, const Eigen::VectorXd& rhs, int i,
-           Eigen::VectorXd& x)
+/// A Gauss-Seidel sweep from x = 0, within each block of rows.
+void sweepForward(const Matrix& a, const Eigen::VectorXd& d, const Eigen::VectorXd& rhs,
+                  Eigen::VectorXd& x)
 {
-    double r = rhs[i];
-    for (Matrix::InnerIterator it(a, i); it; ++it)
-        r -= it.value() * x[it.col()];
-    x[i] += r / d[i];
+    x.resize(rhs.size());
+    BlockAlgebra::forBlocks(static_cast<int>(rhs.size()), [&](int first, int last) {
+        for (int i = first; i < last; ++i)
+        {
+            double r = rhs[i];
+            for (Matrix::InnerIterator it(a, i); it && it.col() < i; ++it)
+                if (it.col() >= first)
+                    r -= it.value() * x[it.col()];
+            x[i] = r / d[i];
+        }
+    });
+}
+
+/// The same in the opposite order, which keeps the preconditioner symmetric. Other blocks
+/// count with the values from before the sweep.
+void sweepBackward(const Matrix& a, const Eigen::VectorXd& d, const Eigen::VectorXd& rhs,
+                   Eigen::VectorXd& x)
+{
+    const Eigen::VectorXd before = x;
+    BlockAlgebra::forBlocks(static_cast<int>(rhs.size()), [&](int first, int last) {
+        for (int i = last; i-- > first;)
+        {
+            double r = rhs[i];
+            for (Matrix::InnerIterator it(a, i); it; ++it)
+                r -= it.value()
+                     * (it.col() >= first && it.col() < last ? x[it.col()] : before[it.col()]);
+            x[i] += r / d[i];
+        }
+    });
 }
 }  // namespace
 
@@ -211,17 +240,15 @@ void AlgebraicMultigrid::cycle(std::size_t level, const Eigen::VectorXd& rhs,
         x = m_coarsest->solve(rhs);
         return;
     }
-    const int n = static_cast<int>(here.matrix.rows());
-    x.setZero(n);
-    for (int i = 0; i < n; ++i)
-        relax(here.matrix, here.diagonal, rhs, i, x);
-    const Eigen::VectorXd coarse = here.restriction * (rhs - here.matrix * x);
-    Eigen::VectorXd       step;
+    sweepForward(here.matrix, here.diagonal, rhs, x);
+    Eigen::VectorXd fine, coarse, step;
+    BlockAlgebra::multiply(here.matrix, x, fine);
+    fine = rhs - fine;
+    BlockAlgebra::multiply(here.restriction, fine, coarse);
     cycle(level + 1, coarse, step);
-    x += here.prolongation * step;
-    // The opposite order keeps the preconditioner symmetric.
-    for (int i = n; i-- > 0;)
-        relax(here.matrix, here.diagonal, rhs, i, x);
+    BlockAlgebra::multiply(here.prolongation, step, fine);
+    x += fine;
+    sweepBackward(here.matrix, here.diagonal, rhs, x);
 }
 
 std::optional<AlgebraicMultigrid::Result>
@@ -238,17 +265,25 @@ AlgebraicMultigrid::solve(const Eigen::VectorXd& rhs, double reduction, int maxI
     const double    target = reduction * rhs.norm();
     if (r.norm() <= target)
         return result;
-    Eigen::VectorXd z;
+    const int       n = static_cast<int>(rhs.size());
+    Eigen::VectorXd z, ap;
     cycle(0, r, z);
     Eigen::VectorXd p  = z;
-    double          rz = r.dot(z);
+    double          rz = BlockAlgebra::dot(r, z);
     for (int k = 1; k <= maxIterations; ++k)
     {
-        const Eigen::VectorXd ap    = a * p;
-        const double          alpha = rz / p.dot(ap);
-        result.x += alpha * p;
-        r -= alpha * ap;
-        const double size = r.norm();
+        BlockAlgebra::multiply(a, p, ap);
+        const double alpha = rz / BlockAlgebra::dot(p, ap);
+        const double size  = std::sqrt(BlockAlgebra::sumOver<1>(n, [&](int first, int last) {
+            double sum = 0.0;
+            for (int i = first; i < last; ++i)
+            {
+                result.x[i] += alpha * p[i];
+                r[i] -= alpha * ap[i];
+                sum += r[i] * r[i];
+            }
+            return std::array{sum};
+        })[0]);
         if (!std::isfinite(size))
             return std::nullopt;
         if (size <= target)
@@ -257,9 +292,13 @@ AlgebraicMultigrid::solve(const Eigen::VectorXd& rhs, double reduction, int maxI
             return result;
         }
         cycle(0, r, z);
-        const double next = r.dot(z);
-        p                 = z + (next / rz) * p;
-        rz                = next;
+        const double next = BlockAlgebra::dot(r, z);
+        const double beta = next / rz;
+        Parallel::forRange(n, [&](int first, int last) {
+            for (int i = first; i < last; ++i)
+                p[i] = z[i] + beta * p[i];
+        });
+        rz = next;
     }
     return std::nullopt;
 }

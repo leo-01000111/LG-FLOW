@@ -3,6 +3,7 @@
 #include "solver/EddyViscosity.hpp"
 #include "solver/KOmegaSst.hpp"
 #include "solver/TransportSolver.hpp"
+#include "utils/Parallel.hpp"
 #include "solver/Turbulence.hpp"
 #include "solver/WallDistance.hpp"
 
@@ -67,6 +68,7 @@ void TurbulenceModelIn<Dim>::initialize(const Mesh&                          mes
     for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
         known[at(f)] = isInlet(m_faceType[at(f)]) || m_faceType[at(f)] == BoundaryType::WALL;
     m_gradientOf.emplace(mesh, known);
+    m_system   = FaceSystem(mesh.numCells(), faceLinks<Dim>(mesh));
     m_residual = 1.0;
     std::vector<FaceId> walls;
     for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
@@ -77,74 +79,71 @@ void TurbulenceModelIn<Dim>::initialize(const Mesh&                          mes
 }
 
 template <int Dim>
-double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const double> flux) const
+double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const double> flux)
 {
     const int   N    = m_mesh->numCells();
     auto&       v    = e.q;
     const auto& grad = e.gradient;
 
-    std::vector<double>                 diagonal(at(N), 0.0);
-    std::vector<Eigen::Triplet<double>> entries;
-    Eigen::VectorXd                     residual = Eigen::VectorXd::Zero(N);
-    for (int f = 0; f < m_mesh->numFaces(); ++f)
-    {
-        const Face&                face = m_mesh->face(FaceId{f});
-        const FaceGeometryIn<Dim>& g    = m_geometry[at(f)];
-        const int           P    = toInt(face.owner);
-        const double        F    = flux[at(f)];
-        if (f < m_mesh->numInteriorFaces())
+    std::vector<FaceSystem::Share<1>> shares(at(m_mesh->numFaces()));
+    Parallel::forRange(m_mesh->numFaces(), [&](int first, int last) {
+        for (int f = first; f < last; ++f)
         {
-            const int    Q         = toInt(face.neighbour);
-            const double w         = g.weight;
-            const double viscosity = (1.0 - w) * e.diffusivity[at(P)] + w * e.diffusivity[at(Q)];
-            const double direct    = viscosity * g.diffusion;
-            const double diffusive =
-                direct * (v[face.neighbour] - v[face.owner])
-                + viscosity
-                      * ((1.0 - w) * grad[face.owner] + w * grad[face.neighbour]).dot(g.oblique);
-            const CellId up      = F >= 0.0 ? face.owner : face.neighbour;
-            double       carried = v[up];
-            if (e.linearUpwind)
+            const Face&                face  = m_mesh->face(FaceId{f});
+            const FaceGeometryIn<Dim>& g     = m_geometry[at(f)];
+            const double               F     = flux[at(f)];
+            FaceSystem::Share<1>&      share = shares[at(f)];
+            if (f < m_mesh->numInteriorFaces())
             {
-                const Vector offset = face.centre - m_mesh->cell(up).centre;
-                carried = std::max(
-                    carried + m_gradientOf->safeShare(up, offset) * grad[up].dot(offset), e.lowest);
+                const double w         = g.weight;
+                const double viscosity = (1.0 - w) * e.diffusivity[at(toInt(face.owner))]
+                                         + w * e.diffusivity[at(toInt(face.neighbour))];
+                const double direct    = viscosity * g.diffusion;
+                const double diffusive =
+                    direct * (v[face.neighbour] - v[face.owner])
+                    + viscosity
+                          * ((1.0 - w) * grad[face.owner] + w * grad[face.neighbour])
+                                .dot(g.oblique);
+                const CellId up      = F >= 0.0 ? face.owner : face.neighbour;
+                double       carried = v[up];
+                if (e.linearUpwind)
+                {
+                    const Vector offset = face.centre - m_mesh->cell(up).centre;
+                    carried             = std::max(
+                        carried + m_gradientOf->safeShare(up, offset) * grad[up].dot(offset),
+                        e.lowest);
+                }
+                share.owner[0]     = diffusive - F * (carried - v[face.owner]);
+                share.neighbour[0] = -(diffusive - F * (carried - v[face.neighbour]));
+                share.ofOwner      = direct + std::max(-F, 0.0);
+                share.ofNeighbour  = direct + std::max(F, 0.0);
             }
-            residual[P] += diffusive - F * (carried - v[face.owner]);
-            residual[Q] -= diffusive - F * (carried - v[face.neighbour]);
-            const double toP = direct + std::max(-F, 0.0);
-            const double toQ = direct + std::max(F, 0.0);
-            diagonal[at(P)] += toP;
-            diagonal[at(Q)] += toQ;
-            entries.emplace_back(P, Q, -toP);
-            entries.emplace_back(Q, P, -toQ);
+            else if (m_faceType[at(f)] != BoundaryType::OUTLET
+                     && m_faceType[at(f)] != BoundaryType::SYMMETRY)
+            {
+                const double value = e.faceValue[at(f)];
+                const double viscosity =
+                    m_faceType[at(f)] == BoundaryType::WALL ? e.atWall : e.atInlet;
+                share.owner[0] = viscosity
+                                     * (g.diffusion * (value - v[face.owner])
+                                        + grad[face.owner].dot(g.oblique))
+                                 - F * (value - v[face.owner]);
+                share.ofOwner = viscosity * g.diffusion + std::max(-F, 0.0);
+            }
         }
-        else if (m_faceType[at(f)] != BoundaryType::OUTLET
-                 && m_faceType[at(f)] != BoundaryType::SYMMETRY)
-        {
-            const double value     = e.faceValue[at(f)];
-            const double viscosity =
-                m_faceType[at(f)] == BoundaryType::WALL ? e.atWall : e.atInlet;
-            residual[P] += viscosity
-                               * (g.diffusion * (value - v[face.owner])
-                                  + grad[face.owner].dot(g.oblique))
-                           - F * (value - v[face.owner]);
-            diagonal[at(P)] += viscosity * g.diffusion + std::max(-F, 0.0);
-        }
-    }
+    });
+    Eigen::VectorXd residual;
+    m_system.assemble<1>(shares, residual);
     for (int c = 0; c < N; ++c)
     {
         const double volume = m_mesh->cell(CellId{c}).volume;
         residual[c] += volume * e.source[at(c)];
-        diagonal[at(c)] += volume * e.damping[at(c)];
+        double& diagonal = m_system.diagonal(c);
+        diagonal         = (diagonal + volume * e.damping[at(c)]) / m_alpha;
     }
-    for (int c = 0; c < N; ++c)
-        entries.emplace_back(c, c, diagonal[at(c)] / m_alpha);
 
-    Eigen::SparseMatrix<double, Eigen::RowMajor> matrix(N, N);
-    matrix.setFromTriplets(entries.begin(), entries.end());
     const Eigen::VectorXd change =
-        TransportSolver(matrix, TransportSolver::Preconditioner::INCOMPLETE_LU)
+        TransportSolver(m_system.matrix(), TransportSolver::Preconditioner::INCOMPLETE_LU)
             .solve(residual, REDUCTION, MAX_STEPS);
     if (!change.allFinite())
         throw std::runtime_error("TurbulenceModel: the solution is not finite");
