@@ -1469,3 +1469,21 @@ Rules:
   - The app does not open 2D mesh files.
   - The Reynolds number of a mesh file uses the longest side of the body, which is not always the
     length a reference uses.
+
+## 2026-12-26 (Europe/Warsaw) - Site Documentation and Run Reports
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - Site: pages for help, patch notes, settings, accuracy and a wing tutorial. The Site workflow
+    writes patch notes from `CHANGELOG.md`, and settings and accuracy from the README at the newest
+    tag, so they describe the version people download.
+  - NACA 0012 example with version 0.8.0 at 0, 4 and 8 degrees: lift coefficient 0.000, 0.447 and
+    0.880 (2 pi alpha gives 0, 0.439 and 0.877), drag 0.0114, 0.0130 and 0.0182.
+  - `RunReport` writes a run as one HTML page. Flow pictures are drawn on a view of their own, in
+    the light theme and at twice the resolution.
+  - `FlowSnapshot` carries the number of cells of the solver. The status bar and the list of runs
+    showed the starting grid, 40 x 20 instead of 19 650 for the aerofoil.
+- Validation:
+  - `ctest -LE slow`: 411 of 411 passed, 1 skipped.
+- Risks/TODOs:
+  - Pages of the site other than the generated ones have to be updated by hand for a release.

@@ -565,8 +565,12 @@ do (in Debug, `GhiaRe100` exceeds its 120 s timeout).
 The tests of the unstructured solver run on orthogonal quadrilaterals, distorted
 quadrilaterals and triangles: Couette flow is exact, developed channel flow converges at
 second order (`UnstructuredChannel`, measured 1.98, 2.01 and 1.96), forces on a closed cavity cancel, and a
-Taylor-Green vortex shows second order in time. `CylinderRe20` is the first DFG cylinder
-benchmark (Schäfer and Turek 1996), a steady flow at Re = 20 in a channel:
+Taylor-Green vortex shows second order in time.
+
+### Cylinder in a channel
+
+`CylinderRe20` is the first DFG cylinder benchmark (Schäfer and Turek 1996), a steady flow at
+Re = 20:
 
 | Cells | Drag coefficient | Lift coefficient | Pressure difference |
 |---|---|---|---|
@@ -735,6 +739,8 @@ residual plot.
 - **Runs** of the session, which can be shown again and compared on the section plot.
 - **Export results** writes `result.vtu`, `history.csv` and `forces.csv` to a chosen folder. Nothing is
   written during a run, so use `lgflow` for snapshots.
+- **Write a report** saves one HTML page with the pictures, residuals, forces and the case file.
+  A browser can print it to PDF.
 
 F5 starts a run and Shift+F5 stops it. Ctrl+B, Ctrl+J and Ctrl+Alt+B hide the tree, the
 lower pane and the settings. A `.cfg` file can be dropped on the window. On Windows the

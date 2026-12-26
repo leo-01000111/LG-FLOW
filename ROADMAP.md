@@ -115,19 +115,19 @@ integrated title bar and a Windows installer (`packaging/windows/`) followed the
 The front page is in `site/`, published by `.github/workflows/pages.yml`.
 
 - [x] **Install page:** done 2026-12-26 (`site/install.html`), with the first run in `guide.html`.
-- [ ] **Documentation pages:** the config reference, a tutorial per example, and a validation
-      page with the Ghia and Poiseuille plots and the manufactured-solution result. **M**
+- [x] **Documentation pages:** done 2026-12-26. Settings and accuracy are made from the README of
+      the newest release (`site/make_docs.py`), with tutorials for a hot block and a wing. Open:
+      a tutorial in 3D, plots on the accuracy page.
 
 ### Around the program (*proposed 2026-12-26, not agreed*)
 
 From a comparison with Evans, SimFlow, SimScale, SU2, FEATool, Energy2D and AirShaper.
 
-- [ ] **Known issues and patch notes** as pages, and a form to report a problem without a GitHub
-      account. **S**
+- [x] **Known issues and patch notes** as pages: done 2026-12-26. The form to report a problem
+      still needs a GitHub account; one without needs an outside service (*ask first*).
 - [ ] **Double-click a case:** an own file extension for cases, registered by the installer. **S**
 - [ ] **Mac and Linux packages.** SimFlow, SU2 and Energy2D have all three systems. **M**
-- [ ] **A report of a run:** settings, mesh, residuals, forces and pictures in one PDF or HTML
-      file. **M**
+- [x] **A report of a run:** done 2026-12-26, one HTML page with everything inside.
 - [ ] **Import STL and STEP** for 3D shapes. **L**
 - [ ] **A promise about case files:** which versions open which files, from 1.0 on. **S**
 

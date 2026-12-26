@@ -171,6 +171,12 @@ QString FlowView::fieldTitle() const
     return "Pressure, Pa";
 }
 
+QSize FlowView::sizeFor(double lx, double ly, int width)
+{
+    const double height = (width - 2 * MARGIN - BAR_SPACE) * ly / lx + 2 * MARGIN;
+    return {width, static_cast<int>(std::clamp(height, 220.0, 1.0 * width))};
+}
+
 ViewTransform FlowView::transform() const
 {
     const QRectF area(MARGIN, MARGIN, std::max(1.0, width() - 2 * MARGIN - BAR_SPACE),

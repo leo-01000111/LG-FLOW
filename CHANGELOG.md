@@ -10,11 +10,19 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.8.0.
 
 - 3D mesh files from Gmsh in the app: choose one under Mesh, and its sides appear in the tree. The
   example `cases/sphere` is compared with the measured drag of a sphere.
+- Write a report, under Export: one page with the pictures, residuals, forces and settings of a run.
 - Clicking a side in the 3D view shows its settings. A second click takes the side behind it.
 
 ### Changed
 
 - `lgflow` also looks for `mesh.file` beside the case file.
+- The Reynolds number of an outline uses its chord instead of its height, so the aerofoil example
+  shows 1 million however it is tilted.
+
+### Fixed
+
+- The app showed the size of the starting grid as the number of cells of a mesh around a shape.
+- The app showed a Reynolds number of 0 for heated 3D cases, where it now has the Rayleigh number.
 
 ## [0.8.0] - 2026-12-26
 

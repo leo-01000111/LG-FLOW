@@ -18,6 +18,18 @@
 namespace
 {
 constexpr int STACK_BELOW = 500;  ///< Narrower than this the plot goes under the flow [px].
+constexpr int PICTURE_WIDTH = 900;  ///< Of a flow in a report [px].
+
+/// A widget with twice the pixels it has on screen, for paper.
+QImage sharpPicture(QWidget& widget)
+{
+    constexpr int SCALE = 2;
+    QImage image(widget.size() * SCALE, QImage::Format_RGB32);
+    image.setDevicePixelRatio(SCALE);
+    image.fill(widget.palette().color(QPalette::Window));
+    widget.render(&image);
+    return image;
+}
 
 /// Title bar above a view: a bold name and a note that may be cut off.
 QWidget* titleBar(QLabel** title, QLabel** note)
@@ -143,6 +155,7 @@ QWidget* CentrePane::buildToolbar()
         b->setObjectName(option.id);
         b->setProperty("kind", "seg");
         b->setCheckable(true);
+        b->setProperty("field", static_cast<int>(option.kind));
         b->setChecked(option.kind == FieldKind::SPEED);
         b->setAccessibleName(QString("Show ") + option.text);
         fields->addButton(b);
@@ -198,29 +211,48 @@ QWidget* CentrePane::buildToolbar()
 std::vector<std::pair<QString, QImage>> CentrePane::pictures()
 {
     std::vector<std::pair<QString, QImage>> taken;
-    QPushButton* before = nullptr;
-    std::vector<QPushButton*> wanted;
-    for (QPushButton* button : m_fieldButtons->findChildren<QPushButton*>())
+    if (!m_snapshot)
+        return taken;
+    std::vector<FieldKind> fields;
+    FieldKind              current = FieldKind::SPEED;
+    for (const QPushButton* button : m_fieldButtons->findChildren<QPushButton*>())
     {
-        const QString id = button->objectName();
-        if (button->isChecked())
-            before = button;
+        const auto kind = static_cast<FieldKind>(button->property("field").toInt());
         // The components and the vorticity only when one of them is what the user looks at.
-        const bool main = id == "field:speed" || id == "field:pressure" || id == "field:temperature"
-                          || id == "field:eddy";
+        const bool main = kind == FieldKind::SPEED || kind == FieldKind::PRESSURE
+                          || kind == FieldKind::TEMPERATURE || kind == FieldKind::EDDY_VISCOSITY;
+        if (button->isChecked())
+            current = kind;
         if (!button->isHidden() && (main || button->isChecked()))
-            wanted.push_back(button);
+            fields.push_back(kind);
     }
-    for (QPushButton* button : wanted)
+
+    // A view of its own, as large as the domain needs, with nothing selected.
+    FlowView view;
+    view.setShape(m_shape);
+    view.setSection(m_spec, false);
+    if (m_snapshot->volume)
     {
-        button->click();
-        QWidget* view = m_isVolume ? m_volume->canvas() : static_cast<QWidget*>(m_flow);
-        taken.emplace_back(m_fieldTitle->text(), view->grab().toImage());
+        m_volume->setSide({});
+        for (const FieldKind field : fields)
+        {
+            view.setField(field);
+            m_volume->setField(field);
+            taken.emplace_back(view.fieldTitle(), m_volume->canvas()->grab().toImage());
+        }
+        m_volume->setField(current);
+        m_volume->setSide(m_side);
+        return taken;
     }
-    if (before)
-        before->click();
-    if (!m_isVolume && m_sectionToggle->isChecked())
-        taken.emplace_back(m_sectionTitle->text(), m_section->grab().toImage());
+    view.resize(FlowView::sizeFor(m_snapshot->lx, m_snapshot->ly, PICTURE_WIDTH));
+    view.setSnapshot(m_snapshot, m_grid);
+    for (const FieldKind field : fields)
+    {
+        view.setField(field);
+        taken.emplace_back(view.fieldTitle(), sharpPicture(view));
+    }
+    if (m_sectionToggle->isChecked())
+        taken.emplace_back(m_sectionTitle->text(), sharpPicture(*m_section));
     return taken;
 }
 
@@ -250,6 +282,7 @@ void CentrePane::setSnapshot(const SnapshotPtr& snapshot)
     m_volume->setDomain(snapshot && snapshot->volume ? snapshot->volume->surface : m_volumeCase);
     m_volume->setResult(snapshot ? snapshot->volume : nullptr);
     std::shared_ptr<const FlowGrid> grid;
+    m_grid.reset();
     ReferenceCase facts;
     if (snapshot && snapshot->volume)
     {
@@ -263,6 +296,7 @@ void CentrePane::setSnapshot(const SnapshotPtr& snapshot)
         facts = {snapshot->boundaries, snapshot->lx, snapshot->ly, snapshot->ny, snapshot->nu,
                  snapshot->meshEdges != nullptr};
     }
+    m_grid = grid;
     m_flow->setSnapshot(snapshot, grid);
     // At the start the fluid is at rest, which is not worth a plot.
     m_section->setData(snapshot && snapshot->step > 0 ? grid : nullptr, facts);
@@ -319,16 +353,22 @@ void CentrePane::setHeat(bool heat) { offer(m_temperatureButton, heat); }
 
 void CentrePane::setTurbulent(bool turbulent) { offer(m_eddyButton, turbulent); }
 
-void CentrePane::setShape(const QPolygonF& outline) { m_flow->setShape(outline); }
+void CentrePane::setShape(const QPolygonF& outline) 
+{
+    m_shape = outline;
+    m_flow->setShape(outline);
+}
 
 void CentrePane::setSelection(const QString& side, const QString& label)
 {
     m_flow->setSelection(side, label);
     m_volume->setSide(side);
+    m_side = side;
 }
 
 void CentrePane::setSection(const SectionSpec& spec, bool selected)
 {
+    m_spec = spec;
     m_flow->setSection(spec, selected);
     m_section->setSection(spec, selected);
 }

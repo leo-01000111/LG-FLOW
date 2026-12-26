@@ -39,6 +39,8 @@ public:
 
     /** @brief Solid shape to draw over the field. @param outline Physical coordinates. */
     void setShape(const QPolygonF& outline);
+    /** @brief Size of a view this wide that a domain fills, within reason. */
+    [[nodiscard]] static QSize sizeFor(double lx, double ly, int width);
     /** @brief Pixel of a physical point, for drawing tests and hit tests. */
     [[nodiscard]] QPointF pixelOf(const QPointF& physical) const;
 

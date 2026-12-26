@@ -4,6 +4,7 @@
 #include "core/SolverWorker.hpp"
 
 #include <QImage>
+#include <QPolygonF>
 #include <QWidget>
 
 #include <utility>
@@ -113,6 +114,9 @@ private:
     bool         m_isVolume{false};
     std::shared_ptr<const VolumeSurface> m_volumeCase;  ///< Outside of the open case, if 3D.
     SnapshotPtr  m_snapshot;
+    std::shared_ptr<const FlowGrid> m_grid;   ///< Of m_snapshot, in 2D.
+    QPolygonF    m_shape;
+    QString      m_side;                      ///< Selected.
     QWidget*     m_toggles{nullptr};
     QWidget*     m_sectionBar{nullptr};
     QWidget*     m_banner{nullptr};

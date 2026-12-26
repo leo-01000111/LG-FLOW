@@ -67,7 +67,7 @@ TEST(RunReport, ReportFacts_TurbulentRun_HasWhatApplies)
     run.milliseconds = 125000;
     run.snapshot     = snapshot;
     EXPECT_EQ(factNamed(run, "Mesh"), "8 × 8 cells");
-    EXPECT_EQ(factNamed(run, "Reynolds number"), "1000, with 2 m/s and 0.5 m");
+    EXPECT_EQ(factNamed(run, "Reynolds number"), "1,000, with 2 m/s and 0.5 m");
     EXPECT_EQ(factNamed(run, "Largest y+ at the walls"), "0.8");
     EXPECT_EQ(factNamed(run, "Computing time"), "2 min 5 s");
     EXPECT_TRUE(factNamed(run, "Rayleigh number").isEmpty());
