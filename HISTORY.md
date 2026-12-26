@@ -1436,3 +1436,17 @@ Rules:
   - Results are still the same bit for bit for any number of threads.
 - Risks/TODOs:
   - The set-up of multigrid and the source terms of the turbulence models run on one core.
+
+## 2026-12-26 (Europe/Warsaw) - Turbulent Runs Start from the Inlet Velocity
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - Every turbulent run started from rest, and most tilted aerofoils blew up within 31 iterations.
+    With `solver.alpha_u = 0.5`, the first remedy, 8 degrees still blew up on some meshes. Now the
+    mean inlet velocity is the initial state, and the example is back at the default of 0.7.
+  - `airfoil` converges at -8, -4, 0, 2, 4, 6, 8 and 10 degrees, in 441 to 1202 iterations. At 0
+    degrees it took 1556 before.
+- Risks/TODOs:
+  - At 12 degrees it stays finite but has not converged after 3000 iterations.
+  - Gmsh gives a mesh with wall layers that differs in the numbering and the last digits every
+    time, so these runs agree to about 6 digits only, not bit for bit.

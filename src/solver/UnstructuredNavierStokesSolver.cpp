@@ -33,6 +33,11 @@ constexpr int TURBULENT_START = 100;
 /// Keeps divisions by a norm finite for a flow at rest.
 constexpr double TINY = 1e-300;
 
+bool isInlet(BoundaryType type)
+{
+    return type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET;
+}
+
 std::string toUpper(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(),
@@ -216,7 +221,8 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
     }
 
     m_pressure.emplace(m_mesh, 0.0);
-    m_velocity.emplace(m_mesh, Vector::Zero());
+    // From rest, the flow around a tilted aerofoil often blows up while it gets going.
+    m_velocity.emplace(m_mesh, m_turbulence ? meanInletVelocity() : Vector::Zero());
     m_gradP.emplace(m_mesh, Vector::Zero());
     m_gradU.emplace(m_mesh, Tensor::Zero());
     m_response.assign(at(m_mesh.numCells()), 0.0);
@@ -236,6 +242,21 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
     Logger::get().info("UnstructuredNavierStokesSolver::initialize() - "
                        + std::to_string(m_mesh.numCells()) + " cells, "
                        + std::to_string(m_mesh.numFaces()) + " faces");
+}
+
+template <int Dim>
+auto SimpleSolver<Dim>::meanInletVelocity() const -> Vector
+{
+    Vector sum  = Vector::Zero();
+    double area = 0.0;
+    for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+        if (isInlet(m_faceType[at(f)]))
+        {
+            const double part = m_mesh.face(FaceId{f}).area;
+            sum += part * m_faceVelocity[at(f)];
+            area += part;
+        }
+    return area > 0.0 ? Vector(sum / area) : sum;
 }
 
 template <int Dim>

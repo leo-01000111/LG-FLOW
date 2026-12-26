@@ -217,8 +217,8 @@ are not planned.
       (2000) (`HeatedCube`). Solid bodies in 3D wait for 3D shapes.
 - [ ] **Turbulence and wall layers in 3D.** Both models and layers in boxes since 2026-12-25,
       tested on a square duct (`SquareDuct`). Open: NASA's 3D bump, layers around shapes. **L**
-- [ ] **Gentler start of turbulent runs.** The tilted aerofoil example diverged within 30 steps with
-      the default relaxation; the example now sets its own. **S**
+- [x] **Gentler start of turbulent runs:** done 2026-12-26. They start from the inlet velocity, and
+      the aerofoil example converges from -8 to 10 degrees with the default relaxation.
 - [x] **Several cores:** done 2026-12-26 for everything but the set-up of multigrid and the
       source terms of the turbulence models. A turbulent duct with 134 480 cells takes 5.8 s
       instead of 21 s for 15 iterations.

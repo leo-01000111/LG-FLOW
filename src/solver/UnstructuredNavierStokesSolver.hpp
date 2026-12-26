@@ -84,7 +84,8 @@ public:
     void initialize();
 
     /**
-     * @brief Starts from rest on a mesh built elsewhere.
+     * @brief Starts on a mesh built elsewhere: from rest, or with a turbulence model from the
+     *        mean velocity of the inlets.
      * @param mesh  Mesh with connectivity; copied.
      * @param solid Mesh of a solid body that conducts heat (see HeatTransfer); copied.
      * @throws std::invalid_argument if a patch of the mesh has no boundary condition, or a
@@ -176,6 +177,8 @@ private:
     /// Flux of the interpolated velocity, corrected for skewness with the current gradient.
     [[nodiscard]] double interpolatedFlux(const CellField<Vector>& velocity,
                                           int face) const;
+    /// Averaged over the area of all inlets; zero without any.
+    [[nodiscard]] Vector meanInletVelocity() const;
     /// Molecular plus eddy viscosity at a face [m²/s].
     [[nodiscard]] double viscosity(int face) const;
     [[nodiscard]] Vector viscousFlux(int face) const;

@@ -37,6 +37,21 @@ TEST(EddyViscosity, WallDistance_Channel_IsDistanceToTheNearestWall)
     }
 }
 
+// A start from rest blows up around tilted aerofoils.
+TEST(EddyViscosity, Initialize_WithAnInlet_StartsFromItsVelocity)
+{
+    const auto mesh = testmesh::rectangle(8, 8, 2.0, 1.0, testmesh::Cells::QUADS, 0.2);
+    Config     c    = channel(0.01);
+    c.set("bc.left.value_y", 0.5);
+    UnstructuredNavierStokesSolver laminar(c);
+    c.set("solver.turbulence", "SA");
+    UnstructuredNavierStokesSolver turbulent(c);
+    laminar.initialize(mesh);
+    turbulent.initialize(mesh);
+    EXPECT_NEAR(laminar.velocity()[CellId{20}].norm(), 0.0, 1e-14);
+    EXPECT_NEAR((turbulent.velocity()[CellId{20}] - Eigen::Vector2d(1.0, 0.5)).norm(), 0.0, 1e-14);
+}
+
 // Without turbulence at the inlet the model has nothing to amplify.
 TEST(EddyViscosity, Solve_NoTurbulenceAtTheInlet_StaysLaminar)
 {
