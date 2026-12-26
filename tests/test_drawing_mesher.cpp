@@ -121,7 +121,9 @@ TEST(DrawingMesher, Mesh_BladesInARotor_FollowsTheCirclesAndKeepsTheArea)
                                     (mesh.cell(face.owner).centre - face.centre).dot(-face.normal));
         }
         if (wallCell > 0.0)
+        {
             EXPECT_NEAR(thinnest, 0.5 * wallCell, 0.05 * wallCell);
+        }
         for (const char* patch : {"floor", "outlet", "lid", "inlet", "hub", "blade"})
         {
             bool found = false;
