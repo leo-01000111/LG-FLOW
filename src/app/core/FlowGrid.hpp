@@ -39,6 +39,13 @@ using BoundarySet = std::array<SideCondition, 4>;
 
 class FlowGrid;
 
+/** @brief A piece of a wall and the friction of the fluid on it. */
+struct WallPiece
+{
+    QLineF  edge;      ///< [m], from the lower left corner of the domain.
+    QPointF friction;  ///< Along the wall [Pa].
+};
+
 /** @brief Immutable copy of the solver state handed from the worker to the UI. */
 struct FlowSnapshot
 {
@@ -65,6 +72,7 @@ struct FlowSnapshot
     double size{1.0};  ///< Length of the Reynolds number [m].
     long long meshCells{0};  ///< The solver's cells; the fields of a 2D run may be on another grid.
     std::vector<WallForce> forces;  ///< One entry per wall [N/m].
+    std::vector<WallPiece> walls;   ///< Every wall face of a 2D run.
     std::vector<WallHeat>  heat;    ///< One entry per wall [W/m], in 3D [W]; empty without heat.
     bool   solid{false};            ///< The temperature is also known inside the shape.
     double rayleigh{0.0};           ///< Of the run; 0 without heat.
@@ -147,6 +155,9 @@ public:
      */
     [[nodiscard]] double faceV(int i, int j) const;
 
+    /** @brief The walls and the friction on them. */
+    [[nodiscard]] const std::vector<WallPiece>& walls() const;
+
     /** @brief Domain width [m]. */
     [[nodiscard]] double lx() const;
     /** @brief Domain height [m]. */
@@ -175,7 +186,14 @@ private:
     std::vector<double> m_w;  ///< Vorticity.
     std::vector<double> m_t;  ///< Temperature.
     std::vector<double> m_e;  ///< Eddy viscosity ratio.
+    std::vector<WallPiece> m_walls;
 };
+
+/**
+ * @brief Friction on the sides that are walls, for a run on uniform cells.
+ * @param s Its fields and boundary conditions. @param viscosity Dynamic viscosity [Pa s].
+ */
+[[nodiscard]] std::vector<WallPiece> wallPieces(const FlowSnapshot& s, double viscosity);
 
 /**
  * @brief Stream function of cell-centred velocity, for drawing streamlines.

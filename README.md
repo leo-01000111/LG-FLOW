@@ -786,14 +786,17 @@ residual plot.
   are explained next to the field and have to be fixed before a run. Changes can be
   undone, and the case saved as a new file. New ones end in `.lgflow`, which the Windows
   installer links to the app, so a double-click opens them. `.cfg` files hold the same text.
-- **Flow:** speed, u, v, pressure or vorticity, with streamlines, mesh and vectors.
+- **Flow:** speed, u, v, pressure or vorticity, with streamlines, mesh and vectors. In 2D the
+  wheel zooms, dragging moves the view, and a double-click shows everything again (keys +, - and 0).
 - **Meshes from Gmsh**, in 2D and 3D: choose the file under Mesh, and its sides appear in the
   tree. Lengths in the 2D view start at the lower left corner of the mesh.
 - **3D:** boxes, solids from STL files and Gmsh mesh files, with a slice, streamlines and the pressure on bodies.
   Clicking a side in the view shows its settings; a second click takes the side behind it.
 - **Section:** a line that can be dragged through the flow, with the profile along it.
   Where they apply, the Ghia et al. (1982) points or the plane Poiseuille profile are
-  drawn over it with the RMS difference.
+  drawn over it with the RMS difference. Points from a text file can be compared the same way.
+  The section can also plot the friction on the nearest wall, and names the places where it changes
+  sign: there the flow leaves the wall or comes back to it.
 - **Search** (Ctrl+K) for settings, cases and commands, and a **console** that takes
   the same `key = value` lines as the case file.
 - **Forces** on every wall, split into friction and pressure.

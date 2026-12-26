@@ -58,6 +58,7 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
     m_p.resize(count);
     m_t.assign(count, 0.0);
     m_e.assign(count, 0.0);
+    m_walls = s.walls;
 
     for (int i = 0; i <= m_nx + 1; ++i)
     {
@@ -78,7 +79,11 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
     // Left, right, bottom, top: the top row wins at the corners (lid convention).
     const auto apply = [&](Side side, int i, int j) {
         const SideCondition& c = s.boundaries[static_cast<std::size_t>(side)];
-        if (const auto vel = prescribedVelocity(c, m_ys[static_cast<std::size_t>(j)], m_ly))
+        // With a mesh of its own a run may have a step at the inlet, so that the parabola does not
+        // span the whole side. The cell next to it is close enough there.
+        const bool isUnknown = s.meshEdges && c.type == BoundaryType::PARABOLIC_INLET;
+        if (const auto vel = prescribedVelocity(c, m_ys[static_cast<std::size_t>(j)], m_ly);
+            vel && !isUnknown)
         {
             m_u[node(i, j)] = (*vel)[0];
             m_v[node(i, j)] = (*vel)[1];
@@ -141,6 +146,39 @@ const std::vector<double>& FlowGrid::values(FieldKind field) const
         break;
     }
     return m_p;
+}
+
+const std::vector<WallPiece>& FlowGrid::walls() const { return m_walls; }
+
+std::vector<WallPiece> wallPieces(const FlowSnapshot& s, double viscosity)
+{
+    std::vector<WallPiece> pieces;
+    const double           dx = s.lx / s.nx, dy = s.ly / s.ny;
+    const auto cell = [&](int i, int j) { return static_cast<std::size_t>(i * s.ny + j); };
+    for (const Side side : {Side::BOTTOM, Side::TOP, Side::LEFT, Side::RIGHT})
+    {
+        const SideCondition& c = s.boundaries[static_cast<std::size_t>(side)];
+        if (c.type != BoundaryType::WALL)
+            continue;
+        // One-sided difference over the half cell at the wall, as in the solver.
+        if (side == Side::BOTTOM || side == Side::TOP)
+        {
+            const double y = side == Side::BOTTOM ? 0.0 : s.ly;
+            const int    j = side == Side::BOTTOM ? 0 : s.ny - 1;
+            for (int i = 0; i < s.nx; ++i)
+                pieces.push_back({QLineF(i * dx, y, (i + 1) * dx, y),
+                                  QPointF(viscosity * (s.u[cell(i, j)] - c.u) / (0.5 * dy), 0.0)});
+        }
+        else
+        {
+            const double x = side == Side::LEFT ? 0.0 : s.lx;
+            const int    i = side == Side::LEFT ? 0 : s.nx - 1;
+            for (int j = 0; j < s.ny; ++j)
+                pieces.push_back({QLineF(x, j * dy, x, (j + 1) * dy),
+                                  QPointF(0.0, viscosity * (s.v[cell(i, j)] - c.v) / (0.5 * dx))});
+        }
+    }
+    return pieces;
 }
 
 std::size_t FlowGrid::node(int i, int j) const

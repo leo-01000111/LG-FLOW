@@ -178,6 +178,7 @@ void SolverWorker::run(const RunRequest& request)
                 [&](FlowSnapshot& snapshot) {
                     raster.fill(solver, snapshot);
                     snapshot.forces    = solver.wallForces();
+                    snapshot.walls     = ShapeRaster::walls(solver);
                     snapshot.meshEdges = edges;
                     snapshot.size      = request.size;
                     snapshot.meshCells = solver.mesh().numCells();
@@ -203,6 +204,8 @@ void SolverWorker::run(const RunRequest& request)
         }
         NavierStokesSolver solver(request.config);
         solver.initialize();
+        const double viscosity = request.config.get<double>("solver.nu", 0.01)
+                                 * request.config.get<double>("solver.rho", 1.0);
         runLoop(
             *this, request, solver, step, log,
             [&](FlowSnapshot& snapshot) {
@@ -223,6 +226,7 @@ void SolverWorker::run(const RunRequest& request)
                     snapshot.v.push_back(solver.velocity()[c].y());
                     snapshot.p.push_back(solver.pressure()[c]);
                 }
+                snapshot.walls = wallPieces(snapshot, viscosity);
             },
             [&] {
                 solver.step(request.timeStep);

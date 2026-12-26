@@ -278,12 +278,21 @@ std::vector<Setting> buildSettings()
     rows.push_back(view(choice("section.quantity", "section", "Line", "Plot", "velocity",
                                {{"velocity", "Velocity"}, {"speed", "Speed"},
                                 {"pressure", "Pressure"},
-                                {"temperature", "Temperature"}},
-                               "Velocity is u on a vertical line and v on a horizontal one.")));
+                                {"temperature", "Temperature"},
+                                {"friction", "Wall friction"}},
+                               "Velocity is u on a vertical line and v on a horizontal one. "
+                               "Friction is that of the nearest wall along the line, positive to "
+                               "the right or up. Where it changes sign the flow separates or comes "
+                               "back.")));
     rows.push_back(view(choice("section.reference", "section", "Compare", "Reference", "auto",
-                               {{"auto", "Automatic"}, {"none", "None"}},
-                               "Ghia et al. 1982 for the cavity at Re 100 or 1000, plane "
-                               "Poiseuille flow for a channel.")));
+                               {{"auto", "Automatic"}, {"file", "From a file"},
+                                {"none", "None"}},
+                               "Automatic: Ghia et al. 1982 for the cavity at Re 100 or 1000, "
+                               "plane Poiseuille flow for a channel.")));
+    rows.push_back(view(text("section.file", "section", "Compare", "Points", "",
+                             "Text file with two columns in the order of the plot: the value "
+                             "across, then the one upwards. Lines that do not start with two "
+                             "numbers are skipped.")));
     return rows;
 }
 }  // namespace

@@ -1659,3 +1659,17 @@ Rules:
     the flow leaves or meets a wall are within 0.8 % of the reference.
   - The case at Re = 230: reattachment 8.1, 11.2 and 11.8 step heights behind the step with 10, 20
     and 40 cells across, second order. Measured: 9.8. The reason for the difference is not known.
+
+## 2026-12-26 (Europe/Warsaw) - Zoom, wall friction and measured points
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - The 2D view zooms with the wheel and can be dragged.
+  - `section.quantity = friction` plots the friction on the wall nearest to the section line, and
+    lists the places where it changes sign.
+  - `section.reference = file` compares with points from a text file, such as a Fluent .xy file.
+  - The picture of a run on a mesh of its own no longer assumes that a parabolic inlet spans the
+    whole side.
+- Validation:
+  - Tests of the window and of the section. `cases/step` in the app: the friction is zero 11.2 step
+    heights behind the step, as computed from the VTK file.

@@ -26,6 +26,8 @@ double tickStep(double span)
 
 QString quantityName(const SectionSpec& spec)
 {
+    if (spec.quantity == SectionQuantity::FRICTION)
+        return "Wall friction, Pa";
     switch (sectionField(spec))
     {
     case FieldKind::U:
@@ -72,7 +74,18 @@ void SectionPlot::setSection(const SectionSpec& spec, bool selected)
 
 void SectionPlot::refresh()
 {
-    m_reference = m_grid ? referenceFor(m_facts, m_spec) : std::nullopt;
+    // Read once, not at every step of a dragged line.
+    if (m_measuredFile != m_spec.file || m_measuredAxis != m_spec.axis)
+    {
+        m_measuredFile = m_spec.file;
+        m_measuredAxis = m_spec.axis;
+        m_measured = m_measuredFile.isEmpty() ? std::nullopt
+                                              : readReference(m_measuredFile, m_measuredAxis);
+    }
+    if (!m_grid)
+        m_reference.reset();
+    else
+        m_reference = m_measuredFile.isEmpty() ? referenceFor(m_facts, m_spec) : m_measured;
     setAccessibleDescription(title() + ". " + note());
     update();
     emit textChanged();
@@ -80,7 +93,8 @@ void SectionPlot::refresh()
 
 QString SectionPlot::title() const
 {
-    return QString("Section at %1 = %2 m")
+    return QString(m_spec.quantity == SectionQuantity::FRICTION ? "Wall nearest %1 = %2 m"
+                                                                : "Section at %1 = %2 m")
         .arg(m_spec.axis == SectionAxis::VERTICAL ? "x" : "y", number(m_spec.position));
 }
 
@@ -93,10 +107,26 @@ std::optional<double> SectionPlot::rms() const
 
 QString SectionPlot::note() const
 {
-    if (!m_grid || !m_spec.reference)
+    const bool fromFile = !m_spec.file.isEmpty();
+    if (m_grid && m_spec.quantity == SectionQuantity::FRICTION && !fromFile)
+    {
+        // What a plot of friction is mostly for: where the flow leaves the wall and comes back.
+        constexpr std::size_t     MOST   = 4;
+        const std::vector<double> places = signChanges(wallFriction(*m_grid, m_spec));
+        QStringList               at;
+        for (const double place : places)
+            at << number(place);
+        const QString axis = m_spec.axis == SectionAxis::VERTICAL ? "y" : "x";
+        return places.empty() || places.size() > MOST
+                   ? QString()
+                   : QString("0 at %1 = %2 m").arg(axis, at.join(", "));
+    }
+    if (!m_grid || !(m_spec.reference || fromFile))
         return {};
     if (!m_reference)
-        return "No reference data here";
+        return fromFile ? "No points in the file" : "No reference data here";
+    if (fromFile)
+        return QString("%1, RMS %2").arg(m_reference->name, number(*rms()));
     return QString("%1, RMS %2")
         .arg(m_reference->name)
         .arg(*rms(), 0, 'f', 4);
@@ -122,12 +152,21 @@ void SectionPlot::paintEvent(QPaintEvent*)
     const double length = sectionLength(m_spec, m_grid->lx(), m_grid->ly());
 
     // The range of the whole field keeps the axis still while the line is dragged.
-    auto [lo, hi] = m_grid->range(field);
+    const bool friction   = m_spec.quantity == SectionQuantity::FRICTION;
+    const auto profile    = sampleSection(*m_grid, m_spec);
+    const auto rangeAlong = [](const std::vector<ProfilePoint>& points) {
+        std::pair<double, double> range{0.0, 0.0};
+        for (const ProfilePoint& p : points)
+            range = {std::min(range.first, p.value), std::max(range.second, p.value)};
+        return range;
+    };
+    auto [lo, hi] = friction ? rangeAlong(profile) : m_grid->range(field);
     lo = std::min(lo, 0.0);
     hi = std::max(hi, 0.0);
     if (m_compare)
     {
-        const auto [a, b] = m_compare->range(field);
+        const auto [a, b] = friction ? rangeAlong(sampleSection(*m_compare, m_spec))
+                                     : m_compare->range(field);
         lo = std::min(lo, a);
         hi = std::max(hi, b);
     }
@@ -143,7 +182,8 @@ void SectionPlot::paintEvent(QPaintEvent*)
     lo -= pad;
     hi += pad;
 
-    const QRectF area(52, 12, std::max(1, width() - 70),
+    const double left = vertical ? 52.0 : 68.0;  // the name of the values stands beside them
+    const QRectF area(left, 12, std::max(1.0, width() - left - 18.0),
                       std::max(1, height() - 54));
     // Fraction along the value axis and along the line, to a pixel.
     const auto point = [&](double s, double value) {
@@ -211,7 +251,7 @@ void SectionPlot::paintEvent(QPaintEvent*)
         pen.setDashPattern({5, 3});
         draw(sampleSection(*m_compare, m_spec), pen);
     }
-    draw(sampleSection(*m_grid, m_spec),
+    draw(profile,
          QPen(m_selected ? theme.dye : theme.ink, 2.2, Qt::SolidLine, Qt::RoundCap));
 
     if (m_reference && m_reference->markers)

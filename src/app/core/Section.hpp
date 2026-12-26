@@ -20,7 +20,8 @@ enum class SectionQuantity
     VELOCITY,  ///< Component across the line: u on a vertical one, v on a horizontal one.
     SPEED,
     PRESSURE,
-    TEMPERATURE
+    TEMPERATURE,
+    FRICTION  ///< Along the wall nearest to the line, positive to the right or up.
 };
 
 /** @brief Where the section lies and what it shows. View state, never part of a case file. */
@@ -30,6 +31,7 @@ struct SectionSpec
     double          position{0.5};  ///< x of a vertical line, y of a horizontal one [m].
     SectionQuantity quantity{SectionQuantity::VELOCITY};
     bool            reference{true};  ///< Show reference data when it applies.
+    QString         file{};           ///< Measured points to compare with instead, if any.
 };
 
 /** @brief One point of a profile: distance along the line and value there. */
@@ -64,6 +66,18 @@ struct Reference
 /** @brief Length of the section line. */
 [[nodiscard]] double sectionLength(const SectionSpec& spec, double lx, double ly);
 
+/**
+ * @brief Friction along the wall nearest to the line.
+ *
+ * Only walls that run more along the line than across it count. Where several lie over each other,
+ * such as the two sides of an aerofoil, the one nearest to the line does.
+ */
+[[nodiscard]] std::vector<ProfilePoint> wallFriction(const FlowGrid& grid,
+                                                     const SectionSpec& spec);
+
+/** @brief Places where a profile changes sign, by linear interpolation. */
+[[nodiscard]] std::vector<double> signChanges(const std::vector<ProfilePoint>& profile);
+
 /** @brief Value of the plotted quantity at distance s along the line. */
 [[nodiscard]] double sectionValue(const FlowGrid& grid, const SectionSpec& spec, double s);
 
@@ -80,6 +94,16 @@ struct Reference
  */
 [[nodiscard]] std::optional<Reference> referenceFor(const ReferenceCase& facts,
                                                     const SectionSpec& spec);
+
+/**
+ * @brief Points to compare with from a text file.
+ *
+ * Each line has two numbers, separated by spaces, a tab, a comma or a semicolon, in the order of the
+ * plot: across, then up. Lines that do not start with two numbers are skipped, so the .xy files of
+ * Fluent work.
+ * @return The points under the name of the file; empty if it has none or cannot be read.
+ */
+[[nodiscard]] std::optional<Reference> readReference(const QString& file, SectionAxis axis);
 
 /** @brief Root-mean-square difference from the reference at its points. */
 [[nodiscard]] double rmsDifference(const FlowGrid& grid, const SectionSpec& spec,

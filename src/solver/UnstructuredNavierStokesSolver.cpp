@@ -915,6 +915,17 @@ double SimpleSolver<Dim>::boundaryPressure(FaceId face) const
 }
 
 template <int Dim>
+typename SimpleSolver<Dim>::Vector SimpleSolver<Dim>::wallFriction(FaceId id) const
+{
+    checkInitialized("wallFriction");
+    require(m_mesh.isBoundaryFace(id) && m_faceType[at(toInt(id))] == BoundaryType::WALL,
+            "wallFriction: not a wall face");
+    const Face&  face = m_mesh.face(id);
+    const Vector flux = viscousFlux(toInt(id));
+    return -m_rho / face.area * (flux - flux.dot(face.normal) * face.normal);
+}
+
+template <int Dim>
 double SimpleSolver<Dim>::largestYPlus() const
 {
     checkInitialized("largestYPlus");
@@ -923,9 +934,8 @@ double SimpleSolver<Dim>::largestYPlus() const
     {
         if (m_faceType[at(f)] != BoundaryType::WALL)
             continue;
-        const Face&       face   = m_mesh.face(FaceId{f});
-        const Vector flux   = viscousFlux(f);
-        const double stress = (flux - flux.dot(face.normal) * face.normal).norm() / face.area;
+        const Face&  face   = m_mesh.face(FaceId{f});
+        const double stress = wallFriction(FaceId{f}).norm() / m_rho;
         largest = std::max(largest, m_geometry[at(f)].d.dot(face.normal) * std::sqrt(stress) / m_nu);
     }
     return largest;

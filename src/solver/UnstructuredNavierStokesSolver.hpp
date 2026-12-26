@@ -155,6 +155,9 @@ public:
     /** @brief Pressure at a boundary face [Pa], extrapolated on walls. */
     [[nodiscard]] double boundaryPressure(FaceId face) const;
 
+    /** @brief Friction of the fluid on a WALL face, along the wall [Pa]. */
+    [[nodiscard]] Vector wallFriction(FaceId face) const;
+
     /** @brief Largest y+ of the cell centres next to walls. Turbulent runs need about 1 or less. */
     [[nodiscard]] double largestYPlus() const;
 

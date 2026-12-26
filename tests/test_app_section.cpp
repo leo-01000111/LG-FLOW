@@ -1,6 +1,8 @@
 #include "core/CaseDocument.hpp"
 #include "core/Section.hpp"
 
+#include <QFile>
+#include <QTemporaryDir>
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -143,4 +145,73 @@ TEST(Section, CaseDocument_ViewSettings_AreNeverWritten)
     document.setValue("section.position", "3");
     EXPECT_EQ(document.problems().size(), 1u);
     EXPECT_TRUE(document.blockingProblems().empty());
+}
+
+TEST(Section, ReadReference_FluentFile_FollowsTheAxesOfThePlot)
+{
+    QTemporaryDir folder;
+    const QString file = folder.filePath("measured.xy");
+    QFile         out(file);
+    ASSERT_TRUE(out.open(QIODevice::WriteOnly));
+    out.write("(title \"profile\")\n((xy/key/label \"exp\")\n0.004\t0.010\n-1e-3, 0.02 # comment\n)\n");
+    out.close();
+
+    const auto vertical = readReference(file, SectionAxis::VERTICAL);
+    ASSERT_TRUE(vertical);
+    EXPECT_EQ(vertical->name, "measured");
+    EXPECT_TRUE(vertical->markers);
+    ASSERT_EQ(vertical->points.size(), 2u);
+    EXPECT_NEAR(vertical->points[0].s, 0.010, 1e-15);
+    EXPECT_NEAR(vertical->points[0].value, 0.004, 1e-15);
+    const auto horizontal = readReference(file, SectionAxis::HORIZONTAL);
+    ASSERT_TRUE(horizontal);
+    EXPECT_NEAR(horizontal->points[1].s, -1e-3, 1e-15);
+    EXPECT_NEAR(horizontal->points[1].value, 0.02, 1e-15);
+    EXPECT_FALSE(readReference(folder.filePath("none.xy"), SectionAxis::VERTICAL));
+}
+
+TEST(Section, WallPieces_LinearFlow_GiveTheFrictionOfTheSolver)
+{
+    FlowSnapshot s = linearFlow();  // u = 2y, so du/dy = 2 on the floor
+    s.boundaries[static_cast<std::size_t>(Side::BOTTOM)].type = BoundaryType::WALL;
+    s.boundaries[static_cast<std::size_t>(Side::TOP)].type    = BoundaryType::WALL;
+    s.boundaries[static_cast<std::size_t>(Side::TOP)].u       = 2.0;
+    s.walls = wallPieces(s, 0.5);
+    ASSERT_EQ(s.walls.size(), 8u);
+    const FlowGrid grid(s);
+    SectionSpec    spec;
+    spec.axis     = SectionAxis::HORIZONTAL;
+    spec.quantity = SectionQuantity::FRICTION;
+    spec.position = 0.1;
+    const auto floor = sampleSection(grid, spec);
+    ASSERT_EQ(floor.size(), 4u);
+    EXPECT_NEAR(floor[1].s, 0.375, 1e-12);
+    EXPECT_NEAR(floor[1].value, 1.0, 1e-12);
+    spec.position = 0.9;  // the lid is as fast as the flow above it
+    EXPECT_NEAR(sampleSection(grid, spec)[1].value, -1.0, 1e-12);
+}
+
+TEST(Section, WallFriction_WallsOverEachOther_TakesTheNearest)
+{
+    FlowSnapshot s = linearFlow();
+    s.walls = {{QLineF(0.0, 0.5, 0.4, 0.5), {3.0, 0.0}},   // the top of a step
+               {QLineF(0.4, 0.5, 0.4, 0.0), {0.0, 9.0}},   // its front
+               {QLineF(0.4, 0.0, 0.7, 0.0), {-1.0, 0.0}},  // the floor behind it
+               {QLineF(0.7, 0.0, 1.0, 0.0), {2.0, 0.0}},
+               {QLineF(1.0, 1.0, 0.0, 1.0), {5.0, 0.0}}};
+    const FlowGrid grid(s);
+    SectionSpec    spec;
+    spec.axis     = SectionAxis::HORIZONTAL;
+    spec.quantity = SectionQuantity::FRICTION;
+    spec.position = 0.0;
+    const auto profile = wallFriction(grid, spec);
+    ASSERT_EQ(profile.size(), 3u);
+    EXPECT_NEAR(profile[0].value, 3.0, 1e-12);
+    EXPECT_NEAR(profile[1].value, -1.0, 1e-12);
+    const auto places = signChanges(profile);
+    ASSERT_EQ(places.size(), 2u);
+    EXPECT_NEAR(places[1], 0.55 + 0.3 / 3.0, 1e-12);
+    EXPECT_NEAR(sectionValue(grid, spec, 0.7), 0.5, 1e-12);
+    spec.position = 0.9;
+    EXPECT_EQ(wallFriction(grid, spec).size(), 1u);
 }

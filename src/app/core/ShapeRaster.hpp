@@ -25,6 +25,10 @@ public:
     /** @brief The edges of the mesh, from its lower left corner. */
     [[nodiscard]] static std::vector<QLineF> edges(const UnstructuredMesh& mesh);
 
+    /** @brief The wall faces of the mesh, from its lower left corner, with their friction. */
+    [[nodiscard]] static std::vector<WallPiece>
+    walls(const UnstructuredNavierStokesSolver& solver);
+
 private:
     /// Cell of a mesh at each grid point, or -1 outside it.
     [[nodiscard]] std::vector<int> locate(const UnstructuredMesh& mesh) const;

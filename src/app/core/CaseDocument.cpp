@@ -477,6 +477,8 @@ bool CaseDocument::isVisible(const Setting& setting) const
         return hasHeat();
     if (setting.key == "solver.alpha_t")
         return hasHeat();
+    if (setting.key == "section.file")
+        return value("section.reference") == "file";
     if (setting.key == "turbulence.intensity")
         return value("solver.turbulence").compare("SST", Qt::CaseInsensitive) == 0;
     if (setting.key.startsWith("turbulence."))
@@ -538,6 +540,12 @@ QString CaseDocument::problem(const Setting& setting) const
         const double at = current.toDouble();
         if (length > 0.0 && (at < 0.0 || at > length))
             return QString("Must lie inside the domain, 0 to %1 m.").arg(length);
+    }
+    if (setting.key == "section.file")
+    {
+        const SectionSpec spec = section();
+        if (!current.trimmed().isEmpty() && !readReference(spec.file, spec.axis))
+            return "Cannot read points from this file.";
     }
     if (setting.key == "mesh.file" && usesMeshFile())
         return m_mesh.problem;
@@ -638,12 +646,15 @@ SectionSpec CaseDocument::section() const
     const QString quantity = value("section.quantity");
     spec.quantity = quantity == "speed"      ? SectionQuantity::SPEED
                     : quantity == "pressure" ? SectionQuantity::PRESSURE
+                    : quantity == "friction" ? SectionQuantity::FRICTION
                     : quantity == "temperature" && hasHeat()
                         ? SectionQuantity::TEMPERATURE
                                              : SectionQuantity::VELOCITY;
     // The reference flows have no body in them, and no heat.
     spec.reference =
         value("section.reference") != "none" && !usesUnstructured();
+    if (value("section.reference") == "file")
+        spec.file = resolved(value("section.file").trimmed());
     return spec;
 }
 

@@ -361,6 +361,7 @@ void SettingsForm::chooseFile(const QString& key)
     const QString   path = QFileDialog::getOpenFileName(
         this, "Choose a file", now.absolutePath(),
         key == "mesh.file"     ? "Gmsh meshes (*.msh)"
+        : key == "section.file" ? "Text files (*.txt *.dat *.csv *.xy);;All files (*)"
         : m_document.is3D() ? "STL files (*.stl)"
                                : "Text files (*.txt *.dat *.csv);;All files (*)");
     if (path.isEmpty())

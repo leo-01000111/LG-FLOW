@@ -159,3 +159,20 @@ std::vector<QLineF> ShapeRaster::edges(const UnstructuredMesh& mesh)
     }
     return lines;
 }
+
+std::vector<WallPiece> ShapeRaster::walls(const UnstructuredNavierStokesSolver& solver)
+{
+    const UnstructuredMesh& mesh   = solver.mesh();
+    const Eigen::Vector2d   corner = PlaneMesh::corner(mesh);
+    std::vector<WallPiece>  pieces;
+    for (const WallForce& wall : solver.wallForces())
+        for (FaceId f : mesh.patchFaces(wall.wall))
+        {
+            const Eigen::Vector2d a = mesh.node(mesh.face(f).nodes[0]).position - corner;
+            const Eigen::Vector2d b = mesh.node(mesh.face(f).nodes[1]).position - corner;
+            const Eigen::Vector2d friction = solver.wallFriction(f);
+            pieces.push_back({QLineF(a.x(), a.y(), b.x(), b.y()),
+                              QPointF(friction.x(), friction.y())});
+        }
+    return pieces;
+}

@@ -54,5 +54,8 @@ private:
     ReferenceCase                   m_facts;
     SectionSpec                     m_spec;
     std::optional<Reference>        m_reference;
+    QString                         m_measuredFile;  ///< Where m_measured comes from.
+    SectionAxis                     m_measuredAxis{SectionAxis::VERTICAL};
+    std::optional<Reference>        m_measured;
     bool                            m_selected{false};
 };

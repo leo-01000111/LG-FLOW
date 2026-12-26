@@ -7,6 +7,9 @@
 #include <sstream>
 #include <string>
 
+#include <QFile>
+#include <QFileInfo>
+#include <QRegularExpression>
 #include <QStringList>
 
 namespace
@@ -97,6 +100,7 @@ FieldKind sectionField(const SectionSpec& spec)
         return FieldKind::PRESSURE;
     case SectionQuantity::TEMPERATURE:
         return FieldKind::TEMPERATURE;
+    case SectionQuantity::FRICTION:  // not a field
     case SectionQuantity::VELOCITY:
         break;
     }
@@ -108,8 +112,75 @@ double sectionLength(const SectionSpec& spec, double lx, double ly)
     return spec.axis == SectionAxis::VERTICAL ? ly : lx;
 }
 
+std::vector<ProfilePoint> wallFriction(const FlowGrid& grid, const SectionSpec& spec)
+{
+    struct Piece
+    {
+        double low, high, distance, friction;
+    };
+    const bool         vertical = spec.axis == SectionAxis::VERTICAL;
+    std::vector<Piece> pieces;
+    for (const WallPiece& wall : grid.walls())
+    {
+        const QPointF a = wall.edge.p1(), b = wall.edge.p2(), middle = wall.edge.center();
+        const double  along  = vertical ? std::abs(b.y() - a.y()) : std::abs(b.x() - a.x());
+        const double  across = vertical ? std::abs(b.x() - a.x()) : std::abs(b.y() - a.y());
+        if (along < across)
+            continue;
+        const double at = vertical ? middle.y() : middle.x();
+        pieces.push_back({at - 0.5 * along, at + 0.5 * along,
+                          std::abs((vertical ? middle.x() : middle.y()) - spec.position),
+                          vertical ? wall.friction.y() : wall.friction.x()});
+    }
+    std::ranges::sort(pieces, {}, &Piece::low);
+    double longest = 0.0;
+    for (const Piece& p : pieces)
+        longest = std::max(longest, p.high - p.low);
+
+    std::vector<ProfilePoint> profile;
+    for (std::size_t k = 0; k < pieces.size(); ++k)
+    {
+        const double at     = 0.5 * (pieces[k].low + pieces[k].high);
+        const auto   hidden = [&](const Piece& other) {
+            return other.low < at && at < other.high && other.distance < pieces[k].distance;
+        };
+        bool isNearest = true;
+        for (std::size_t n = k + 1; isNearest && n < pieces.size() && pieces[n].low < at; ++n)
+            isNearest = !hidden(pieces[n]);
+        for (std::size_t n = k; isNearest && n-- > 0 && pieces[n].low > at - longest;)
+            isNearest = !hidden(pieces[n]);
+        if (isNearest)
+            profile.push_back({at, pieces[k].friction});
+    }
+    std::ranges::sort(profile, {}, &ProfilePoint::s);
+    return profile;
+}
+
+std::vector<double> signChanges(const std::vector<ProfilePoint>& profile)
+{
+    std::vector<double> places;
+    for (std::size_t k = 1; k < profile.size(); ++k)
+    {
+        const ProfilePoint &a = profile[k - 1], &b = profile[k];
+        if (a.value * b.value < 0.0)
+            places.push_back(a.s - a.value * (b.s - a.s) / (b.value - a.value));
+    }
+    return places;
+}
+
 double sectionValue(const FlowGrid& grid, const SectionSpec& spec, double s)
 {
+    if (spec.quantity == SectionQuantity::FRICTION)
+    {
+        const std::vector<ProfilePoint> profile = wallFriction(grid, spec);
+        const auto after = std::ranges::lower_bound(profile, s, {}, &ProfilePoint::s);
+        if (profile.empty())
+            return 0.0;
+        if (after == profile.begin() || after == profile.end())
+            return after == profile.end() ? profile.back().value : after->value;
+        const auto before = std::prev(after);
+        return std::lerp(before->value, after->value, (s - before->s) / (after->s - before->s));
+    }
     const bool vertical = spec.axis == SectionAxis::VERTICAL;
     return grid.sample(sectionField(spec), vertical ? spec.position : s,
                        vertical ? s : spec.position);
@@ -117,6 +188,8 @@ double sectionValue(const FlowGrid& grid, const SectionSpec& spec, double s)
 
 std::vector<ProfilePoint> sampleSection(const FlowGrid& grid, const SectionSpec& spec)
 {
+    if (spec.quantity == SectionQuantity::FRICTION)
+        return wallFriction(grid, spec);
     const bool   vertical = spec.axis == SectionAxis::VERTICAL;
     const int    cells    = vertical ? grid.ny() : grid.nx();
     const double length   = sectionLength(spec, grid.lx(), grid.ly());
@@ -141,17 +214,44 @@ std::optional<Reference> referenceFor(const ReferenceCase& facts, const SectionS
     return poiseuille(facts, spec);
 }
 
+std::optional<Reference> readReference(const QString& file, SectionAxis axis)
+{
+    QFile input(file);
+    if (!input.open(QIODevice::ReadOnly | QIODevice::Text))
+        return std::nullopt;
+    Reference                       reference{QFileInfo(file).completeBaseName(), true, {}};
+    static const QRegularExpression separators("[\\s,;]+");
+    while (!input.atEnd())
+    {
+        const QStringList parts =
+            QString::fromUtf8(input.readLine()).split(separators, Qt::SkipEmptyParts);
+        bool         isNumber = parts.size() >= 2;
+        const double across   = isNumber ? parts[0].toDouble(&isNumber) : 0.0;
+        const double up       = isNumber ? parts[1].toDouble(&isNumber) : 0.0;
+        if (!isNumber || !std::isfinite(across) || !std::isfinite(up))
+            continue;
+        reference.points.push_back(axis == SectionAxis::VERTICAL ? ProfilePoint{up, across}
+                                                                 : ProfilePoint{across, up});
+    }
+    if (reference.points.empty())
+        return std::nullopt;
+    return reference;
+}
+
 double rmsDifference(const FlowGrid& grid, const SectionSpec& spec, const Reference& reference)
 {
-    if (reference.points.empty())
-        return 0.0;
-    double sum = 0.0;
+    const double length = sectionLength(spec, grid.lx(), grid.ly());
+    double       sum    = 0.0;
+    int          count  = 0;
     for (const ProfilePoint& p : reference.points)
     {
+        if (p.s < 0.0 || p.s > length)
+            continue;  // a measured point outside the domain
+        ++count;
         const double difference = sectionValue(grid, spec, p.s) - p.value;
         sum += difference * difference;
     }
-    return std::sqrt(sum / static_cast<double>(reference.points.size()));
+    return count > 0 ? std::sqrt(sum / count) : 0.0;
 }
 
 QString referenceSummary(const FlowGrid& grid, const ReferenceCase& facts)
