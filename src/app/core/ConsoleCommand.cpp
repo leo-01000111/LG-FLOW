@@ -1,6 +1,5 @@
 #include "core/ConsoleCommand.hpp"
 
-#include "core/SettingsTable.hpp"
 
 #include <QStringList>
 
@@ -12,17 +11,17 @@ ConsoleRequest error(const QString& message)
 }
 
 /// The table row of a key, also when written as the bc.<side>.value alias.
-const Setting* settingOf(const QString& key)
+const Setting* settingOf(const QString& key, const CaseDocument& document)
 {
-    if (const Setting* found = SettingsTable::find(key))
+    if (const Setting* found = document.find(key))
         return found;
     if (key.startsWith("bc.") && key.endsWith(".value"))
-        return SettingsTable::find(key + "_x");
+        return document.find(key + "_x");
     return nullptr;
 }
 }  // namespace
 
-ConsoleRequest parseConsoleLine(const QString& line)
+ConsoleRequest parseConsoleLine(const QString& line, const CaseDocument& document)
 {
     using Kind = ConsoleRequest::Kind;
     const QString text = line.trimmed();
@@ -37,7 +36,7 @@ ConsoleRequest parseConsoleLine(const QString& line)
 
     const qsizetype equals = text.indexOf('=', 1);  // derived keys start with '='
     const QString key = (equals < 0 ? text : text.left(equals)).trimmed();
-    const Setting* setting = settingOf(key);
+    const Setting* setting = settingOf(key, document);
     if (!setting)
     {
         if (equals < 0)

@@ -652,6 +652,44 @@ TEST(AppWindow, HeatedCube_AfterARun_OffersTheTemperatureAndTheHeat)
     EXPECT_TRUE(fields.readAll().contains("SCALARS temperature"));
 }
 
+TEST(AppWindow, SphereCase_ClickInTheView_SelectsTheSide)
+{
+    const auto window = openWindow();
+    ASSERT_TRUE(window->openCase(casesRoot() + "/sphere/case_re100.cfg"));
+    auto* tree = window->findChild<CaseTree*>();
+    ASSERT_NE(tree->currentItem(), nullptr);
+    EXPECT_EQ(tree->currentItem()->text(0), "Domain");  // the cavity had a lid selected
+    auto*       volume = window->findChild<VolumeView*>();
+    auto*       canvas = window->findChild<QWidget*>("volumeCanvas");
+    const QPoint middle = canvas->rect().center();
+    if (VolumeScene::isAvailable())
+    {
+        const QString first = volume->sideAt(middle);
+        ASSERT_FALSE(first.isEmpty());
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, middle);
+        EXPECT_EQ(tree->currentItem()->text(0), first);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, middle);  // the one behind
+        EXPECT_NE(tree->currentItem()->text(0), first);
+        // A drag turns the view and selects nothing.
+        const QString now = tree->currentItem()->text(0);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, middle);
+        QTest::mouseMove(canvas, middle + QPoint(60, 0));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, middle + QPoint(60, 0));
+        EXPECT_EQ(tree->currentItem()->text(0), now);
+    }
+    window->findChild<BottomPane*>()->setCurrentIndex(BottomPane::CONSOLE);
+    typeLine(*window, "bc.inlet.value_x = 0.5");
+    runSteps(*window, 3);
+    auto* forces = window->findChild<QTreeWidget*>("forces");
+    ASSERT_GE(forces->topLevelItemCount(), 1);
+    EXPECT_EQ(forces->topLevelItem(0)->text(0), "sphere");
+
+    ASSERT_TRUE(window->openCase(casesRoot() + "/cube_cavity/case.cfg"));
+    for (int g = 0; g < tree->topLevelItemCount(); ++g)
+        for (int k = 0; k < tree->topLevelItem(g)->childCount(); ++k)
+            EXPECT_NE(tree->topLevelItem(g)->child(k)->text(0), "sphere");
+}
+
 TEST(VolumeScene, Render_BoxAlone_IsDrawnAndTurns)
 {
     if (!VolumeScene::isAvailable())

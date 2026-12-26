@@ -57,6 +57,8 @@ public:
 
     /** @brief Selects a tree object. */
     void selectObject(const QString& objectId);
+    /** @brief Selects the boundary with this name, or the shape. */
+    void selectSide(const QString& side);
 
     /** @brief Takes back the last change of a setting. */
     void undo();

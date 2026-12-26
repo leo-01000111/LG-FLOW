@@ -29,6 +29,8 @@ add_library(lgflow_app_core STATIC
     core/SolverWorker.cpp
     core/SolverWorker.hpp
     core/VolumeResult.hpp
+    core/VolumeSurface.cpp
+    core/VolumeSurface.hpp
 )
 target_include_directories(lgflow_app_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 

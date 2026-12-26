@@ -55,10 +55,12 @@ std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot, bool withSha
                 Logger::get().info("CaseCatalog: skipping '" + path + "' (3D)");
                 continue;
             }
-            if (cfg.has("mesh.file"))
+            const bool volumeFile =
+                cfg.has("mesh.file") && VolumeNavierStokesSolver::isNeeded(cfg);
+            if (cfg.has("mesh.file") && !volumeFile)
             {
                 Logger::get().info("CaseCatalog: skipping '" + path +
-                                   "' (unstructured mesh, mesh.file is set)");
+                                   "' (2D mesh file)");
                 continue;
             }
             if (!withShapes && UnstructuredNavierStokesSolver::isNeeded(cfg))
@@ -67,7 +69,7 @@ std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot, bool withSha
                                    "' (a shape in the domain, heat or turbulence)");
                 continue;
             }
-            if (!cfg.has("mesh.Nx") || !cfg.has("mesh.Ny"))
+            if (!volumeFile && (!cfg.has("mesh.Nx") || !cfg.has("mesh.Ny")))
             {
                 Logger::get().info("CaseCatalog: skipping '" + path +
                                    "' (mesh.Nx or mesh.Ny missing)");
@@ -84,8 +86,8 @@ std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot, bool withSha
 
             CaseEntry entry;
             entry.path    = path;
-            entry.Nx      = cfg.get<int>("mesh.Nx");
-            entry.Ny      = cfg.get<int>("mesh.Ny");
+            entry.Nx      = cfg.get<int>("mesh.Nx", 0);
+            entry.Ny      = cfg.get<int>("mesh.Ny", 0);
             entry.maxIter = cfg.get<int>("solver.max_iter", DEFAULT_MAX_ITER);
             // Same convention as the GUI override: nu = Ly / Re, U_ref = 1.
             entry.Re      = cfg.get<double>("mesh.Ly", 1.0) / nu;

@@ -251,3 +251,53 @@ TEST(CaseDocument, Load_ShippedCube_HasNoProblems)
     EXPECT_TRUE(document.problems().empty());
     EXPECT_EQ(document.value("=re"), "100");
 }
+
+TEST(CaseDocument, MeshFile_ShippedSphere_BringsItsSides)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/sphere/case_re100.cfg");
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_TRUE(document.usesMeshFile());
+    EXPECT_GT(document.meshFileCells(), 1000);
+    EXPECT_EQ(document.value("=cells").toInt(), document.meshFileCells());
+    EXPECT_NE(document.surface(), nullptr);
+    EXPECT_NEAR(document.value("=re").toDouble(), 100.0, 1e-9);
+
+    QStringList shown;
+    for (const SettingObject& object : document.objects())
+        if (document.isShown(object) && !object.side.isEmpty())
+            shown << object.side;
+    shown.sort();
+    EXPECT_EQ(shown, (QStringList{"inlet", "outlet", "sides", "sphere", "symmetry"}));
+
+    const Setting* speed = document.find("bc.inlet.value_x");
+    ASSERT_NE(speed, nullptr);
+    EXPECT_TRUE(document.isVisible(*speed));
+    EXPECT_FALSE(document.isVisible(*document.find("mesh.Nx")));
+    document.setValue("bc.inlet.value_x", "2");
+    EXPECT_NEAR(document.largestBoundarySpeed(), 2.0, 1e-12);
+    document.setValue("bc.sphere.type", "");
+    ASSERT_EQ(document.problems().size(), 1u);
+    EXPECT_EQ(document.problems().front().setting->key, "bc.sphere.type");
+    // The solver finds the mesh beside the case.
+    EXPECT_TRUE(QFile::exists(
+        QString::fromStdString(document.toConfig().get<std::string>("mesh.file"))));
+}
+
+TEST(CaseDocument, MeshFile_MissingOrUnreadable_IsAProblem)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/sphere/case_re100.cfg");
+    const Setting& file = *document.find("mesh.file");
+    document.setValue("mesh.file", "nothing.msh");
+    EXPECT_FALSE(document.problem(file).isEmpty());
+    EXPECT_EQ(document.surface(), nullptr);
+    document.setValue("mesh.file", "sphere.geo");
+    EXPECT_FALSE(document.problem(file).isEmpty());
+    document.setValue("mesh.file", "");  // a box
+    EXPECT_FALSE(document.usesMeshFile());
+    EXPECT_TRUE(document.isVisible(*document.find("mesh.Nx")));
+    EXPECT_EQ(document.find("bc.sphere.type"), nullptr);
+    document.reset("mesh.file");
+    EXPECT_TRUE(document.problems().empty());
+}

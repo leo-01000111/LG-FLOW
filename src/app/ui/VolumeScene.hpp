@@ -2,11 +2,14 @@
 
 #include "core/FlowGrid.hpp"
 #include "core/Palette.hpp"
+#include "core/VolumeSurface.hpp"
 
 #include <QImage>
 #include <QPointF>
 #include <QSize>
 #include <QString>
+
+#include <Eigen/Dense>
 
 #include <array>
 #include <memory>
@@ -28,9 +31,9 @@ public:
 
     [[nodiscard]] static bool isAvailable();
 
-    /** @brief Size of the domain [m]; another size turns the view back to the start. */
-    void setBox(const std::array<double, 3>& size);
-    /** @brief Fields to show; nullptr leaves the empty box. */
+    /** @brief The outside of the domain; another size turns the view back to the start. */
+    void setDomain(std::shared_ptr<const VolumeSurface> surface);
+    /** @brief Fields to show; nullptr leaves the empty domain. */
     void setResult(std::shared_ptr<const VolumeResult> result);
     void setField(FieldKind field);
     /** @brief Places the slice. @param axis 0 to 2, across the slice. @param position [m]. */
@@ -38,7 +41,7 @@ public:
     void setStreamlines(bool on);
     /** @brief Draws the cell edges on the slice. */
     void setMesh(bool on);
-    /** @brief Marks a side of the box; empty for none. */
+    /** @brief Marks a side of the domain; empty for none. */
     void setSide(const QString& side);
 
     /** @brief Values at the ends of the colour bar. */
@@ -51,6 +54,13 @@ public:
     /** @brief Comes closer for a factor above 1. */
     void zoom(double factor);
     void resetView();
+
+    /**
+     * @brief The line through a point of the picture.
+     * @param at Right and up from the middle, over the height of the picture.
+     * @return Position of the camera [m] and the direction.
+     */
+    [[nodiscard]] std::pair<Eigen::Vector3d, Eigen::Vector3d> lineOfSight(const QPointF& at) const;
 
     /** @brief Where x, y and z point in the picture: right and up, at most 1 long. */
     [[nodiscard]] std::array<QPointF, 3> axes() const;

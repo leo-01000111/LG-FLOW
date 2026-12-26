@@ -91,6 +91,7 @@ CentrePane::CentrePane(QWidget* parent) : QWidget(parent)
             m_probe->setText(text);
     });
     connect(m_flow, &FlowView::sideClicked, this, &CentrePane::sideClicked);
+    connect(m_volume, &VolumeView::sideClicked, this, &CentrePane::sideClicked);
     connect(m_flow, &FlowView::sectionPressed, this, &CentrePane::sectionPressed);
     connect(m_flow, &FlowView::sectionMoved, this, &CentrePane::sectionMoved);
     connect(m_flow, &FlowView::sectionReleased, this, &CentrePane::sectionReleased);
@@ -217,6 +218,7 @@ void CentrePane::setSnapshot(const SnapshotPtr& snapshot)
 {
     m_snapshot = snapshot;
     chooseView();
+    m_volume->setDomain(snapshot && snapshot->volume ? snapshot->volume->surface : m_volumeCase);
     m_volume->setResult(snapshot ? snapshot->volume : nullptr);
     std::shared_ptr<const FlowGrid> grid;
     ReferenceCase facts;
@@ -245,19 +247,20 @@ void CentrePane::setCompare(const SnapshotPtr& snapshot, const QString& name)
 void CentrePane::setGeometryPreview(double lx, double ly, int nx, int ny)
 {
     m_flow->setGeometryPreview(lx, ly, nx, ny);
-    if (m_depth > 0.0 && !m_snapshot)
-        m_volume->setBox({lx, ly, m_depth});
 }
 
-void CentrePane::setDepth(double depth)
+void CentrePane::setVolume(bool volume, std::shared_ptr<const VolumeSurface> surface)
 {
-    m_depth = depth;
+    m_isVolume   = volume;
+    m_volumeCase = std::move(surface);
+    if (!m_snapshot)
+        m_volume->setDomain(m_volumeCase);
     chooseView();
 }
 
 void CentrePane::chooseView()
 {
-    const bool volume = m_snapshot ? m_snapshot->volume != nullptr : m_depth > 0.0;
+    const bool volume = m_snapshot ? m_snapshot->volume != nullptr : m_isVolume;
     if (volume == !m_volume->isHidden())
         return;
     m_volume->setVisible(volume);
@@ -268,7 +271,7 @@ void CentrePane::chooseView()
     offer(m_depthButton, volume);
     offer(m_vorticityButton, !volume);
     m_probe->setText(volume && VolumeScene::isAvailable()
-                         ? "Drag to turn, scroll to zoom, double-click to start over"
+                         ? "Drag to turn, scroll to zoom, click a side to select it"
                          : QString());
     wrap();
 }

@@ -56,7 +56,9 @@ QString wallName(const std::string& side, const BoundarySet& boundaries)
         return "Shape";
     if (side == "back" || side == "front")
         return side == "back" ? "Back wall" : "Front wall";
-    return side == "left" ? "Left wall" : "Right wall";
+    if (side == "left" || side == "right")
+        return side == "left" ? "Left wall" : "Right wall";
+    return QString::fromStdString(side);  // of a mesh file
 }
 }
 
@@ -292,7 +294,7 @@ void BottomPane::setProblems(const CaseDocument& document)
     for (const Problem& problem : problems)
     {
         QString owner;
-        for (const SettingObject& object : SettingsTable::objects())
+        for (const SettingObject& object : document.objects())
             if (object.id == problem.setting->objectId)
                 owner = document.objectName(object);
         auto* item = makeOwned<QListWidgetItem>(

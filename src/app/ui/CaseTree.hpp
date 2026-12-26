@@ -10,7 +10,7 @@ class CaseTree : public QTreeWidget
     Q_OBJECT
 
 public:
-    /** @brief Builds the tree from the settings table. */
+    /** @brief Builds the tree of an empty case. */
     explicit CaseTree(QWidget* parent = nullptr);
 
     /** @brief Updates names, tags and marks from the document. */
@@ -31,7 +31,10 @@ protected:
 
 private:
     void applyFilter();
+    /** @brief Makes the rows, if the case has other objects than the tree. */
+    void build(const CaseDocument& document);
 
+    QStringList m_ids;  ///< Objects in the tree.
     QString m_filter;
     bool    m_editedOnly{false};
 };

@@ -138,13 +138,15 @@ int main(int argc, char* argv[])
         Config config;
         config.load(configPath);
         log.info("Config loaded from: " + configPath);
-        // An outline may lie beside its case file.
-        const std::filesystem::path outline = config.get<std::string>("shape.file", std::string());
-        const std::filesystem::path beside =
-            std::filesystem::path(configPath).parent_path() / outline;
-        if (!outline.empty() && !std::filesystem::exists(outline)
-            && std::filesystem::exists(beside))
-            config.set("shape.file", beside.string());
+        // An outline or a mesh may lie beside its case file.
+        for (const char* key : {"shape.file", "mesh.file"})
+        {
+            const std::filesystem::path file = config.get<std::string>(key, std::string());
+            const std::filesystem::path beside =
+                std::filesystem::path(configPath).parent_path() / file;
+            if (!file.empty() && !std::filesystem::exists(file) && std::filesystem::exists(beside))
+                config.set(key, beside.string());
+        }
 
         if (VolumeNavierStokesSolver::isNeeded(config))
         {

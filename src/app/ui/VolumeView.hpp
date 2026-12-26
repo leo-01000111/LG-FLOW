@@ -16,8 +16,8 @@ class VolumeView : public QWidget
 public:
     explicit VolumeView(QWidget* parent = nullptr);
 
-    /** @brief Size of the domain [m]. */
-    void setBox(const std::array<double, 3>& size);
+    /** @brief The outside of the domain; nullptr for a unit box. */
+    void setDomain(std::shared_ptr<const VolumeSurface> surface);
     /** @brief Fields to show; nullptr returns to the empty box. */
     void setResult(std::shared_ptr<const VolumeResult> result);
     void setField(FieldKind field);
@@ -31,6 +31,13 @@ public:
     /** @brief Where the slice is on that axis [m]. */
     [[nodiscard]] double slicePosition() const;
 
+    /** @brief The side a click selects, the next one behind if the nearest is selected already.
+     *  @param point On the canvas. @return Empty beside the domain. */
+    [[nodiscard]] QString sideAt(const QPointF& point) const;
+
+signals:
+    void sideClicked(const QString& side);
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
     void changeEvent(QEvent* event) override;
@@ -38,6 +45,8 @@ protected:
 private:
     /** @brief Hands the slice to the scene and writes its position beside the slider. */
     void placeSlice();
+    /** @brief Moves the slice into the middle of the body, if there is one. */
+    void sliceBody();
     /** @brief Draws the scene again the next time the canvas is painted. */
     void redraw();
     void paintCanvas();
@@ -48,10 +57,15 @@ private:
     QImage                m_image;
     bool                  m_stale{true};
     bool                  m_hasResult{false};
+    std::array<double, 3> m_low{0.0, 0.0, 0.0};
     std::array<double, 3> m_size{1.0, 1.0, 1.0};
+    std::shared_ptr<const VolumeSurface> m_surface;
+    QString               m_side;
     FieldKind             m_field{FieldKind::SPEED};
     int                   m_axis{2};
     QPointF               m_pressed;
+    QPointF               m_clickAt;
+    bool                  m_isClick{false};  ///< The mouse has not moved since it was pressed.
     QWidget*              m_canvas{nullptr};
     QSlider*              m_slider{nullptr};
     QLabel*               m_position{nullptr};

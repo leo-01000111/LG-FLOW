@@ -12,7 +12,7 @@ VolumeScene::~VolumeScene() = default;
 
 bool VolumeScene::isAvailable() { return false; }
 
-void VolumeScene::setBox(const std::array<double, 3>&) {}
+void VolumeScene::setDomain(std::shared_ptr<const VolumeSurface>) {}
 void VolumeScene::setResult(std::shared_ptr<const VolumeResult>) {}
 void VolumeScene::setField(FieldKind) {}
 void VolumeScene::setSlice(int, double) {}
@@ -24,6 +24,10 @@ void VolumeScene::turn(double, double) {}
 void VolumeScene::move(const QPointF&) {}
 void VolumeScene::zoom(double) {}
 void VolumeScene::resetView() {}
+std::pair<Eigen::Vector3d, Eigen::Vector3d> VolumeScene::lineOfSight(const QPointF&) const
+{
+    return {Eigen::Vector3d::Zero(), Eigen::Vector3d::UnitZ()};
+}
 std::array<QPointF, 3> VolumeScene::axes() const { return {}; }
 QImage VolumeScene::render(const QSize&, const Theme&) { return {}; }
 

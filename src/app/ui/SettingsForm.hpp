@@ -64,6 +64,8 @@ private:
     };
 
     void rebuild();
+    /** @brief Asks for the file of a setting. */
+    void chooseFile(const QString& key);
     void update(Row& row);
     [[nodiscard]] QString shownKeys() const;
 

@@ -5,7 +5,10 @@
 
 #include <QApplication>
 #include <QComboBox>
+#include <QDir>
 #include <QEvent>
+#include <QFileDialog>
+#include <QFileInfo>
 #include <QKeyEvent>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -69,10 +72,10 @@ void SettingsForm::setShowKeys(bool on)
 QString SettingsForm::shownKeys() const
 {
     QString keys = m_object;
-    for (const Setting& s : SettingsTable::settings())
+    for (const Setting& s : m_document.settings())
         if (s.objectId == m_object && m_document.isVisible(s))
             keys += '|' + s.key + m_document.label(s);
-    for (const SettingObject& object : SettingsTable::objects())
+    for (const SettingObject& object : m_document.objects())
         if (object.id == m_object)
             keys += m_document.objectName(object);
     return keys;
@@ -112,7 +115,7 @@ void SettingsForm::rebuild()
     layout->setContentsMargins(0, 0, 0, 24);
     layout->setSpacing(0);
 
-    for (const SettingObject& object : SettingsTable::objects())
+    for (const SettingObject& object : m_document.objects())
     {
         if (object.id != m_object)
             continue;
@@ -133,7 +136,7 @@ void SettingsForm::rebuild()
 
     QString section;
     QVBoxLayout* body = nullptr;
-    for (const Setting& setting : SettingsTable::settings())
+    for (const Setting& setting : m_document.settings())
     {
         if (setting.objectId != m_object || !m_document.isVisible(setting))
             continue;
@@ -145,7 +148,7 @@ void SettingsForm::rebuild()
             const bool    open = !m_closed.contains(id);
             // A closed section says how much it hides.
             const auto hidden = std::ranges::count_if(
-                SettingsTable::settings(), [&](const Setting& s) {
+                m_document.settings(), [&](const Setting& s) {
                     return s.objectId == m_object && s.section == section
                            && m_document.isVisible(s);
                 });
@@ -226,6 +229,18 @@ void SettingsForm::rebuild()
             inside->addWidget(row.edit, 1);
             if (!setting.unit.isEmpty())
                 inside->addWidget(makeOwned<QLabel>(setting.unit));
+            if (setting.key.endsWith(".file"))
+            {
+                auto* browse = makeOwned<QPushButton>("…");
+                browse->setObjectName("browse:" + setting.key);
+                browse->setProperty("kind", "reset");
+                browse->setFocusPolicy(Qt::TabFocus);
+                browse->setToolTip("Choose a file");
+                browse->setAccessibleName("Choose a file for " + label);
+                connect(browse, &QPushButton::clicked, this,
+                        [this, key = setting.key] { chooseFile(key); });
+                inside->addWidget(browse);
+            }
             if (setting.type != SettingType::TEXT)
             {
                 row.edit->setAlignment(Qt::AlignRight);
@@ -333,6 +348,19 @@ void SettingsForm::update(Row& row)
     row.message->setVisible(!problem.isEmpty());
 }
 
+void SettingsForm::chooseFile(const QString& key)
+{
+    const QFileInfo now(QFileInfo(m_document.path()).dir(), m_document.value(key));
+    const QString   path = QFileDialog::getOpenFileName(
+        this, "Choose a file", now.absolutePath(),
+        key == "mesh.file" ? "Gmsh meshes (*.msh)" : "Text files (*.txt *.dat *.csv);;All files (*)");
+    if (path.isEmpty())
+        return;
+    emit changeRequested(key, path);
+    reload(key);
+    emit committed();
+}
+
 void SettingsForm::reload(const QString& key)
 {
     for (Row& row : m_rows)
@@ -345,7 +373,7 @@ void SettingsForm::reload(const QString& key)
 
 void SettingsForm::focusSetting(const QString& key)
 {
-    const Setting* setting = SettingsTable::find(key);
+    const Setting* setting = m_document.find(key);
     if (!setting)
         return;
     if (m_closed.remove(setting->objectId + "/" + setting->section))

@@ -48,6 +48,7 @@ void MainWindow::startRun()
     request.ny            = m_document.value("mesh.Ny").toInt();
     request.lx            = m_document.value("mesh.Lx").toDouble();
     request.ly            = m_document.value("mesh.Ly").toDouble();
+    request.size          = m_document.characteristicSize();
     request.speed         = m_document.largestBoundarySpeed();
     request.boundaries    = m_document.boundaries();
     request.rayleigh      = m_document.hasHeat() ? m_document.value("=ra").toDouble() : 0.0;
@@ -55,14 +56,16 @@ void MainWindow::startRun()
 
     m_pending          = {};
     m_pending.caseName = m_cases->currentText();
-    for (const Setting& s : SettingsTable::settings())
+    for (const Setting& s : m_document.settings())
         if (!s.view && m_document.isEdited(s.key))
             m_pending.changes << s.key + " = " + m_document.value(s.key);
     m_pending.mesh = QString("%1 × %2").arg(request.nx).arg(request.ny);
-    if (m_document.is3D())
+    if (m_document.usesMeshFile())
+        m_pending.mesh = m_document.value("=cells") + " cells";
+    else if (m_document.is3D())
         m_pending.mesh += " × " + m_document.value("mesh.Nz");
     const QString scheme = m_document.value("solver.convection_scheme");
-    for (const Choice& c : SettingsTable::find("solver.convection_scheme")->choices)
+    for (const Choice& c : m_document.find("solver.convection_scheme")->choices)
         if (c.value.compare(scheme, Qt::CaseInsensitive) == 0)
             m_pending.scheme = c.label;
     m_pending.runText = m_document.toText();
@@ -276,7 +279,7 @@ void MainWindow::command(const QString& line)
 {
     using Kind = ConsoleRequest::Kind;
     seal();
-    const ConsoleRequest request = parseConsoleLine(line);
+    const ConsoleRequest request = parseConsoleLine(line, m_document);
     switch (request.kind)
     {
     case Kind::SET:
@@ -284,7 +287,7 @@ void MainWindow::command(const QString& line)
         if (m_document.value(request.key) == request.value)
             m_dock->echo(request.key + " = " + request.value);
         setSetting(request.key, request.value);
-        if (const Setting* setting = SettingsTable::find(request.key))
+        if (const Setting* setting = m_document.find(request.key))
             selectObject(setting->objectId);
         break;
     case Kind::SHOW:

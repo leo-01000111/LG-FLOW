@@ -1,7 +1,10 @@
 #include "core/CaseDocument.hpp"
 
+#include "io/GmshReader.hpp"
 #include "mesh/ShapeMesher.hpp"
+#include "mesh/VolumeMesh.hpp"
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -14,8 +17,11 @@
 
 namespace
 {
-/// Everything that can have a temperature. What a case does not have counts as hidden.
-constexpr std::array THERMAL_OBJECTS{"left", "right", "bottom", "top", "back", "front", "shape"};
+/// "inlet" for "bc.inlet.type"; empty for other keys.
+QString sideOf(const QString& key)
+{
+    return key.startsWith("bc.") ? key.mid(3, key.lastIndexOf('.') - 3) : QString();
+}
 
 std::string trimmed(const std::string& s)
 {
@@ -113,6 +119,7 @@ void CaseDocument::load(const QString& path)
     m_lines   = std::move(lines);
     m_entries = std::move(entries);
     m_edits.clear();
+    refreshMesh();
 }
 
 void CaseDocument::save(const QString& path)
@@ -129,6 +136,50 @@ void CaseDocument::save(const QString& path)
 }
 
 QString CaseDocument::path() const { return m_path; }
+
+std::vector<std::reference_wrapper<const SettingObject>> CaseDocument::objects() const
+{
+    std::vector<std::reference_wrapper<const SettingObject>> all;
+    const auto addPatches = [&] {
+        for (const QString& name : m_mesh.patches)
+            if (std::ranges::none_of(SettingsTable::objects(), [&](const SettingObject& object) {
+                    return object.side == name;
+                }))
+                all.emplace_back(SettingsTable::patch(name).object);
+    };
+    QString group;
+    for (const SettingObject& object : SettingsTable::objects())
+    {
+        if (group == "Boundaries" && object.group != group)
+            addPatches();
+        group = object.group;
+        all.emplace_back(object);
+    }
+    return all;
+}
+
+std::vector<std::reference_wrapper<const Setting>> CaseDocument::settings() const
+{
+    std::vector<std::reference_wrapper<const Setting>> all(SettingsTable::settings().begin(),
+                                                           SettingsTable::settings().end());
+    for (const SettingObject& object : objects())
+        if (object.id.startsWith("patch:"))
+            for (const Setting& setting : SettingsTable::patch(object.side).settings)
+                all.emplace_back(setting);
+    return all;
+}
+
+const Setting* CaseDocument::find(const QString& key) const
+{
+    // A patch called "shape" has the keys of the shape, which 3D cases do not have.
+    if (const QString side = sideOf(key); !side.isEmpty())
+        for (const SettingObject& object : objects())
+            if (object.side == side && object.id.startsWith("patch:"))
+                for (const Setting& setting : SettingsTable::patch(side).settings)
+                    if (setting.key == key)
+                        return &setting;
+    return SettingsTable::find(key);
+}
 
 std::string CaseDocument::fileKey(const std::string& key) const
 {
@@ -162,13 +213,13 @@ QString CaseDocument::defaultValue(const Setting& setting) const
 
 QString CaseDocument::loadedValue(const QString& key) const
 {
-    const Setting* view = SettingsTable::find(key);
+    const Setting* view = find(key);
     if (view && view->view)
         return defaultValue(*view);
     const auto it = m_entries.find(fileKey(key.toStdString()));
     if (it != m_entries.end())
         return QString::fromStdString(it->second);
-    const Setting* setting = SettingsTable::find(key);
+    const Setting* setting = find(key);
     return setting ? defaultValue(*setting) : QString();
 }
 
@@ -184,18 +235,22 @@ QString CaseDocument::value(const QString& key) const
 
 void CaseDocument::setValue(const QString& key, const QString& text)
 {
-    const Setting* setting = SettingsTable::find(key);
+    const Setting* setting = find(key);
     auto& changes = setting && setting->view ? m_view : m_edits;
     if (sameValue(setting, text, loadedValue(key)))
         changes.erase(key);
     else
         changes[key] = text;
+    if (key == "mesh.file" || key == "mesh.dimensions")
+        refreshMesh();
 }
 
 void CaseDocument::reset(const QString& key)
 {
     m_edits.erase(key);
     m_view.erase(key);
+    if (key == "mesh.file" || key == "mesh.dimensions")
+        refreshMesh();
 }
 
 bool CaseDocument::isEdited(const QString& key) const
@@ -207,8 +262,83 @@ bool CaseDocument::hasEdits() const { return !m_edits.empty(); }
 
 bool CaseDocument::is3D() const { return value("mesh.dimensions").trimmed() == "3"; }
 
+bool CaseDocument::usesMeshFile() const
+{
+    return is3D() && !value("mesh.file").trimmed().isEmpty();
+}
+
+QString CaseDocument::resolved(const QString& file) const
+{
+    const QFileInfo beside(QFileInfo(m_path).dir(), file);
+    return !file.isEmpty() && !QFileInfo::exists(file) && beside.exists()
+               ? beside.absoluteFilePath()
+               : file;
+}
+
+void CaseDocument::refreshMesh()
+{
+    if (!usesMeshFile())
+    {
+        m_mesh = {};
+        return;
+    }
+    const QString   path = resolved(value("mesh.file").trimmed());
+    const QFileInfo file(path);
+    if (!file.isFile())
+    {
+        m_mesh         = {};
+        m_mesh.problem = "There is no such file, here or beside the case.";
+        return;
+    }
+    const QString stamp = QString("%1|%2|%3").arg(file.absoluteFilePath()).arg(file.size())
+                              .arg(file.lastModified().toMSecsSinceEpoch());
+    if (stamp == m_mesh.stamp)
+        return;
+    m_mesh       = {};
+    m_mesh.stamp = stamp;
+    try
+    {
+        VolumeMesh mesh;
+        GmshReader reader;
+        reader.read(path.toLocal8Bit().toStdString(), mesh);
+        m_mesh.surface = std::make_shared<const VolumeSurface>(mesh);
+        m_mesh.cells   = mesh.numCells();
+        for (const VolumeSurface::Side& side : m_mesh.surface->sides())
+            m_mesh.patches.push_back(QString::fromStdString(side.name));
+    }
+    catch (const std::exception& e)
+    {
+        m_mesh.problem = "Not a mesh the solver can read. " + QString::fromStdString(e.what());
+    }
+}
+
+int CaseDocument::meshFileCells() const { return m_mesh.cells; }
+
+std::shared_ptr<const VolumeSurface> CaseDocument::surface() const
+{
+    if (!is3D())
+        return nullptr;
+    if (usesMeshFile())
+        return m_mesh.surface;
+    const Eigen::Vector3d size(number("mesh.Lx"), number("mesh.Ly"), number("mesh.Lz"));
+    return size.minCoeff() > 0.0 ? std::make_shared<const VolumeSurface>(VolumeSurface::box(size))
+                                 : nullptr;
+}
+
+std::vector<QString> CaseDocument::sides() const
+{
+    if (usesMeshFile())
+        return m_mesh.patches;
+    std::vector<QString> names{"left", "right", "bottom", "top"};
+    if (is3D())
+        names.insert(names.end(), {"back", "front"});
+    return names;
+}
+
 bool CaseDocument::isShown(const SettingObject& object) const
 {
+    if (usesMeshFile() && !object.side.isEmpty())
+        return std::ranges::find(m_mesh.patches, object.side) != m_mesh.patches.end();
     if (object.id == "back" || object.id == "front")
         return is3D();
     // The 3D solver has no shapes yet, and a section is a line in a plane.
@@ -217,9 +347,18 @@ bool CaseDocument::isShown(const SettingObject& object) const
 
 bool CaseDocument::isVisible(const Setting& setting) const
 {
-    for (const SettingObject& object : SettingsTable::objects())
+    for (const SettingObject& object : objects())
         if (object.id == setting.objectId && !isShown(object))
             return false;
+    if (setting.key == "mesh.file")
+        return is3D();
+    // The file has them.
+    if (usesMeshFile()
+        && (setting.key.startsWith("mesh.N") || setting.key.startsWith("mesh.L")
+            || setting.key == "mesh.wall_cell" || setting.key == "=aspect"
+            || setting.key == "=peclet"))
+        return false;
+    const QString side = sideOf(setting.key);
     if (setting.key == "mesh.Nz" || setting.key == "mesh.Lz")
         return is3D();
     const bool vx = setting.key.endsWith(".value_x");
@@ -260,7 +399,7 @@ bool CaseDocument::isVisible(const Setting& setting) const
     if (setting.section == "Heat" && setting.key.startsWith("bc."))
     {
         const bool shapeWall = setting.objectId == "shape";
-        const auto type      = parseType(value("bc." + setting.objectId + ".type"));
+        const auto type      = parseType(value("bc." + side + ".type"));
         const bool inlet = type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET;
         if (!hasHeat() || (shapeWall ? !hasShape : !inlet && type != BoundaryType::WALL))
             return false;
@@ -269,7 +408,7 @@ bool CaseDocument::isVisible(const Setting& setting) const
         const bool temperature = setting.key.endsWith(".temperature");
         if (!shapeWall && inlet)
             return temperature;
-        return value("bc." + setting.objectId + ".thermal")
+        return value("bc." + side + ".thermal")
                == (temperature ? "temperature" : "heat_flux");
     }
     // The two solvers do not share these.
@@ -283,7 +422,7 @@ bool CaseDocument::isVisible(const Setting& setting) const
         return !unstructured;
     if (!vx && !vy && !vz)
         return true;
-    const auto type = parseType(value("bc." + setting.objectId + ".type"));
+    const auto type = parseType(value("bc." + side + ".type"));
     if (type == BoundaryType::WALL || type == BoundaryType::INLET)
         return true;
     return vx && type == BoundaryType::PARABOLIC_INLET;
@@ -305,6 +444,8 @@ QString CaseDocument::problem(const Setting& setting) const
         if (length > 0.0 && (at < 0.0 || at > length))
             return QString("Must lie inside the domain, 0 to %1 m.").arg(length);
     }
+    if (setting.key == "mesh.file" && usesMeshFile())
+        return m_mesh.problem;
     const bool hasShape = !is3D() && ShapeMesher::hasShape(toConfig());
     if (setting.key == "solver.convection_scheme")
     {
@@ -325,9 +466,9 @@ QString CaseDocument::problem(const Setting& setting) const
     if (setting.key == "heat.enabled" && hasHeat()
         && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) != 0)
     {
-        bool given = false;
-        for (const char* object : THERMAL_OBJECTS)
-            given = given || givenTemperature(object).has_value();
+        bool given = givenTemperature("shape").has_value();
+        for (const QString& side : sides())
+            given = given || givenTemperature(side).has_value();
         if (!given)
             return "Give at least one wall or inlet a temperature. Otherwise a steady run has "
                    "no answer.";
@@ -363,7 +504,7 @@ QString CaseDocument::problem(const Setting& setting) const
 std::vector<Problem> CaseDocument::problems() const
 {
     std::vector<Problem> found;
-    for (const Setting& s : SettingsTable::settings())
+    for (const Setting& s : settings())
     {
         const QString message = problem(s);
         if (!message.isEmpty())
@@ -406,7 +547,7 @@ QString CaseDocument::label(const Setting& setting) const
     if (setting.key == "section.position")
         return value("section.axis") == "horizontal" ? "At y" : "At x";
     if (setting.key.endsWith(".value_x")
-        && parseType(value("bc." + setting.objectId + ".type")) == BoundaryType::PARABOLIC_INLET)
+        && parseType(value("bc." + sideOf(setting.key) + ".type")) == BoundaryType::PARABOLIC_INLET)
         return "Mean speed";
     return setting.label;
 }
@@ -414,6 +555,8 @@ QString CaseDocument::label(const Setting& setting) const
 QString CaseDocument::objectName(const SettingObject& object) const
 {
     if (object.side.isEmpty())
+        return object.name;
+    if (object.id.startsWith("patch:"))
         return object.name;
     const auto type = parseType(value("bc." + object.side + ".type"));
     if (!type)
@@ -452,7 +595,7 @@ QString CaseDocument::objectTag(const SettingObject& object) const
         const double w = is3D() ? number("bc." + object.side + ".value_z") : 0.0;
         return std::hypot(u, v, w) > 0.0 ? "Moving wall" : "Wall";
     }
-    const Setting* setting = SettingsTable::find("bc." + object.side + ".type");
+    const Setting* setting = find("bc." + object.side + ".type");
     for (const Choice& c : setting->choices)
         if (c.value.compare(current, Qt::CaseInsensitive) == 0)
             return c.label;
@@ -469,7 +612,7 @@ double CaseDocument::number(const QString& key) const
 double CaseDocument::largestBoundarySpeed() const
 {
     double speed = 0.0;
-    for (const SideCondition& c : boundaries())
+    for (const SideCondition& c : is3D() ? BoundarySet{} : boundaries())
     {
         if (c.type == BoundaryType::WALL || c.type == BoundaryType::INLET)
             speed = std::max(speed, std::hypot(c.u, c.v));
@@ -477,9 +620,9 @@ double CaseDocument::largestBoundarySpeed() const
             speed = std::max(speed, std::abs(c.u));  // mean speed
     }
     if (is3D())
-        for (const char* side : {"left", "right", "bottom", "top", "back", "front"})
+        for (const QString& side : sides())
         {
-            const QString prefix = QString("bc.") + side + ".";
+            const QString prefix = "bc." + side + ".";
             const auto    type   = parseType(value(prefix + "type"));
             if (type == BoundaryType::WALL || type == BoundaryType::INLET)
                 speed = std::max(speed, std::hypot(number(prefix + "value_x"),
@@ -496,8 +639,10 @@ QString CaseDocument::derived(const QString& key) const
     const double lx = number("mesh.Lx");
     const double ly = number("mesh.Ly");
     const double nu = number("solver.nu");
-    if (!(nx > 0 && ny > 0 && lx > 0 && ly > 0))
+    if (usesMeshFile() ? m_mesh.cells == 0 : !(nx > 0 && ny > 0 && lx > 0 && ly > 0))
         return "–";
+    if (key == "=cells" && usesMeshFile())
+        return QString::number(m_mesh.cells);
     if (key == "=cells")
         return QString::number(static_cast<qint64>(nx * ny * (is3D() ? number("mesh.Nz") : 1.0)));
     if (key == "=aspect")
@@ -516,7 +661,9 @@ QString CaseDocument::derived(const QString& key) const
     {
         double low = number("heat.reference_temperature"), high = low;
         bool   first = true;
-        for (const char* object : THERMAL_OBJECTS)
+        std::vector<QString> objects = sides();
+        objects.emplace_back("shape");
+        for (const QString& object : objects)
             if (const auto given = givenTemperature(object))
             {
                 low   = first ? *given : std::min(low, *given);
@@ -534,7 +681,10 @@ QString CaseDocument::derived(const QString& key) const
 
 double CaseDocument::characteristicSize() const
 {
-    const std::vector<Eigen::Vector2d> outline = shapeOutline();
+    if (usesMeshFile())
+        return m_mesh.surface ? m_mesh.surface->characteristicSize() : 0.0;
+    const std::vector<Eigen::Vector2d> outline = is3D() ? std::vector<Eigen::Vector2d>{}
+                                                        : shapeOutline();
     double low = 0.0, high = number("mesh.Ly");
     for (std::size_t k = 0; k < outline.size(); ++k)
     {
@@ -563,7 +713,7 @@ bool CaseDocument::usesUnstructured() const
 
 std::optional<double> CaseDocument::givenTemperature(const QString& object) const
 {
-    const Setting* setting = SettingsTable::find("bc." + object + ".temperature");
+    const Setting* setting = find("bc." + object + ".temperature");
     return setting && isVisible(*setting) ? std::optional(number(setting->key)) : std::nullopt;
 }
 
@@ -633,7 +783,7 @@ Config CaseDocument::toConfig() const
     }
     for (const auto& [key, value] : m_edits)
     {
-        const Setting* setting = SettingsTable::find(key);
+        const Setting* setting = find(key);
         // An invalid value in a field the boundary type ignores must not reach the solver.
         const bool ignored = setting && !isVisible(*setting)
                              && !SettingsTable::validate(*setting, value).isEmpty();
@@ -642,11 +792,9 @@ Config CaseDocument::toConfig() const
         else if (ignored && m_entries.contains(key.toStdString()))
             config.set<std::string>(key.toStdString(), m_entries.at(key.toStdString()));
     }
-    // An outline may lie beside its case file.
-    const QString outline = value("shape.file");
-    const QFileInfo beside(QFileInfo(m_path).dir(), outline);
-    if (!outline.isEmpty() && !QFileInfo::exists(outline) && beside.exists())
-        config.set<std::string>("shape.file", beside.absoluteFilePath().toStdString());
+    for (const char* key : {"shape.file", "mesh.file"})
+        if (const QString file = value(key).trimmed(); resolved(file) != file)
+            config.set<std::string>(key, resolved(file).toStdString());
     return config;
 }
 

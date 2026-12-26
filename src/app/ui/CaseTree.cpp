@@ -3,6 +3,7 @@
 #include "ui/Style.hpp"
 
 #include <QPainter>
+#include <QSignalBlocker>
 #include <QStyledItemDelegate>
 
 namespace
@@ -121,20 +122,7 @@ CaseTree::CaseTree(QWidget* parent) : QTreeWidget(parent)
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     setItemDelegate(makeOwned<RowDelegate>(this));
     setAccessibleName("Case tree");
-
-    QTreeWidgetItem* group = nullptr;
-    for (const SettingObject& object : SettingsTable::objects())
-    {
-        if (!group || group->text(0) != object.group)
-        {
-            group = makeOwned<QTreeWidgetItem>(this, QStringList{object.group});
-            group->setFlags(Qt::ItemIsEnabled);
-            group->setExpanded(true);
-        }
-        auto* item = makeOwned<QTreeWidgetItem>(group, QStringList{object.name});
-        item->setData(0, ID, object.id);
-        item->setData(0, ICON, object.icon);
-    }
+    build(CaseDocument());
 
     connect(this, &QTreeWidget::itemClicked, this, [](QTreeWidgetItem* item) {
         if (!item->parent())
@@ -160,22 +148,61 @@ void CaseTree::paintEvent(QPaintEvent* event)
                      "Nothing matches. Clear the filter to see the whole case.");
 }
 
+void CaseTree::build(const CaseDocument& document)
+{
+    QStringList ids;
+    for (const SettingObject& object : document.objects())
+        ids << object.id;
+    if (ids == m_ids)
+        return;
+    m_ids = ids;
+    const QString selected =
+        currentItem() ? currentItem()->data(0, ID).toString() : QString();
+    QStringList closed;
+    for (int g = 0; g < topLevelItemCount(); ++g)
+        if (!topLevelItem(g)->isExpanded())
+            closed << topLevelItem(g)->text(0);
+    {
+        const QSignalBlocker quiet(this);
+        clear();
+        QTreeWidgetItem* group = nullptr;
+        for (const SettingObject& object : document.objects())
+        {
+            if (!group || group->text(0) != object.group)
+            {
+                group = makeOwned<QTreeWidgetItem>(this, QStringList{object.group});
+                group->setFlags(Qt::ItemIsEnabled);
+                group->setExpanded(!closed.contains(object.group));
+            }
+            auto* item = makeOwned<QTreeWidgetItem>(group, QStringList{object.name});
+            item->setData(0, ID, object.id);
+            item->setData(0, ICON, object.icon);
+            if (object.id == selected)
+                setCurrentItem(item);
+        }
+    }
+    // The side of another mesh may be gone.
+    if (!selected.isEmpty() && !currentItem())
+        select("domain");
+}
+
 void CaseTree::refresh(const CaseDocument& document)
 {
+    build(document);
     for (int g = 0; g < topLevelItemCount(); ++g)
     {
         for (int k = 0; k < topLevelItem(g)->childCount(); ++k)
         {
             QTreeWidgetItem* item = topLevelItem(g)->child(k);
             const QString id      = item->data(0, ID).toString();
-            for (const SettingObject& object : SettingsTable::objects())
+            for (const SettingObject& object : document.objects())
             {
                 if (object.id != id)
                     continue;
                 bool fix     = false;
                 bool edited  = false;
                 QString text = document.objectName(object);
-                for (const Setting& s : SettingsTable::settings())
+                for (const Setting& s : document.settings())
                 {
                     if (s.objectId != id)
                         continue;

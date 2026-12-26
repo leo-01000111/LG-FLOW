@@ -3,11 +3,14 @@
 #include "core/FlowGrid.hpp"
 #include "core/Section.hpp"
 #include "core/SettingsTable.hpp"
+#include "core/VolumeSurface.hpp"
 #include "utils/Config.hpp"
 
 #include <QString>
 #include <Eigen/Dense>
+#include <functional>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -47,6 +50,15 @@ public:
 
     /** @brief File last loaded or saved. */
     [[nodiscard]] QString path() const;
+
+    /** @brief Tree objects of this case: those of the table, and the sides of a mesh file. */
+    [[nodiscard]] std::vector<std::reference_wrapper<const SettingObject>> objects() const;
+
+    /** @brief Settings of this case, in the order of objects(). They stay where they are. */
+    [[nodiscard]] std::vector<std::reference_wrapper<const Setting>> settings() const;
+
+    /** @brief The setting with a key, also of a side of the mesh file; else nullptr. */
+    [[nodiscard]] const Setting* find(const QString& key) const;
 
     /** @brief Current value: edit, else file, else table default. Derived rows are computed. */
     [[nodiscard]] QString value(const QString& key) const;
@@ -120,19 +132,36 @@ public:
     /** @brief True for a case in three dimensions. */
     [[nodiscard]] bool is3D() const;
 
+    /** @brief True for a 3D case that names a mesh file, readable or not. */
+    [[nodiscard]] bool usesMeshFile() const;
+
+    /** @brief The outside of a 3D case: the box or the mesh file. Null in 2D or without one. */
+    [[nodiscard]] std::shared_ptr<const VolumeSurface> surface() const;
+
+    /** @brief Number of cells of the mesh file; 0 without one. */
+    [[nodiscard]] int meshFileCells() const;
+
+    /** @brief Length in the Reynolds number: the height of the shape, or of the domain without one.
+     *  In a mesh file the longest side of the body [m]. */
+    [[nodiscard]] double characteristicSize() const;
+
     /** @brief True if the case solves for the temperature. */
     [[nodiscard]] bool hasHeat() const;
 
 private:
     [[nodiscard]] double number(const QString& key) const;
-    /// Height of the shape, or of the domain without one [m].
-    [[nodiscard]] double characteristicSize() const;
     /// The unstructured solver runs this case: it is 3D, or has a shape, heat or turbulence.
     [[nodiscard]] bool usesUnstructured() const;
     /// Given temperature of a side or the shape; none where it is not given.
     [[nodiscard]] std::optional<double> givenTemperature(const QString& object) const;
     [[nodiscard]] QString defaultValue(const Setting& setting) const;
     [[nodiscard]] QString derived(const QString& key) const;
+    /// Names of the boundaries of the case, without the shape.
+    [[nodiscard]] std::vector<QString> sides() const;
+    /// Path of a file named in the case, which may lie beside it.
+    [[nodiscard]] QString resolved(const QString& file) const;
+    /// Reads the mesh file if the case names another one now, or it has changed.
+    void refreshMesh();
     /** @brief Key under which the file holds a setting (bc.side.value is an alias). */
     [[nodiscard]] std::string fileKey(const std::string& key) const;
 
@@ -141,4 +170,15 @@ private:
     std::map<std::string, std::string> m_entries;  ///< Keys in the file, last one wins.
     std::map<QString, QString>         m_edits;
     std::map<QString, QString>         m_view;  ///< View settings that differ from default.
+
+    /// What the app needs of a mesh file.
+    struct MeshFile
+    {
+        QString                              stamp;    ///< Path, size and time; empty if none.
+        QString                              problem;  ///< Why it cannot be used.
+        std::shared_ptr<const VolumeSurface> surface;
+        std::vector<QString>                 patches;
+        int                                  cells{0};
+    };
+    MeshFile m_mesh;
 };

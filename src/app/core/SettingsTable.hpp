@@ -45,7 +45,7 @@ struct SettingObject
     QString group;        ///< Tree heading.
     QString name;
     QString description;
-    QString side;         ///< Boundary patch name (left, right, bottom, top, back, front) or empty.
+    QString side;         ///< Boundary patch name or empty.
     QString icon;         ///< Icon name understood by the UI.
 };
 
@@ -71,6 +71,20 @@ public:
      * @return The row, or nullptr when the table has no such key.
      */
     [[nodiscard]] static const Setting* find(const QString& key);
+
+    /** @brief A side of a mesh file: its tree entry and its settings. */
+    struct Patch
+    {
+        SettingObject        object;
+        std::vector<Setting> settings;
+    };
+
+    /**
+     * @brief The rows of a side that only a mesh file has. For the thread of the window.
+     * @param name Name of the patch, not one of the sides in objects().
+     * @return Rows that stay where they are until the program ends.
+     */
+    [[nodiscard]] static const Patch& patch(const QString& name);
 
     /**
      * @brief Checks one value against the type, range and choices of a setting.

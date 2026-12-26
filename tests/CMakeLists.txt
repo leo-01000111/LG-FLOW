@@ -68,6 +68,7 @@ if(TARGET lgflow_app_core)
         test_app_console.cpp
         test_app_flow_grid.cpp
         test_app_section.cpp
+        test_app_volume_surface.cpp
         test_app_settings_table.cpp
         test_app_solver_worker.cpp
     )

@@ -29,7 +29,7 @@ void MainWindow::seal()
 void MainWindow::recorded(const EditStep& step)
 {
     m_dock->echo(step.key + " = " + step.after);
-    if (const Setting* setting = SettingsTable::find(step.key))
+    if (const Setting* setting = m_document.find(step.key))
         if (const QString problem = m_document.problem(*setting); !problem.isEmpty())
             m_dock->warn(m_document.label(*setting) + ": " + problem);
 }
@@ -42,7 +42,7 @@ void MainWindow::setSetting(const QString& key, const QString& value)
 
 void MainWindow::apply(const QString& key, const QString& value)
 {
-    if (const Setting* setting = SettingsTable::find(key))
+    if (const Setting* setting = m_document.find(key))
         selectObject(setting->objectId);
     m_document.setValue(key, value);
     documentChanged();
@@ -71,7 +71,7 @@ void MainWindow::redo()
 
 void MainWindow::showSetting(const QString& key)
 {
-    if (const Setting* setting = SettingsTable::find(key))
+    if (const Setting* setting = m_document.find(key))
     {
         m_formToggle->setChecked(true);
         selectObject(setting->objectId);
@@ -149,7 +149,7 @@ std::vector<SearchEntry> MainWindow::searchEntries()
                            }});
     }
 
-    for (const SettingObject& object : SettingsTable::objects())
+    for (const SettingObject& object : m_document.objects())
     {
         if (!m_document.isShown(object))
             continue;
@@ -159,12 +159,12 @@ std::vector<SearchEntry> MainWindow::searchEntries()
                            [this, id] { selectObject(id); }});
     }
 
-    for (const Setting& setting : SettingsTable::settings())
+    for (const Setting& setting : m_document.settings())
     {
         if (setting.type == SettingType::DERIVED || !m_document.isVisible(setting))
             continue;
         QString owner;
-        for (const SettingObject& object : SettingsTable::objects())
+        for (const SettingObject& object : m_document.objects())
             if (object.id == setting.objectId)
                 owner = m_document.objectName(object);
         QString value = m_document.value(setting.key);

@@ -3,6 +3,7 @@
 #include "ui/Style.hpp"
 #include "ui/Widgets.hpp"
 
+#include <QApplication>
 #include <QButtonGroup>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -10,6 +11,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSlider>
 #include <QVBoxLayout>
 #include <QWheelEvent>
@@ -43,7 +45,8 @@ VolumeView::VolumeView(QWidget* parent) : QWidget(parent)
     m_canvas->setCursor(Qt::OpenHandCursor);
     m_canvas->setAccessibleName("Flow in 3D");
     m_canvas->setAccessibleDescription("Arrow keys turn the view, plus and minus zoom, "
-                                       "and 0 goes back to the start.");
+                                       "and 0 goes back to the start. A click selects "
+                                       "a side.");
     m_canvas->installEventFilter(this);
     layout->addWidget(m_canvas, 1);
 
@@ -66,6 +69,7 @@ VolumeView::VolumeView(QWidget* parent) : QWidget(parent)
         row->addWidget(b);
         connect(b, &QPushButton::clicked, this, [this, axis] {
             m_axis = axis;
+            sliceBody();
             placeSlice();
         });
     }
@@ -88,7 +92,8 @@ VolumeView::VolumeView(QWidget* parent) : QWidget(parent)
 
 double VolumeView::slicePosition() const
 {
-    return m_size[static_cast<std::size_t>(m_axis)] * m_slider->value() / SLIDER_STEPS;
+    return m_low[static_cast<std::size_t>(m_axis)]
+           + m_size[static_cast<std::size_t>(m_axis)] * m_slider->value() / SLIDER_STEPS;
 }
 
 void VolumeView::placeSlice()
@@ -104,12 +109,49 @@ void VolumeView::redraw()
     m_canvas->update();
 }
 
-void VolumeView::setBox(const std::array<double, 3>& size)
+void VolumeView::setDomain(std::shared_ptr<const VolumeSurface> surface)
 {
-    std::transform(size.begin(), size.end(), m_size.begin(),
-                   [](double length) { return length > 0.0 ? length : 1.0; });
-    m_scene.setBox(m_size);
+    if (!surface)
+        surface = std::make_shared<const VolumeSurface>(VolumeSurface::box({1.0, 1.0, 1.0}));
+    const Eigen::Vector3d size = surface->size();
+    const std::array<double, 3> lowBefore = m_low, sizeBefore = m_size;
+    m_low  = {surface->low().x(), surface->low().y(), surface->low().z()};
+    m_size = {size.x(), size.y(), size.z()};
+    m_surface = surface;
+    m_scene.setDomain(std::move(surface));
+    if (m_low != lowBefore || m_size != sizeBefore)
+        sliceBody();
     placeSlice();
+}
+
+void VolumeView::sliceBody()
+{
+    const auto body = m_surface ? m_surface->bodyBox() : std::nullopt;
+    if (!body)
+        return;
+    const auto   axis   = static_cast<std::size_t>(m_axis);
+    const auto   k      = static_cast<Eigen::Index>(m_axis);
+    const double middle = 0.5 * (body->first[k] + body->second[k]);
+    const QSignalBlocker quiet(m_slider);
+    m_slider->setValue(static_cast<int>(
+        std::lround(SLIDER_STEPS * (middle - m_low[axis]) / std::max(m_size[axis], 1e-300))));
+}
+
+QString VolumeView::sideAt(const QPointF& point) const
+{
+    if (!m_surface || m_canvas->height() <= 0)
+        return {};
+    // Away from the middle of the picture, over its height, up is positive.
+    const QPointF away = (point - QPointF(m_canvas->width(), m_canvas->height()) / 2.0)
+                         / m_canvas->height();
+    const auto [from, direction] = m_scene.lineOfSight({away.x(), -away.y()});
+    const std::vector<std::string> hits = m_surface->hits(from, direction);
+    if (hits.empty())
+        return {};
+    // A second click takes the side behind the selected one.
+    const auto selected = std::find(hits.begin(), hits.end(), m_side.toStdString());
+    const auto next     = selected == hits.end() ? hits.begin() : std::next(selected);
+    return QString::fromStdString(next == hits.end() ? hits.front() : *next);
 }
 
 void VolumeView::setResult(std::shared_ptr<const VolumeResult> result)
@@ -140,6 +182,7 @@ void VolumeView::setMesh(bool on)
 
 void VolumeView::setSide(const QString& side)
 {
+    m_side = side;
     m_scene.setSide(side);
     redraw();
 }
@@ -165,18 +208,29 @@ bool VolumeView::eventFilter(QObject* watched, QEvent* event)
         break;
     case QEvent::MouseButtonPress:
         m_pressed = static_cast<QMouseEvent*>(event)->position();
+        m_clickAt = m_pressed;
+        m_isClick = static_cast<QMouseEvent*>(event)->button() == Qt::LeftButton;
         m_canvas->setCursor(Qt::ClosedHandCursor);
         return false;  // the click still gives the focus
     case QEvent::MouseButtonRelease:
         m_canvas->setCursor(Qt::OpenHandCursor);
+        if (m_isClick)
+            if (const QString side = sideAt(m_clickAt); !side.isEmpty())
+                emit sideClicked(side);
+        m_isClick = false;
         return true;
     case QEvent::MouseButtonDblClick:
+        m_isClick = false;
         m_scene.resetView();
         redraw();
         return true;
     case QEvent::MouseMove:
     {
         const auto*   mouse = static_cast<QMouseEvent*>(event);
+        if (m_isClick
+            && (mouse->position() - m_clickAt).manhattanLength() < QApplication::startDragDistance())
+            return true;
+        m_isClick           = false;
         const QPointF by    = mouse->position() - m_pressed;
         m_pressed           = mouse->position();
         const bool shift    = mouse->modifiers().testFlag(Qt::ShiftModifier);

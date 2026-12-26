@@ -31,8 +31,11 @@ public:
     /** @brief Overlays another result on the section plot; nullptr removes it. */
     void setCompare(const SnapshotPtr& snapshot, const QString& name);
 
-    /** @brief Depth of a 3D domain [m]; 0 for a 2D case. Call before setGeometryPreview(). */
-    void setDepth(double depth);
+    /**
+     * @brief Whether the open case is 3D, and what it looks like from outside.
+     * @param surface nullptr in 2D, or while the domain is unknown.
+     */
+    void setVolume(bool volume, std::shared_ptr<const VolumeSurface> surface);
 
     /** @brief Domain to draw while there is no result. */
     void setGeometryPreview(double lx, double ly, int nx, int ny);
@@ -101,7 +104,8 @@ private:
     QPushButton* m_vorticityButton{nullptr};
     std::vector<QCheckBox*> m_flatToggles;    ///< Only for the 2D view.
     QCheckBox*   m_sectionToggle{nullptr};
-    double       m_depth{0.0};
+    bool         m_isVolume{false};
+    std::shared_ptr<const VolumeSurface> m_volumeCase;  ///< Outside of the open case, if 3D.
     SnapshotPtr  m_snapshot;
     QWidget*     m_toggles{nullptr};
     QWidget*     m_sectionBar{nullptr};

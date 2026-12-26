@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <limits>
+#include <map>
 
 namespace
 {
@@ -56,11 +57,59 @@ Setting view(Setting setting)
     return setting;
 }
 
+/// @param object Tree entry that shows the rows. @param solid Heat can also go into a body.
+void addThermal(std::vector<Setting>& rows, const QString& side, const QString& object, bool solid)
+{
+    const QString prefix = "bc." + side + ".";
+    std::vector<Choice> kinds{{"insulated", "Insulation"},
+                              {"temperature", "Temperature"},
+                              {"heat_flux", "Heat flux"}};
+    if (solid)
+        kinds.push_back({"solid", "Solid inside"});
+    rows.push_back(choice(prefix + "thermal", object, "Heat", "Wall has", "insulated", kinds,
+                          solid
+                              ? "Insulation lets no heat through. With a solid inside, heat "
+                                "is conducted through the shape."
+                              : "Insulation lets no heat through. Otherwise give the "
+                                "temperature of the wall or the heat flux."));
+    rows.push_back(real(prefix + "temperature", object, "Heat", "Temperature", "K", "293.15",
+                        -UNBOUNDED, UNBOUNDED, false,
+                        "Temperature of the wall, or of the fluid that comes in."));
+    rows.push_back(real(prefix + "heat_flux", object, "Heat", "Heat flux", "W/m²", "0",
+                        -UNBOUNDED, UNBOUNDED, false,
+                        "Heat into the fluid. Negative cools it."));
+}
+
+/// The condition of a side and what it has to do with heat.
+void addSide(std::vector<Setting>& rows, const QString& side, const QString& object)
+{
+    const std::vector<Choice> types{{"WALL", "Wall"},
+                                    {"INLET", "Inlet"},
+                                    {"PARABOLIC_INLET", "Parabolic inlet"},
+                                    {"OUTLET", "Outlet"},
+                                    {"SYMMETRY", "Symmetry"},
+                                    {"", "Not set"}};
+    const QString prefix = "bc." + side + ".";
+    rows.push_back(choice(prefix + "type", object, "Condition", "Type", "", types,
+                          "A wall holds the fluid at the wall speed. An inlet prescribes "
+                          "the velocity. An outlet fixes the pressure at zero."));
+    rows.push_back(real(prefix + "value_x", object, "Condition", "Horizontal speed", "m/s", "0",
+                        -UNBOUNDED, UNBOUNDED, false, "Velocity in x on this boundary."));
+    rows.push_back(real(prefix + "value_y", object, "Condition", "Vertical speed", "m/s", "0",
+                        -UNBOUNDED, UNBOUNDED, false, "Velocity in y on this boundary."));
+    rows.push_back(real(prefix + "value_z", object, "Condition", "Speed to the front", "m/s", "0",
+                        -UNBOUNDED, UNBOUNDED, false, "Velocity in z on this boundary."));
+    addThermal(rows, side, object, false);
+}
+
 std::vector<Setting> buildSettings()
 {
     std::vector<Setting> rows{
         choice("mesh.dimensions", "domain", "Size", "Dimensions", "2", {{"2", "2D"}, {"3", "3D"}},
-               "3D adds a depth and two more sides. Laminar flow only, for now."),
+               "3D adds a depth and two more sides, or runs on a mesh file."),
+        text("mesh.file", "mesh", "From a file", "Mesh file", "",
+             "A 3D mesh from Gmsh, saved as version 2 ASCII. Its size, cells and sides replace "
+             "those of the box. Leave it empty for a box."),
         positive("mesh.Lx", "domain", "Size", "Width", "m", "1", "Length of the domain in x."),
         positive("mesh.Ly", "domain", "Size", "Height", "m", "1", "Length of the domain in y."),
         positive("mesh.Lz", "domain", "Size", "Depth", "m", "1", "Length of the domain in z."),
@@ -147,27 +196,7 @@ std::vector<Setting> buildSettings()
                 "temperature difference and the height of the domain, or of the shape if there is "
                 "one."),
     };
-    const auto addThermal = [&rows](const QString& object) {
-        const QString prefix = "bc." + object + ".";
-        std::vector<Choice> kinds{{"insulated", "Insulation"},
-                                  {"temperature", "Temperature"},
-                                  {"heat_flux", "Heat flux"}};
-        if (object == "shape")
-            kinds.push_back({"solid", "Solid inside"});
-        rows.push_back(choice(prefix + "thermal", object, "Heat", "Wall has", "insulated", kinds,
-                              object == "shape"
-                                  ? "Insulation lets no heat through. With a solid inside, heat "
-                                    "is conducted through the shape."
-                                  : "Insulation lets no heat through. Otherwise give the "
-                                    "temperature of the wall or the heat flux."));
-        rows.push_back(real(prefix + "temperature", object, "Heat", "Temperature", "K", "293.15",
-                            -UNBOUNDED, UNBOUNDED, false,
-                            "Temperature of the wall, or of the fluid that comes in."));
-        rows.push_back(real(prefix + "heat_flux", object, "Heat", "Heat flux", "W/m²", "0",
-                            -UNBOUNDED, UNBOUNDED, false,
-                            "Heat into the fluid. Negative cools it."));
-    };
-    addThermal("shape");
+    addThermal(rows, "shape", "shape", true);
     rows.push_back(positive("solid.conductivity", "shape", "Heat", "Conductivity", "W/(m·K)", "1",
                             "Thermal conductivity of the solid. Steel has about 50, wood 0.15."));
     rows.push_back(positive("solid.density", "shape", "Heat", "Density", "kg/m³", "1",
@@ -178,27 +207,8 @@ std::vector<Setting> buildSettings()
                         -UNBOUNDED, UNBOUNDED, false,
                         "Heat made inside the solid, for example by a chip."));
 
-    const std::vector<Choice> types{{"WALL", "Wall"},
-                                    {"INLET", "Inlet"},
-                                    {"PARABOLIC_INLET", "Parabolic inlet"},
-                                    {"OUTLET", "Outlet"},
-                                    {"SYMMETRY", "Symmetry"},
-                                    {"", "Not set"}};
-    for (const QString& side : {QString("top"), QString("left"), QString("right"),
-                                QString("bottom"), QString("back"), QString("front")})
-    {
-        const QString prefix = "bc." + side + ".";
-        rows.push_back(choice(prefix + "type", side, "Condition", "Type", "", types,
-                              "A wall holds the fluid at the wall speed. An inlet prescribes "
-                              "the velocity. An outlet fixes the pressure at zero."));
-        rows.push_back(real(prefix + "value_x", side, "Condition", "Horizontal speed", "m/s", "0",
-                            -UNBOUNDED, UNBOUNDED, false, "Velocity in x on this boundary."));
-        rows.push_back(real(prefix + "value_y", side, "Condition", "Vertical speed", "m/s", "0",
-                            -UNBOUNDED, UNBOUNDED, false, "Velocity in y on this boundary."));
-        rows.push_back(real(prefix + "value_z", side, "Condition", "Speed to the front", "m/s", "0",
-                            -UNBOUNDED, UNBOUNDED, false, "Velocity in z on this boundary."));
-        addThermal(side);
-    }
+    for (const char* side : {"top", "left", "right", "bottom", "back", "front"})
+        addSide(rows, side, side);
 
     const std::vector<Setting> solution{
         choice("solver.convection_scheme", "schemes", "Convection", "Velocity", "upwind",
@@ -272,7 +282,7 @@ std::vector<Setting> buildSettings()
 const std::vector<SettingObject>& SettingsTable::objects()
 {
     static const std::vector<SettingObject> table{
-        {"domain", "Geometry and mesh", "Domain", "A rectangle filled with fluid.", "", "domain"},
+        {"domain", "Geometry and mesh", "Domain", "The space filled with fluid.", "", "domain"},
         {"mesh", "Geometry and mesh", "Mesh", "The cells the flow is computed on.", "", "mesh"},
         {"shape", "Geometry and mesh", "Shape", "A solid body in the domain.", "", "shape"},
         {"fluid", "Physics", "Fluid", "Incompressible, with constant properties.", "",
@@ -304,6 +314,20 @@ const std::vector<Setting>& SettingsTable::settings()
 {
     static const std::vector<Setting> table = buildSettings();
     return table;
+}
+
+const SettingsTable::Patch& SettingsTable::patch(const QString& name)
+{
+    static std::map<QString, Patch> known;
+    const auto [entry, added] = known.try_emplace(name);
+    if (added)
+    {
+        // A patch may be called like another tree entry, for example "shape".
+        const QString id     = "patch:" + name;
+        entry->second.object = {id, "Boundaries", name, "A side of the mesh file.", name, "shape"};
+        addSide(entry->second.settings, name, id);
+    }
+    return entry->second;
 }
 
 const Setting* SettingsTable::find(const QString& key)

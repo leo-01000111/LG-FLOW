@@ -119,18 +119,17 @@ void SolverWorker::run(const RunRequest& request)
     {
         if (VolumeNavierStokesSolver::isNeeded(request.config))
         {
-            if (request.config.has("mesh.file"))
-                throw std::invalid_argument("The app only runs 3D boxes so far. Run this case, "
-                                            "which has a mesh file, with lgflow.");
             VolumeNavierStokesSolver solver(request.config);
             solver.initialize();
             const auto mesh      = std::make_shared<const VolumeMesh>(solver.mesh());
+            const auto surface   = std::make_shared<const VolumeSurface>(*mesh);
             const bool transient = solver.isTransient();
             runLoop(
                 *this, request, solver, step, log,
                 [&](FlowSnapshot& snapshot) {
                     auto result  = std::make_shared<VolumeResult>();
                     result->mesh = mesh;
+                    result->surface = surface;
                     for (int c = 0; c < solver.mesh().numCells(); ++c)
                     {
                         const Eigen::Vector3d& velocity = solver.velocity()[CellId{c}];
@@ -152,7 +151,7 @@ void SolverWorker::run(const RunRequest& request)
                     snapshot.volume = std::move(result);
                     snapshot.lx     = request.lx;
                     snapshot.ly     = request.ly;
-                    snapshot.size   = request.ly;
+                    snapshot.size   = request.size;
                 },
                 [&] {
                     if (transient)

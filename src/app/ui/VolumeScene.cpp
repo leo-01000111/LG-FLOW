@@ -15,7 +15,6 @@
 #include <vtkOutlineSource.h>
 #include <vtkOutputWindow.h>
 #include <vtkPlane.h>
-#include <vtkPlaneSource.h>
 #include <vtkPointData.h>
 #include <vtkPoints.h>
 #include <vtkPolyData.h>
@@ -41,6 +40,8 @@ constexpr int    SEEDS       = 4;       ///< Streamline starts along each axis. 
 constexpr double LINE        = 0.6;     ///< Longest streamline each way, over the diagonal.
 constexpr double TUBE        = 0.0022;  ///< Radius of a streamline over the diagonal.
 constexpr double START_RIGHT = -30.0, START_UP = 22.0;  ///< First look at the box [degrees].
+constexpr double BODY_SEEDS  = 0.35;    ///< How far around a body streamlines start, over its size.
+constexpr double SHELL_OPACITY = 0.12, SIDE_OPACITY = 0.2, BODY_OPACITY = 0.55;
 constexpr double STEEPEST    = 89.0;    ///< Straight above, left and right are not defined.
 
 void setColour(vtkProperty& property, const QColor& colour)
@@ -54,6 +55,21 @@ int vtkTypeOf(std::size_t nodes)
                                                                           : VTK_HEXAHEDRON;
 }
 
+void addTriangles(vtkCellArray& to, const VolumeSurface::Side& side)
+{
+    for (const auto& [a, b, c] : side.triangles)
+    {
+        const std::array<vtkIdType, 3> corners{a, b, c};
+        to.InsertNextCell(3, corners.data());
+    }
+}
+
+/// Fields that a wall has a value of. The fluid has the speed of the wall there.
+bool showsOnBody(FieldKind field)
+{
+    return field == FieldKind::PRESSURE || field == FieldKind::TEMPERATURE;
+}
+
 bool isSigned(FieldKind field)
 {
     return field == FieldKind::U || field == FieldKind::V || field == FieldKind::W;
@@ -62,7 +78,8 @@ bool isSigned(FieldKind field)
 
 struct VolumeScene::Parts
 {
-    std::array<double, 3>               size{1.0, 1.0, 1.0};
+    std::array<double, 3>               corner{0.0, 0.0, 0.0}, size{1.0, 1.0, 1.0};
+    std::shared_ptr<const VolumeSurface> surface;
     std::shared_ptr<const VolumeResult> result;
     FieldKind                           field{FieldKind::SPEED};
     double                              low{0.0}, high{1.0};
@@ -88,17 +105,26 @@ struct VolumeScene::Parts
     vtkNew<vtkTubeFilter>     tubes;
     vtkNew<vtkPolyDataMapper> streamMapper;
     vtkNew<vtkActor>          streamActor;
-    vtkNew<vtkPlaneSource>    side;
+    vtkNew<vtkPolyData>       side;    ///< The selected one.
+    vtkNew<vtkPolyData>       body;    ///< Everything the fluid flows around.
+    vtkNew<vtkPolyDataMapper> bodyMapper;
+    vtkNew<vtkActor>          bodyActor;
+    vtkNew<vtkPolyData>       shell;   ///< Curved sides around the fluid.
+    vtkNew<vtkPolyDataMapper> shellMapper;
+    vtkNew<vtkActor>          shellActor;
     vtkNew<vtkPolyDataMapper> sideMapper;
     vtkNew<vtkActor>          sideActor;
     vtkNew<vtkRenderer>       renderer;
     vtkNew<vtkRenderWindow>   window;
     bool                      streamlines{true};
+    bool                      placed{false};  ///< The camera has seen a domain.
+    QString                   sideName;
     std::optional<bool>       supported;  ///< The graphics driver is good enough.
 
     [[nodiscard]] double diagonal() const { return std::hypot(size[0], size[1], size[2]); }
 
     void loadMesh(const VolumeMesh& mesh);
+    void loadSurface();
     void loadFields();
     void loadValues();
     void placeSeeds();
@@ -126,6 +152,26 @@ void VolumeScene::Parts::loadMesh(const VolumeMesh& mesh)
     }
     grid->GetPointData()->SetVectors(velocity);
     grid->GetPointData()->SetScalars(values);
+}
+
+/// The sides as polygons, all on the same points.
+void VolumeScene::Parts::loadSurface()
+{
+    vtkNew<vtkPoints> points;
+    points->SetDataTypeToDouble();
+    for (const Eigen::Vector3d& p : surface->points())
+        points->InsertNextPoint(p.data());
+    vtkNew<vtkCellArray> bodies, shells;
+    for (const VolumeSurface::Side& s : surface->sides())
+        if (s.kind != VolumeSurface::Kind::FLAT)
+            addTriangles(s.kind == VolumeSurface::Kind::BODY ? *bodies : *shells, s);
+    for (vtkPolyData* part : {body.Get(), shell.Get(), side.Get()})
+    {
+        part->Initialize();
+        part->SetPoints(points);
+    }
+    body->SetPolys(bodies);
+    shell->SetPolys(shells);
 }
 
 /// Values at the nodes: the mean of the cells around each.
@@ -205,11 +251,21 @@ void VolumeScene::Parts::loadValues()
 void VolumeScene::Parts::placeSeeds()
 {
     vtkNew<vtkPoints> points;
-    const auto at = [](int k, double length) { return length * (k + 0.5) / SEEDS; };
+    // Around a body rather than all over a domain that may be much larger.
+    std::array<double, 3> from = corner, over = size;
+    if (const auto inner = surface->bodyBox())
+        for (std::size_t axis = 0; axis < 3; ++axis)
+        {
+            const auto   k      = static_cast<Eigen::Index>(axis);
+            const double margin = BODY_SEEDS * (inner->second - inner->first).maxCoeff();
+            from[axis] = std::max(corner[axis], inner->first[k] - margin);
+            over[axis] = std::min(corner[axis] + size[axis], inner->second[k] + margin) - from[axis];
+        }
+    const auto at = [&](int k, std::size_t axis) { return from[axis] + over[axis] * (k + 0.5) / SEEDS; };
     for (int i = 0; i < SEEDS; ++i)
         for (int j = 0; j < SEEDS; ++j)
             for (int k = 0; k < SEEDS; ++k)
-                points->InsertNextPoint(at(i, size[0]), at(j, size[1]), at(k, size[2]));
+                points->InsertNextPoint(at(i, 0), at(j, 1), at(k, 2));
     seeds->SetPoints(points);
     tracer->SetMaximumPropagation(LINE * diagonal());
     tubes->SetRadius(TUBE * diagonal());
@@ -264,14 +320,24 @@ VolumeScene::VolumeScene() : m_parts(std::make_unique<Parts>())
     p.streamActor->GetProperty()->SetAmbient(0.4);  // keeps the colours close to the bar
     p.streamActor->GetProperty()->SetDiffuse(0.7);
 
-    p.sideMapper->SetInputConnection(p.side->GetOutputPort());
+    p.bodyMapper->SetInputData(p.body);
+    p.bodyMapper->SetLookupTable(p.colours);
+    p.bodyMapper->InterpolateScalarsBeforeMappingOn();
+    p.bodyActor->SetMapper(p.bodyMapper);
+    p.bodyActor->GetProperty()->SetAmbient(0.35);
+    p.bodyActor->GetProperty()->SetDiffuse(0.7);
+    p.shellMapper->SetInputData(p.shell);
+    p.shellMapper->ScalarVisibilityOff();
+    p.shellActor->SetMapper(p.shellMapper);
+    p.shellActor->GetProperty()->SetOpacity(SHELL_OPACITY);
+
+    p.sideMapper->SetInputData(p.side);
+    p.sideMapper->ScalarVisibilityOff();
     p.sideActor->SetMapper(p.sideMapper);
     p.sideActor->GetProperty()->LightingOff();
-    p.sideActor->GetProperty()->SetOpacity(0.2);
-    p.sideActor->VisibilityOff();
 
     for (vtkActor* actor : {p.boxActor.Get(), p.sliceActor.Get(), p.streamActor.Get(),
-                            p.sideActor.Get()})
+                            p.bodyActor.Get(), p.shellActor.Get(), p.sideActor.Get()})
         p.renderer->AddActor(actor);
     // VTK would otherwise open a window of its own for its messages.
     vtkOutputWindow::GetInstance()->SetDisplayModeToNever();
@@ -279,8 +345,7 @@ VolumeScene::VolumeScene() : m_parts(std::make_unique<Parts>())
     p.window->SetShowWindow(false);
     p.window->SetMultiSamples(4);
     p.window->AddRenderer(p.renderer);
-    p.box->SetBounds(0.0, 1.0, 0.0, 1.0, 0.0, 1.0);
-    p.placeSeeds();
+    setDomain(std::make_shared<const VolumeSurface>(VolumeSurface::box({1.0, 1.0, 1.0})));
     resetView();
 }
 
@@ -288,14 +353,25 @@ VolumeScene::~VolumeScene() = default;
 
 bool VolumeScene::isAvailable() { return true; }
 
-void VolumeScene::setBox(const std::array<double, 3>& size)
+void VolumeScene::setDomain(std::shared_ptr<const VolumeSurface> surface)
 {
     Parts& p = *m_parts;
-    if (std::equal(size.begin(), size.end(), p.size.begin(),
-                   [](double a, double b) { return std::abs(a - b) <= 1e-12 * std::abs(b); }))
+    if (surface == p.surface)
         return;
-    p.size = size;
-    p.box->SetBounds(0.0, size[0], 0.0, size[1], 0.0, size[2]);
+    const Eigen::Vector3d low = surface->low(), size = surface->size();
+    const Eigen::Vector3d change = (low - Eigen::Vector3d(p.corner.data())).cwiseAbs()
+                                   + (size - Eigen::Vector3d(p.size.data())).cwiseAbs();
+    const bool moved = change.maxCoeff() > 1e-12 * size.norm();
+    p.surface        = std::move(surface);
+    p.loadSurface();
+    setSide(p.sideName);
+    if (!moved && p.placed)
+        return;
+    p.placed = true;
+    std::copy_n(low.data(), 3, p.corner.begin());
+    std::copy_n(size.data(), 3, p.size.begin());
+    p.box->SetBounds(low.x(), low.x() + size.x(), low.y(), low.y() + size.y(), low.z(),
+                     low.z() + size.z());
     p.placeSeeds();
     resetView();
 }
@@ -309,6 +385,7 @@ void VolumeScene::setResult(std::shared_ptr<const VolumeResult> result)
         return;
     if (newMesh)
         p.loadMesh(*p.result->mesh);
+    p.body->GetPointData()->SetScalars(p.values);  // the points of the surface are the nodes
     p.loadFields();
     p.loadValues();
 }
@@ -324,10 +401,12 @@ void VolumeScene::setSlice(int axis, double position)
 {
     // Exactly between two layers of cells the cut would be drawn twice.
     const double length = m_parts->size[static_cast<std::size_t>(axis)];
+    const double start  = m_parts->corner[static_cast<std::size_t>(axis)];
     std::array<double, 3> normal{}, origin{};
     normal[static_cast<std::size_t>(axis)] = 1.0;
     origin[static_cast<std::size_t>(axis)] =
-        std::clamp(position + 1e-6 * length, 1e-6 * length, (1.0 - 1e-6) * length);
+        start
+        + std::clamp(position - start + 1e-6 * length, 1e-6 * length, (1.0 - 1e-6) * length);
     m_parts->plane->SetNormal(normal.data());
     m_parts->plane->SetOrigin(origin.data());
 }
@@ -338,29 +417,19 @@ void VolumeScene::setMesh(bool on) { m_parts->sliceActor->GetProperty()->SetEdge
 
 void VolumeScene::setSide(const QString& side)
 {
-    Parts& p = *m_parts;
-    const auto [x, y, z] = p.size;
-    const auto place = [&p](double ox, double oy, double oz, double ax, double ay, double az,
-                            double bx, double by, double bz) {
-        p.side->SetOrigin(ox, oy, oz);
-        p.side->SetPoint1(ax, ay, az);
-        p.side->SetPoint2(bx, by, bz);
-    };
-    p.sideActor->SetVisibility(true);
-    if (side == "left")
-        place(0, 0, 0, 0, y, 0, 0, 0, z);
-    else if (side == "right")
-        place(x, 0, 0, x, y, 0, x, 0, z);
-    else if (side == "bottom")
-        place(0, 0, 0, x, 0, 0, 0, 0, z);
-    else if (side == "top")
-        place(0, y, 0, x, y, 0, 0, y, z);
-    else if (side == "back")
-        place(0, 0, 0, x, 0, 0, 0, y, 0);
-    else if (side == "front")
-        place(0, 0, z, x, 0, z, 0, y, z);
-    else
-        p.sideActor->SetVisibility(false);
+    Parts& p   = *m_parts;
+    p.sideName = side;
+    const VolumeSurface::Side* found = p.surface->find(side.toStdString());
+    vtkNew<vtkCellArray>       triangles;
+    if (found)
+        addTriangles(*triangles, *found);
+    p.side->SetPolys(triangles);
+    p.sideActor->SetVisibility(found != nullptr);
+    // A body is solid to look at, so its mark has to be stronger, and just in front of it.
+    const bool body = found && found->kind == VolumeSurface::Kind::BODY;
+    p.sideActor->GetProperty()->SetOpacity(body ? BODY_OPACITY : SIDE_OPACITY);
+    p.sideMapper->SetResolveCoincidentTopologyToPolygonOffset();
+    p.sideMapper->SetRelativeCoincidentTopologyPolygonOffsetParameters(0.0, -2.0);
 }
 
 std::pair<double, double> VolumeScene::range() const { return {m_parts->low, m_parts->high}; }
@@ -405,14 +474,29 @@ void VolumeScene::resetView()
 {
     Parts& p = *m_parts;
     vtkCamera* camera = p.renderer->GetActiveCamera();
-    camera->SetFocalPoint(0.5 * p.size[0], 0.5 * p.size[1], 0.5 * p.size[2]);
+    const std::array<double, 3> middle{p.corner[0] + 0.5 * p.size[0], p.corner[1] + 0.5 * p.size[1],
+                                       p.corner[2] + 0.5 * p.size[2]};
+    camera->SetFocalPoint(middle.data());
     p.right = START_RIGHT;
     p.up    = START_UP;
-    camera->SetPosition(0.5 * p.size[0], 0.5 * p.size[1],
-                        0.5 * p.size[2]
+    camera->SetPosition(middle[0], middle[1],
+                        middle[2]
                             + 0.55 * p.diagonal()
                                   / std::sin(camera->GetViewAngle() * std::numbers::pi / 360.0));
     p.placeCamera();
+}
+
+std::pair<Eigen::Vector3d, Eigen::Vector3d> VolumeScene::lineOfSight(const QPointF& at) const
+{
+    vtkCamera*   camera = m_parts->renderer->GetActiveCamera();
+    const double height = 2.0 * std::tan(camera->GetViewAngle() * std::numbers::pi / 360.0);
+    vtkMatrix4x4* view  = camera->GetViewTransformMatrix();
+    std::pair<Eigen::Vector3d, Eigen::Vector3d> line;
+    camera->GetPosition(line.first.data());
+    for (int k = 0; k < 3; ++k)  // the camera looks along -z of its own axes
+        line.second[k] = height * (at.x() * view->GetElement(0, k) + at.y() * view->GetElement(1, k))
+                         - view->GetElement(2, k);
+    return line;
 }
 
 std::array<QPointF, 3> VolumeScene::axes() const
@@ -441,6 +525,10 @@ QImage VolumeScene::render(const QSize& pixels, const Theme& theme)
     p.streamActor->SetVisibility(p.result != nullptr && p.streamlines);
     setColour(*p.boxActor->GetProperty(), theme.ink2);
     setColour(*p.sideActor->GetProperty(), theme.dye);
+    setColour(*p.shellActor->GetProperty(), theme.ink2);
+    setColour(*p.bodyActor->GetProperty(), theme.ink2);
+    p.bodyMapper->SetScalarRange(p.low, p.high);
+    p.bodyMapper->SetScalarVisibility(p.result != nullptr && showsOnBody(p.field));
     p.sliceActor->GetProperty()->SetEdgeColor(theme.ink.redF(), theme.ink.greenF(),
                                               theme.ink.blueF());
     p.renderer->SetBackground(theme.field.redF(), theme.field.greenF(), theme.field.blueF());

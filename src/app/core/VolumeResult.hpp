@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/VolumeSurface.hpp"
 #include "mesh/VolumeMesh.hpp"
 #include "solver/WallForces.hpp"
 
@@ -11,6 +12,7 @@
 struct VolumeResult
 {
     std::shared_ptr<const VolumeMesh>  mesh;
+    std::shared_ptr<const VolumeSurface> surface;  ///< Of the mesh.
     std::array<std::vector<double>, 3> velocity;  ///< u, v and w of the cells [m/s].
     std::vector<double>                pressure;  ///< Of the cells [Pa].
     std::vector<double>                temperature;  ///< Of the cells [K]; empty without heat.

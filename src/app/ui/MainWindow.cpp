@@ -256,7 +256,7 @@ QWidget* MainWindow::buildTree()
 QWidget* MainWindow::buildCentre()
 {
     m_centre = makeOwned<CentrePane>();
-    connect(m_centre, &CentrePane::sideClicked, this, &MainWindow::selectObject);
+    connect(m_centre, &CentrePane::sideClicked, this, &MainWindow::selectSide);
     connect(m_centre, &CentrePane::sectionPressed, this, [this] { selectObject("section"); });
     connect(m_centre, &CentrePane::sectionMoved, this, &MainWindow::moveSection);
     connect(m_centre, &CentrePane::sectionReleased, this, &MainWindow::seal);
@@ -449,12 +449,18 @@ bool MainWindow::openCase(const QString& path)
 void MainWindow::documentChanged()
 {
     m_tree->refresh(m_document);
+    // The selected side may not exist in this case.
+    const auto objects = m_document.objects();
+    if (std::ranges::none_of(objects, [&](const SettingObject& object) {
+            return object.id == m_object && m_document.isShown(object);
+        }))
+        selectObject("domain");
     m_form->refresh();
     const bool edits = m_document.hasEdits();
     m_edited->setVisible(edits);
     setWindowTitle(QString("%1%2 - LG-Flow")
                        .arg(QFileInfo(m_document.path()).fileName(), edits ? " (edited)" : ""));
-    m_centre->setDepth(m_document.is3D() ? m_document.value("mesh.Lz").toDouble() : 0.0);
+    m_centre->setVolume(m_document.is3D(), m_document.surface());
     m_centre->setGeometryPreview(m_document.value("mesh.Lx").toDouble(),
                                  m_document.value("mesh.Ly").toDouble(),
                                  m_document.value("mesh.Nx").toInt(),
@@ -484,7 +490,7 @@ void MainWindow::moveSection(double position)
 void MainWindow::updateSelection()
 {
     m_centre->setSection(m_document.section(), m_object == "section");
-    for (const SettingObject& object : SettingsTable::objects())
+    for (const SettingObject& object : m_document.objects())
     {
         if (object.id != m_object)
             continue;
@@ -492,7 +498,7 @@ void MainWindow::updateSelection()
         {
             QString text = m_document.objectName(object);
             const double u = m_document.value("bc." + object.side + ".value_x").toDouble();
-            const Setting* vx = SettingsTable::find("bc." + object.side + ".value_x");
+            const Setting* vx = m_document.find("bc." + object.side + ".value_x");
             if (vx && m_document.isVisible(*vx) && std::abs(u) > 0.0)
                 text += QString(", %1 m/s").arg(u);
             m_centre->setSelection(object.side, text);
@@ -540,7 +546,9 @@ void MainWindow::updateStatus()
                                    .arg(seconds % 60, 2, 10, QChar('0')));
     const bool meshOk = m_document.value("=cells") != "–";
     QString mesh = m_document.value("mesh.Nx") + " × " + m_document.value("mesh.Ny");
-    if (m_document.is3D())
+    if (m_document.usesMeshFile())
+        mesh = m_document.value("=cells");
+    else if (m_document.is3D())
         mesh += " × " + m_document.value("mesh.Nz");
     m_meshLabel->setText(meshOk ? mesh + " cells" : QString("Mesh –"));
     // With a result on screen, the Reynolds number it was computed at.
@@ -578,6 +586,17 @@ void MainWindow::showError(const QString& message)
 }
 
 void MainWindow::selectObject(const QString& objectId) { m_tree->select(objectId); }
+
+void MainWindow::selectSide(const QString& side)
+{
+    for (const SettingObject& object : m_document.objects())
+        if (object.side == side)
+        {
+            selectObject(object.id);
+            return;
+        }
+    selectObject(side);  // the shape
+}
 
 void MainWindow::openFile()
 {
