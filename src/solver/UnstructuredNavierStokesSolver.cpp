@@ -194,12 +194,15 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
     std::vector<bool> velocityKnown(at(m_mesh.numFaces()), false);
     std::vector<bool> pressureKnown(at(m_mesh.numFaces()), false);
     m_hasOutlet = false;
+    m_hasInlet  = false;
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
     {
         const BoundaryType type = m_faceType[at(f)];
         pressureKnown[at(f)]    = type == BoundaryType::OUTLET;
         velocityKnown[at(f)]    = type != BoundaryType::OUTLET && type != BoundaryType::SYMMETRY;
         m_hasOutlet             = m_hasOutlet || pressureKnown[at(f)];
+        m_hasInlet              = m_hasInlet || type == BoundaryType::INLET
+                     || type == BoundaryType::PARABOLIC_INLET;
     }
     m_velocityGradient.emplace(m_mesh, velocityKnown);
     m_pressureGradient.emplace(m_mesh, pressureKnown);
@@ -488,6 +491,13 @@ void SimpleSolver<Dim>::solveMomentum()
                 if (m_convection == Convection::LINEAR_UPWIND)
                     carried += secondOrder * (*m_gradU)[up] * m_reach[at(f)][flux >= 0.0 ? 0 : 1];
             }
+            // Fluid that comes back in through an outlet starts from rest. If it brought the
+            // velocity of the cell along, a wake that reaches the outlet could drive itself.
+            // Without an inlet the outlets are open ends that the flow may enter by.
+            const bool returns =
+                m_hasInlet && m_faceType[at(f)] == BoundaryType::OUTLET && flux < 0.0;
+            if (returns)
+                carried = Vector::Zero();
             // Subtracting u_P Σ F leaves a uniform flow unchanged before mass is conserved.
             const Vector common = viscousFlux(f) - pressures[at(f)] / m_rho * g.area;
             share.owner         = common - flux * (carried - u[face.owner]);
@@ -501,6 +511,8 @@ void SimpleSolver<Dim>::solveMomentum()
             }
             else if (m_faceType[at(f)] != BoundaryType::OUTLET)
                 share.ofOwner = diffusion + std::max(-flux, 0.0);
+            else if (returns)
+                share.ofOwner = -flux;
         }
     });
     Eigen::Matrix<double, Eigen::Dynamic, Dim> rhs;

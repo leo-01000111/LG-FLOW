@@ -37,6 +37,7 @@
  * - Diffusion: over-relaxed non-orthogonal correction (Jasak 1996, PhD thesis, sec. 3.3.1.3).
  * - Convection: `upwind`, or `linear_upwind` with least-squares gradients (second order).
  * - Pressure on faces: linear interpolation corrected for skewness; extrapolated to walls.
+ * - Outlets of a flow with an inlet: fluid that comes back in starts from rest.
  * - Time: steady, or second-order backward differences (BDF2, first step implicit Euler).
  * - Heat: with `heat.enabled`, step 4 solves the temperature, which drives the flow through
  *   buoyancy in the next iteration (see HeatTransfer).
@@ -231,6 +232,7 @@ private:
     std::vector<std::vector<double>>                m_oldFluxExcess;
 
     bool      m_hasOutlet{false};
+    bool m_hasInlet{false};  ///< Then what enters through an outlet is backflow.
     VTKWriter m_vtkWriter;
 
     enum class PressureMethod
