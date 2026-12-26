@@ -1700,3 +1700,19 @@ Rules:
     arc keeps its total pressure, with an error of 0.6 % at 16 cells that falls with order 1.7.
   - An `OUTLET` in a flow that still accelerates is only first-order accurate, because it assumes
     that the velocity no longer changes there. This was so before.
+
+## 2026-12-26 (Europe/Warsaw) - A radial fan, and drawings
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - Drawings (`.draw`): a 2D domain as text, with lines, arcs, circles and repeated holes. Edges of
+    the mesh follow the circles of a rotor zone. Thin cells at walls are kept within the gaps.
+  - `rotor.inner_radius`; symmetry sides within the zone turn with it.
+  - The app has a Rotor entry, opens drawings, and shows flow rate and torque under Forces.
+  - `cases/fan`: 11 blades in a spiral housing at 300 rad/s.
+  - A run whose speed passes that of light stops with an error instead of going on.
+- Validation:
+  - `FanWheel` (slow, 15 s): the slip factor of a wheel with 11 straight blades is 0.809 to 0.813,
+    against 0.820 (Stanitz 1952) and 0.813 (Wiesner 1967), on two meshes at two flow rates.
+  - Nothing to compare the whole fan with. Its flow rate changes by 3 % on cells of half the size
+    and its torque by 7 %.

@@ -11,7 +11,7 @@ namespace
 /// Keys of the unstructured solver, which runs the cases with a shape, heat or turbulence.
 bool onlyUnstructured(const Setting& s)
 {
-    return s.objectId == "shape" || s.objectId == "heat" || s.section == "Heat"
+    return s.objectId == "shape" || s.objectId == "rotor" || s.key == "mesh.cell" || s.objectId == "heat" || s.section == "Heat"
            || s.key == "solver.time_scheme" || s.key == "solver.alpha_t"
            || s.key == "mesh.wall_cell" || s.key.startsWith("turbulence.");
 }

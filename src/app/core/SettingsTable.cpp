@@ -114,7 +114,7 @@ std::vector<Setting> buildSettings()
         choice("mesh.dimensions", "domain", "Size", "Dimensions", "2", {{"2", "2D"}, {"3", "3D"}},
                "3D adds a depth and two more sides."),
         text("mesh.file", "mesh", "From a file", "Mesh file", "",
-             "A mesh from Gmsh, saved as version 2 ASCII. Its size, cells and sides replace those "
+             "A mesh from Gmsh, saved as version 2 ASCII, or a drawing (.draw). Its size, cells and sides replace those "
              "of the domain. Lengths in the view start at its lower left corner. Leave it empty "
              "for a rectangle or a box."),
         positive("mesh.Lx", "domain", "Size", "Width", "m", "1", "Length of the domain in x."),
@@ -128,6 +128,8 @@ std::vector<Setting> buildSettings()
                 "Number of cells in y."),
         integer("mesh.Nz", "mesh", "Cells", "Deep", "", "16", 1, MAX_CELLS_SIDE,
                 "Number of cells in z."),
+        real("mesh.cell", "mesh", "Cells", "Size", "m", "", 0.0, UNBOUNDED, true,
+             "Length of the sides of the triangles. Empty for a 40th of the domain."),
         real("mesh.wall_cell", "mesh", "Cells", "First at walls", "m", "0", 0.0, UNBOUNDED, false,
              "Thickness of the first cell at walls. They grow by 20 % each until they have the "
              "normal size. 0 leaves the mesh as it is. Around a solid in 3D only the solid gets "
@@ -170,6 +172,20 @@ std::vector<Setting> buildSettings()
         positive("solver.rho", "fluid", "Properties", "Density", "kg/m³", "1", "Fluid density."),
         real("solver.nu", "fluid", "Properties", "Kinematic viscosity", "m²/s", "0.01", 0.0,
              UNBOUNDED, false, "Viscosity divided by density. Zero means inviscid."),
+        real("rotor.speed", "rotor", "Rotation", "Speed", "rad/s", "0", -UNBOUNDED, UNBOUNDED, false,
+             "Counter-clockwise; negative the other way round. 0 for no rotor. The mesh stands still, "
+             "and the flow is that at one position of the rotor (frozen rotor)."),
+        real("rotor.x", "rotor", "Zone", "Centre x", "m", "0", -UNBOUNDED, UNBOUNDED, false,
+             "The axis, in the coordinates of the mesh file or drawing."),
+        real("rotor.y", "rotor", "Zone", "Centre y", "m", "0", -UNBOUNDED, UNBOUNDED, false,
+             "The axis, in the coordinates of the mesh file or drawing."),
+        positive("rotor.radius", "rotor", "Zone", "Radius", "m", "1",
+                 "Everything within this circle turns, also its walls. It should lie between the "
+                 "blades and the housing."),
+        real("rotor.inner_radius", "rotor", "Zone", "Inner radius", "m", "0", 0.0, UNBOUNDED, false,
+             "What lies within this circle stands still, such as the inlet of a fan."),
+        positive("rotor.cell", "rotor", "Mesh", "Cell size", "m", "",
+                 "Length of the sides of the triangles in the zone of the rotor."),
         derived("=mu", "fluid", "Properties", "Dynamic viscosity", "Pa·s",
                 "Density times kinematic viscosity."),
         derived("=re", "fluid", "Flow", "Reynolds number", "",
@@ -311,6 +327,8 @@ const std::vector<SettingObject>& SettingsTable::objects()
         {"shape", "Geometry and mesh", "Shape", "A solid body in the domain.", "", "shape"},
         {"fluid", "Physics", "Fluid", "Incompressible, with constant properties.", "",
          "fluid"},
+        {"rotor", "Physics", "Rotor", "A part of the flow that turns, such as the wheel of a fan.",
+         "", "rotor"},
         {"heat", "Physics", "Heat", "Temperature and buoyancy.", "", "heat"},
         {"top", "Boundaries", "Top", "The upper side of the domain.", "top", "top"},
         {"left", "Boundaries", "Left", "The left side of the domain.", "left", "left"},

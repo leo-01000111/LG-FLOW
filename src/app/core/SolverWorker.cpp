@@ -173,11 +173,15 @@ void SolverWorker::run(const RunRequest& request)
             const auto        edges =
                 std::make_shared<const std::vector<QLineF>>(ShapeRaster::edges(solver.mesh()));
             const bool transient = solver.isTransient();
+            const std::vector<std::string> openSides = solver.pressureSides();
             runLoop(
                 *this, request, solver, step, log,
                 [&](FlowSnapshot& snapshot) {
                     raster.fill(solver, snapshot);
                     snapshot.forces    = solver.wallForces();
+                    snapshot.torque    = solver.rotorTorque();
+                    for (const std::string& side : openSides)
+                        snapshot.inflow.emplace_back(side, -solver.flowOut(side));
                     snapshot.walls     = ShapeRaster::walls(solver);
                     snapshot.meshEdges = edges;
                     snapshot.size      = request.size;

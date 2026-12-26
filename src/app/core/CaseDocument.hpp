@@ -140,6 +140,9 @@ public:
      *         as in the solver. */
     [[nodiscard]] bool usesMeshFile() const;
 
+    /** @brief True if that file is a drawing, which the solver meshes itself. */
+    [[nodiscard]] bool usesDrawing() const { return usesMeshFile() && m_mesh.drawing; }
+
     /** @brief The outside of a 3D case: the box or the mesh file. Null in 2D or without one. */
     [[nodiscard]] std::shared_ptr<const VolumeSurface> surface() const;
 
@@ -160,6 +163,9 @@ public:
     /** @brief Length in the Rayleigh number: the height of the shape, or of the domain without one.
      *  In a mesh file the longest side of the body, or the height without one [m]. */
     [[nodiscard]] double characteristicSize() const;
+
+    /** @brief True if a part of a 2D flow turns. */
+    [[nodiscard]] bool hasRotor() const;
 
     /** @brief True if there is a shape in the domain that the solver meshes around. */
     [[nodiscard]] bool hasShape() const;
@@ -206,7 +212,12 @@ private:
         std::shared_ptr<const PlaneMesh>     plane;    ///< In 2D.
         std::vector<QString>                 patches;
         int                                  cells{0};
+        bool                                 drawing{false};
+        QString                              drawingProblem;  ///< With the cells or the rotor.
     };
+    /// Meshes a drawing for the view: without thin cells at walls, and coarser than asked if
+    /// that takes too long while typing. The run makes its own mesh.
+    [[nodiscard]] UnstructuredMesh previewMesh(const std::string& file);
     MeshFile m_mesh;
 
     /// What the app needs of the solid in a 3D case.

@@ -1,6 +1,8 @@
 #include "core/CaseDocument.hpp"
 
+#include "core/RotatingZone.hpp"
 #include "io/GmshReader.hpp"
+#include "mesh/DrawingMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "mesh/SolidMesher.hpp"
 #include "mesh/VolumeMesh.hpp"
@@ -14,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <numbers>
 #include <stdexcept>
 
@@ -198,6 +201,12 @@ QString CaseDocument::defaultValue(const Setting& setting) const
 {
     if (setting.key == "shape.x" || setting.key == "shape.y" || setting.key == "shape.z")
         return QString::number(0.5 * number("mesh.L" + setting.key.right(1)), 'g', 10);
+    if (setting.key == "mesh.cell")
+        return m_mesh.drawing && m_mesh.plane
+                   ? QString::number(std::max(m_mesh.plane->lx(), m_mesh.plane->ly()) / 40.0, 'g', 6)
+                   : QString("0.025");
+    if (setting.key == "rotor.cell")
+        return value("mesh.cell");
     if (setting.key.endsWith(".thermal"))
     {
         // The solver goes by the keys present when this one is absent.
@@ -303,12 +312,26 @@ void CaseDocument::refreshMesh()
         m_mesh.problem = "There is no such file, here or beside the case.";
         return;
     }
-    const QString stamp = QString("%1|%2|%3|%4").arg(file.absoluteFilePath()).arg(file.size())
-                              .arg(file.lastModified().toMSecsSinceEpoch()).arg(is3D());
+    const bool drawing = !is3D() && Drawing::isDrawing(path.toStdString());
+    QString    stamp = QString("%1|%2|%3|%4").arg(file.absoluteFilePath()).arg(file.size())
+                        .arg(file.lastModified().toMSecsSinceEpoch()).arg(is3D());
+    if (drawing)
+    {
+        stamp += hasRotor() ? "|turns" : "|still";
+        for (const char* key : {"mesh.cell", "rotor.x", "rotor.y", "rotor.radius",
+                                "rotor.inner_radius", "rotor.cell"})
+            if (const auto edit = m_edits.find(key); edit != m_edits.end())
+                stamp += "|" + edit->second;
+            else if (const auto entry = m_entries.find(key); entry != m_entries.end())
+                stamp += "|" + QString::fromStdString(entry->second);
+            else
+                stamp += "|";
+    }
     if (stamp == m_mesh.stamp)
         return;
     m_mesh       = {};
-    m_mesh.stamp = stamp;
+    m_mesh.stamp   = stamp;
+    m_mesh.drawing = drawing;
     try
     {
         GmshReader        reader;
@@ -316,12 +339,16 @@ void CaseDocument::refreshMesh()
         if (!is3D())
         {
             UnstructuredMesh mesh;
-            reader.read(name, mesh);
+            if (drawing)
+                mesh = previewMesh(name);
+            else
+                reader.read(name, mesh);
             for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
                 if (mesh.face(FaceId{f}).patchId < 0)
                     throw std::runtime_error("A part of its boundary has no name.");
             m_mesh.plane = std::make_shared<const PlaneMesh>(mesh);
-            m_mesh.cells = mesh.numCells();
+            if (m_mesh.cells == 0)
+                m_mesh.cells = mesh.numCells();
             for (const PlaneMesh::Patch& patch : m_mesh.plane->patches())
                 m_mesh.patches.push_back(patch.name);
             return;
@@ -339,9 +366,41 @@ void CaseDocument::refreshMesh()
     }
 }
 
+UnstructuredMesh CaseDocument::previewMesh(const std::string& file)
+{
+    constexpr double MOST_CELLS = 8000.0;
+    const Drawing    drawing    = Drawing::read(std::filesystem::path(file));
+    Config           config     = toConfig();
+    config.set("mesh.wall_cell", 0.0);
+    try
+    {
+        const double cells = expectedCells(drawing, config);
+        if (cells > MOST_CELLS)
+        {
+            // Both sizes grow by the same factor.
+            const double factor = std::sqrt(cells / MOST_CELLS);
+            for (const char* key : {"mesh.cell", "rotor.cell"})
+                if (config.has(key))
+                    config.set(key, factor * config.get<double>(key));
+            m_mesh.cells = static_cast<int>(std::min(cells, 1e9));
+        }
+        return drawingMesh(drawing, config);
+    }
+    catch (const std::invalid_argument& e)
+    {
+        // Half-typed settings must not take the walls out of the tree.
+        m_mesh.drawingProblem = QString::fromStdString(e.what()).section(": ", 1);
+        m_mesh.drawingProblem = m_mesh.drawingProblem.left(1).toUpper() + m_mesh.drawingProblem.mid(1)
+                                + ".";
+        m_mesh.cells = 0;
+        Config plain;
+        return drawingMesh(drawing, plain);
+    }
+}
+
 bool CaseDocument::movesSurface(const QString& key)
 {
-    return key == "mesh.file" || key == "mesh.dimensions" || key.startsWith("mesh.L")
+    return key == "mesh.cell" || key.startsWith("rotor.") || key == "mesh.file" || key == "mesh.dimensions" || key.startsWith("mesh.L")
            || key.startsWith("shape.");
 }
 
@@ -434,6 +493,8 @@ bool CaseDocument::isShown(const SettingObject& object) const
         return is3D();
     if (object.id == "shape")
         return !usesMeshFile();
+    if (object.id == "rotor")
+        return !is3D() && (usesMeshFile() || hasRotor());
     return !is3D() || object.id != "section";  // a line in a plane
 }
 
@@ -447,9 +508,13 @@ bool CaseDocument::isVisible(const Setting& setting) const
     // The file has them.
     if (usesMeshFile()
         && (setting.key.startsWith("mesh.N") || setting.key.startsWith("mesh.L")
-            || setting.key == "mesh.wall_cell" || setting.key == "=aspect"
+            || (setting.key == "mesh.wall_cell" && !m_mesh.drawing) || setting.key == "=aspect"
             || setting.key == "=peclet"))
         return false;
+    if (setting.key == "mesh.cell")
+        return usesMeshFile() && m_mesh.drawing;
+    if (setting.key.startsWith("rotor.") && setting.key != "rotor.speed")
+        return hasRotor() && (setting.key != "rotor.cell" || m_mesh.drawing);
     const QString side = sideOf(setting.key);
     if (setting.key == "mesh.Nz" || setting.key == "mesh.Lz")
         return is3D();
@@ -555,6 +620,14 @@ QString CaseDocument::problem(const Setting& setting) const
     }
     if (setting.key == "mesh.file" && usesMeshFile())
         return m_mesh.problem;
+    if (setting.key == (hasRotor() ? "rotor.radius" : "mesh.cell") && usesMeshFile()
+        && !m_mesh.drawingProblem.isEmpty())
+        return m_mesh.drawingProblem;
+    if (setting.key == "rotor.speed" && hasRotor()
+        && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) == 0)
+        return "A rotor only works in a steady run.";
+    if (setting.key == "rotor.inner_radius" && !(number(setting.key) < number("rotor.radius")))
+        return "Must be smaller than the radius.";
     const bool hasShape = this->hasShape();
     if (setting.key == "bc.shape.thermal" && !offers(setting, current))
         return "A shape that conducts heat only works in 2D.";
@@ -759,6 +832,8 @@ double CaseDocument::largestBoundarySpeed() const
                 speed = std::max(speed, std::hypot(number(prefix + "value_x"),
                                                    number(prefix + "value_y")));
         }
+    if (hasRotor())  // of the edge of the zone, a little more than that of the blades
+        speed = std::max(speed, std::abs(number("rotor.speed")) * number("rotor.radius"));
     // Between a pressure inlet and an outlet: the speed that a fluid without friction reaches.
     std::optional<double> in, out;
     for (const QString& side : sides())
@@ -870,6 +945,8 @@ bool CaseDocument::namesShape() const
     return shape != "none" && !shape.isEmpty();
 }
 
+bool CaseDocument::hasRotor() const { return !is3D() && std::abs(number("rotor.speed")) > 0.0; }
+
 bool CaseDocument::hasShape() const { return !usesMeshFile() && namesShape(); }
 
 bool CaseDocument::hasHeat() const
@@ -885,7 +962,7 @@ bool CaseDocument::isTurbulent() const
 
 bool CaseDocument::usesUnstructured() const
 {
-    if (is3D() || usesMeshFile() || hasHeat() || isTurbulent() || hasShape())
+    if (is3D() || usesMeshFile() || hasHeat() || isTurbulent() || hasShape() || hasRotor())
         return true;
     const std::vector<QString> all = sides();
     return std::any_of(all.begin(), all.end(), [this](const QString& side) {

@@ -360,7 +360,7 @@ void SettingsForm::chooseFile(const QString& key)
     const QFileInfo now(QFileInfo(m_document.path()).dir(), m_document.value(key));
     const QString   path = QFileDialog::getOpenFileName(
         this, "Choose a file", now.absolutePath(),
-        key == "mesh.file"     ? "Gmsh meshes (*.msh)"
+        key == "mesh.file"     ? "Meshes and drawings (*.msh *.draw)"
         : key == "section.file" ? "Text files (*.txt *.dat *.csv *.xy);;All files (*)"
         : m_document.is3D() ? "STL files (*.stl)"
                                : "Text files (*.txt *.dat *.csv);;All files (*)");

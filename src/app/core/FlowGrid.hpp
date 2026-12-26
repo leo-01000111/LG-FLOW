@@ -74,6 +74,9 @@ struct FlowSnapshot
     long long meshCells{0};  ///< The solver's cells; the fields of a 2D run may be on another grid.
     std::vector<WallForce> forces;  ///< One entry per wall [N/m].
     std::vector<WallPiece> walls;   ///< Every wall face of a 2D run.
+    /** @brief What flows in through each open side [m²/s], where a pressure drives the flow. */
+    std::vector<std::pair<std::string, double>> inflow;
+    std::optional<double>  torque;  ///< Of the fluid on the rotor per metre of depth [N].
     std::vector<WallHeat>  heat;    ///< One entry per wall [W/m], in 3D [W]; empty without heat.
     bool   solid{false};            ///< The temperature is also known inside the shape.
     double rayleigh{0.0};           ///< Of the run; 0 without heat.

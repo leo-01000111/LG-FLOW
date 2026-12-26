@@ -9,6 +9,8 @@
 #include <QStyleFactory>
 
 #include <algorithm>
+#include <cmath>
+#include <numbers>
 
 namespace
 {
@@ -270,6 +272,16 @@ void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& squa
         path.lineTo(6.5, 3);
         path.quadTo(8, 1, 9.5, 3);
         path.lineTo(9.5, 9);
+    }
+    else if (name == "rotor")
+    {
+        path.addEllipse(6.3, 6.3, 3.4, 3.4);  // a hub with blades
+        for (int k = 0; k < 6; ++k)
+        {
+            const double angle = k * std::numbers::pi / 3.0;
+            const double c = std::cos(angle), s = std::sin(angle);
+            line(8 + 1.7 * c, 8 + 1.7 * s, 8 + 6 * c, 8 + 6 * s);
+        }
     }
     else if (name == "fluid")
     {

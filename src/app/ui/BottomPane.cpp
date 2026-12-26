@@ -34,6 +34,8 @@ enum Column
 /// Forces below this share of the largest one are rounding, and shown as 0.
 constexpr double FORCE_NOISE = 1e-9;
 constexpr int    HEAT_COLUMN = 7;  ///< Heat into the fluid, only shown for cases with heat.
+constexpr int    FLOW_COLUMN   = 11;  ///< Only shown where a pressure drives the flow.
+constexpr int    TORQUE_COLUMN = 12;  ///< Only shown with a rotor.
 /// Force, friction and pressure in x, y and z; those in z are only shown in 3D.
 constexpr std::array<std::array<int, 3>, 3> FORCE_COLUMNS{{{1, 2, 8}, {3, 4, 9}, {5, 6, 10}}};
 
@@ -101,7 +103,7 @@ QWidget* BottomPane::buildForces()
     m_forces->setIndentation(0);
     m_forces->setHeaderLabels({"Wall", "Force x, N/m", "Force y, N/m", "Friction x", "Friction y",
                                "Pressure x", "Pressure y", "Heat, W/m", "Force z, N", "Friction z",
-                               "Pressure z"});
+                               "Pressure z", "Flow in, m²/s", "Torque, N"});
     // Each z next to its y, and the heat next to the name.
     m_forces->header()->moveSection(FORCE_COLUMNS[2][2], FORCE_COLUMNS[2][1] + 1);
     m_forces->header()->moveSection(m_forces->header()->visualIndex(FORCE_COLUMNS[1][2]),
@@ -111,7 +113,11 @@ QWidget* BottomPane::buildForces()
     m_forces->header()->moveSection(m_forces->header()->visualIndex(HEAT_COLUMN), 1);
     for (const auto& columns : FORCE_COLUMNS)
         m_forces->hideColumn(columns[2]);
-    m_forces->hideColumn(HEAT_COLUMN);
+    for (const int column : {HEAT_COLUMN, FLOW_COLUMN, TORQUE_COLUMN})
+        m_forces->hideColumn(column);
+    m_forces->headerItem()->setToolTip(
+        TORQUE_COLUMN, "Of the fluid on everything that turns, around the axis and per metre of "
+                       "depth. Counter-clockwise is positive.");
     m_forces->headerItem()->setToolTip(
         0, "Force of the fluid on each wall, in 2D per metre of depth. Pressure counts from 0 at the "
            "outlet. In a closed box its level is arbitrary, so only the sum over all walls "
@@ -175,11 +181,34 @@ void BottomPane::setForces(const FlowSnapshot* snapshot)
     for (const ForceRow& row : rows)
         for (const Eigen::Vector3d& part : row.parts)
             largest = std::max(largest, part.cwiseAbs().maxCoeff());
-    const int count = static_cast<int>(rows.size());
-    while (m_forces->topLevelItemCount() > count)
-        delete m_forces->takeTopLevelItem(count);
-    while (m_forces->topLevelItemCount() < count)
+    // Below the walls: what turns, and what is open.
+    const bool turns = !rows.empty() && snapshot->torque;
+    const int  open  = !rows.empty() ? static_cast<int>(snapshot->inflow.size()) : 0;
+    const int  count = static_cast<int>(rows.size());
+    const int  all   = count + (turns ? 1 : 0) + open;
+    while (m_forces->topLevelItemCount() > all)
+        delete m_forces->takeTopLevelItem(all);
+    while (m_forces->topLevelItemCount() < all)
         m_forces->addTopLevelItem(makeOwned<QTreeWidgetItem>());
+    for (int k = 0; k < all; ++k)
+        for (int column = 0; column < m_forces->columnCount(); ++column)
+            m_forces->topLevelItem(k)->setText(column, {});
+    if (turns)
+    {
+        m_forces->topLevelItem(count)->setText(0, "Rotor");
+        m_forces->topLevelItem(count)->setText(TORQUE_COLUMN,
+                                               QString::number(*snapshot->torque, 'g', 5));
+    }
+    for (int k = 0; k < open; ++k)
+    {
+        const auto& [side, flow] = snapshot->inflow[static_cast<std::size_t>(k)];
+        const QString name       = QString::fromStdString(side);
+        QTreeWidgetItem* item    = m_forces->topLevelItem(all - open + k);
+        item->setText(0, name.left(1).toUpper() + name.mid(1));
+        item->setText(FLOW_COLUMN, QString::number(flow, 'g', 5));
+    }
+    m_forces->setColumnHidden(FLOW_COLUMN, open == 0);
+    m_forces->setColumnHidden(TORQUE_COLUMN, !turns);
     for (int k = 0; k < count; ++k)
     {
         const ForceRow&  row  = rows[static_cast<std::size_t>(k)];

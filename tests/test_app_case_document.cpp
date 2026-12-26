@@ -31,7 +31,7 @@ TEST(CaseDocument, Value_ShippedCavity_ReadsFileAliasAndDefaults)
     EXPECT_EQ(document.maxIterations(), 5000);
     EXPECT_EQ(document.value("=re"), "100");
     EXPECT_TRUE(document.problems().empty());
-    EXPECT_EQ(document.objectName(SettingsTable::objects()[5]), "Lid");
+    EXPECT_EQ(document.objectName(SettingsTable::objects()[6]), "Lid");
 }
 
 TEST(CaseDocument, SetValue_BackToLoaded_RemovesTheEdit)
@@ -479,4 +479,39 @@ TEST(CaseDocument, PressureInlet_OnASide_AsksForAPressureAndNoSpeed)
     const double rho = document.value("solver.rho").toDouble();
     EXPECT_NEAR(document.largestBoundarySpeed(), std::sqrt(16.0 / rho), 1e-9);
     EXPECT_NEAR(document.boundaries()[0].pressure, 8.0, 1e-12);
+}
+
+TEST(CaseDocument, Drawing_WithARotor_ShowsItsWallsAndCells)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/fan/case.cfg");
+    const auto visible = [&](const char* key) {
+        return document.isVisible(*SettingsTable::find(key));
+    };
+    for (const Problem& p : document.problems())
+        ADD_FAILURE() << p.setting->key.toStdString() << ": " << p.message.toStdString();
+    EXPECT_TRUE(document.hasRotor());
+    for (const char* key : {"rotor.radius", "rotor.cell", "mesh.cell", "mesh.wall_cell"})
+        EXPECT_TRUE(visible(key)) << key;
+    EXPECT_FALSE(visible("mesh.Nx"));
+    ASSERT_TRUE(document.planeMesh());
+    EXPECT_EQ(document.planeMesh()->patches().size(), 4U);  // inlet, outlet, housing and blades
+    for (const char* key : {"bc.inlet.pressure", "bc.outlet.pressure", "bc.blade.type"})
+        EXPECT_NE(document.find(key), nullptr) << key;
+    EXPECT_NEAR(document.width(), 0.68, 1e-3);
+    const int cells = document.meshFileCells();
+    document.setValue("rotor.cell", "0.005");
+    EXPECT_GT(document.meshFileCells(), 2 * cells);
+
+    // Half-typed values leave the walls where they are.
+    document.setValue("rotor.radius", "0.1");
+    EXPECT_FALSE(document.problem(*SettingsTable::find("rotor.radius")).isEmpty());
+    ASSERT_TRUE(document.planeMesh());
+    EXPECT_EQ(document.planeMesh()->patches().size(), 4U);
+    document.setValue("rotor.radius", "0.21");
+    EXPECT_TRUE(document.problems().empty());
+    document.setValue("solver.time_scheme", "bdf2");
+    EXPECT_FALSE(document.problem(*SettingsTable::find("rotor.speed")).isEmpty());
 }

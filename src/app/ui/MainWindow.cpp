@@ -556,10 +556,13 @@ void MainWindow::updateStatus()
     mesh += " cells";
     // The mesh around a shape is known once the solver has made it.
     if (m_snapshot && m_snapshot->meshCells > 0
-        && (m_snapshot->meshEdges || m_document.hasShape()) && !m_document.usesMeshFile())
+        && (m_snapshot->meshEdges || m_document.hasShape())
+        && (m_document.usesDrawing() || !m_document.usesMeshFile()))
         mesh = QString("%1 cells shown").arg(m_snapshot->meshCells);
     else if (m_document.hasShape())
         mesh += " before refining";
+    else if (m_document.usesDrawing() && m_document.value("mesh.wall_cell").toDouble() > 0.0)
+        mesh += " before thin ones at walls";
     m_meshLabel->setText(meshOk ? mesh : QString("Mesh –"));
     // With a result on screen, the Reynolds number it was computed at.
     QString reynolds = "Re " + m_document.value("=re");
