@@ -50,9 +50,9 @@
     <h1>One file, then water</h1>
     <div class="get">
       <p id="here">For Windows 10 and 11. It’s free, and there is no account to make.</p>
-      <p class="acts"><a class="btn solid big" id="setup" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.7.0/LG-Flow-0.7.0-setup.exe">Download the installer</a>
+      <p class="acts"><a class="btn solid big" id="setup" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.8.0/LG-Flow-0.8.0-setup.exe">Download the installer</a>
       <button class="btn big" id="send" type="button" hidden>Send this page to my computer</button></p>
-      <p class="facts"><span id="facts">Version 0.7.0, 24.5 MB</span>. <a href="guide.html">Then do the first run.</a></p>
+      <p class="facts"><span id="facts">Version 0.8.0, 24.5 MB</span>. <a href="guide.html">Then do the first run.</a></p>
     </div>
   </div>
   <ol class="steps">
@@ -69,7 +69,7 @@
 <section id="other">
   <div class="head">
     <h2>If you’d rather not install anything</h2>
-    <div><p>The <a id="zip" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.7.0/lgflow-0.7.0-windows-x64.zip">zip</a> (<span id="zipsize">46.4 MB</span>) has the same program. Unpack it anywhere and start <code>lgflow_app.exe</code>. To get rid of it, delete the folder.</p>
+    <div><p>The <a id="zip" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.8.0/lgflow-0.8.0-windows-x64.zip">zip</a> (<span id="zipsize">46.4 MB</span>) has the same program. Unpack it anywhere and start <code>lgflow_app.exe</code>. To get rid of it, delete the folder.</p>
     <p>The zip tells you about new versions but can’t update itself. The installed app can.</p></div>
   </div>
 </section>
@@ -93,9 +93,9 @@
   <div class="head">
     <h2>Is this really the file</h2>
     <div><p>GitHub writes down a fingerprint (SHA-256) of every file when it is uploaded. Yours should have the same one. For the installer it is:</p>
-    <p class="hash"><code id="hash">0298efe75f3ad6c0caac5f02700561ec7a2de3332b718754e1b5254371292ffc</code> <button class="btn" id="copy" type="button">Copy</button></p>
+    <p class="hash"><code id="hash">3cb1a53e23f608f922ffc39bdab8cff1b6bb0aa199375a5f232d246f8f42eb8c</code> <button class="btn" id="copy" type="button">Copy</button></p>
     <label class="drop" id="drop"><input type="file" id="file"><span id="verdict" role="status">Drop the installer or the zip here, or click to choose it. It stays on your computer.</span></label>
-    <p>In PowerShell, <code>Get-FileHash LG-Flow-<span id="ver">0.7.0</span>-setup.exe</code> does the same.</p>
+    <p>In PowerShell, <code>Get-FileHash LG-Flow-<span id="ver">0.8.0</span>-setup.exe</code> does the same.</p>
     <p>The program can also check itself. <code>lgflow.exe --check</code>, in the folder it was installed to, solves a few small problems with known answers and says if one is off.</p></div>
   </div>
 </section>

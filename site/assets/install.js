@@ -2,7 +2,7 @@
 // asked for a newer one.
 {
   const $ = s => document.querySelector(s), mb = n => (n / 1e6).toFixed(1) + ' MB', ua = navigator.userAgent;
-  const known = { [$('#hash').textContent]: 'installer', 'ecd7b53ed991cf7df88e4a77759d26105f21d8b4f1664835179bcd8eea05e39e': 'zip' };
+  const known = { [$('#hash').textContent]: 'installer', 'c638cff51aacee937a5e6e16bf0364c8d1d9ec672703c146bcf39287241823fb': 'zip' };
 
   const phone = navigator.userAgentData?.mobile || /Android|iPhone|iPad/.test(ua) || (/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1);
   if (phone) {
