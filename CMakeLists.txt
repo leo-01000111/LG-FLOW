@@ -83,7 +83,6 @@ set(FLOWCORE_SOURCES
     src/solver/FaceGeometry.cpp
     src/solver/HeatTransfer.cpp
     src/solver/UnstructuredNavierStokesSolver.cpp
-    src/io/MeshReader.cpp
     src/io/VTKWriter.cpp
     src/io/CaseCatalog.cpp
     src/utils/Logger.cpp

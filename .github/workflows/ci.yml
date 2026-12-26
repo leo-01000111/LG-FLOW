@@ -124,6 +124,20 @@ jobs:
           if ($app.ExitCode -ne 0 -or -not (Test-Path "$env:RUNNER_TEMP\app.png")) {
             throw "the installed app does not run"
           }
+          # As a double-click does it: Windows finds the app from the ending of the file.
+          $kind = (Get-ItemProperty 'HKCU:\Software\Classes\.lgflow').'(default)'
+          $open = (Get-ItemProperty "HKCU:\Software\Classes\$kind\shell\open\command").'(default)'
+          Write-Host "$kind opens with $open"
+          if ($open -ne "`"$target\lgflow_app.exe`" `"%1`"") { throw 'case files are not linked to the app' }
+          $case = New-Item -ItemType Directory "$env:RUNNER_TEMP\my cases"
+          Copy-Item "$target\cases\lid_driven_cavity\case.cfg" "$case\a lid.lgflow"
+          Start-Process "$case\a lid.lgflow"
+          Start-Sleep 10
+          $window = Get-Process lgflow_app -ErrorAction SilentlyContinue
+          if ($window.MainWindowTitle -notlike 'a lid.lgflow*') {
+            throw "a double-click shows '$($window.MainWindowTitle)'"
+          }
+          $window | Stop-Process
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch'
         with:
@@ -150,3 +164,7 @@ jobs:
         run: cmake --build build
       - name: Run validation tests
         run: ctest -j2 --test-dir build -L validation --output-on-failure
+      - name: Read results with VTK
+        run: |
+          sudo apt-get install -y --no-install-recommends python3-vtk9
+          /usr/bin/python3 tests/validation/read_with_vtk.py build/lgflow build/vtk-check

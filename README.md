@@ -845,7 +845,7 @@ LG-FLOW/
 │   ├── solver/                # NavierStokesSolver, MomentumSolver, PressureSolver, Discretization,
 │   │                          #   UnstructuredNavierStokesSolver, UnstructuredDiscretization,
 │   │                          #   EddyViscosity, KOmegaSst
-│   ├── io/                    # MeshReader (stub), GmshReader, VTKWriter
+│   ├── io/                    # GmshReader, VTKWriter
 │   ├── utils/                 # Logger, Config
 │   ├── validate/              # SelfCheck (lgflow --check) and the validation executables
 │   ├── app/                   # Qt 6 desktop app: core/ (logic), ui/ (widgets), fonts/
@@ -855,9 +855,6 @@ LG-FLOW/
     ├── test_*.cpp             # GoogleTest unit tests (lgflow_tests)
     └── validation/            # test_ghia_re100.cpp (lgflow_validation_tests)
 ```
-
-`io/MeshReader` is still a stub that returns `false`; structured meshes are
-generated from the `mesh.*` keys instead.
 
 ## Project status
 

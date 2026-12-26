@@ -26,11 +26,11 @@ Sizes: **S** under a day, **M** a few days, **L** a week or more.
 |---|---|---|
 | 1. Project basics | 1 | README notes |
 | 2. Speed | 2 | profile again (the main solver change is done) |
-| 3. Verification | 1 | open a binary `.vtu` in ParaView |
+| 3. Verification | 0 | |
 | 4. Accuracy | 0 | |
-| 5. Experimental code (Milestones 5 and 6) | 1 | `io/MeshReader` stub |
+| 5. Experimental code (Milestones 5 and 6) | 0 | |
 | 6. Desktop app | 3 | use it on a real screen |
-| 7. Site | 1 | documentation pages |
+| 7. Site | 0 | |
 | 8. Towards an open workbench | 7 stages | stage 1, laminar unstructured solver |
 
 ---
@@ -77,8 +77,8 @@ the code solves its own equations to the order it claims.
 Done 2026-12-23: the manufactured-solution order test, the Poiseuille error floor and
 `lgflow --check` (see `HISTORY.md`).
 
-- [ ] **Open a binary `.vtu` in ParaView.** The encoding is unit tested, but no VTK reader
-      has read a file yet. **S**
+- [x] **Open the results with VTK**, the library behind ParaView: done 2026-12-26 in the
+      validation job (`tests/validation/read_with_vtk.py`), for ASCII, binary and 3D.
 
 ## 4. Accuracy
 
@@ -91,9 +91,7 @@ Both were behind the CMake option `LGFLOW_EXPERIMENTAL` until they were validate
 
 - [x] **Unstructured solver:** rewritten with face-based boundary conditions and
       non-orthogonal correction, tested, validated, and out of the option (2026-12-24).
-- [ ] **`io/MeshReader`** is a stub that returns `false` and that nothing uses. It breaks the project rule
-      against sentinel failure values; return `std::optional` or throw, or remove the
-      class if structured meshes only ever come from `mesh.*` keys. **S**
+- [x] **`io/MeshReader`:** removed 2026-12-26. Nothing used the stub.
 - [x] **Spalart-Allmaras:** rewritten in the unstructured solver and validated; the structured
       version and the option are gone (2026-12-25).
 
@@ -116,8 +114,9 @@ The front page is in `site/`, published by `.github/workflows/pages.yml`.
 
 - [x] **Install page:** done 2026-12-26 (`site/install.html`), with the first run in `guide.html`.
 - [x] **Documentation pages:** done 2026-12-26. Settings and accuracy are made from the README of
-      the newest release (`site/make_docs.py`), with tutorials for a hot block and a wing. Open:
-      a tutorial in 3D, plots on the accuracy page.
+      the newest release (`site/make_docs.py`), with tutorials for a hot block, a wing and a
+      cube in 3D. Open:
+      plots on the accuracy page.
 
 ### Around the program (*proposed 2026-12-26, not agreed*)
 

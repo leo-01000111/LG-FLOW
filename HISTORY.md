@@ -1525,3 +1525,17 @@ Rules:
 - Risks/TODOs:
   - No layers of thin cells around solids yet. Solids that conduct heat only work in 2D.
   - Real parts from CAD programs have not been tried, only a box, a ball and a doughnut.
+
+## 2026-12-26 (Europe/Warsaw) - Results Read by VTK, Installer Link Tested
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - The validation job of CI reads an ASCII, a binary and a 3D result back with VTK 9
+    (`tests/validation/read_with_vtk.py`) and compares ASCII with binary.
+  - The Windows job installs the app and opens a `.lgflow` file through Windows, as a double-click
+    does, from a folder with a space in its name.
+  - `MeshReader`, an unused stub, is removed.
+  - Site: tutorial for the heated cube in 3D. With 0.8.0 the air carries 4.48, 2.07 and 1.07 times
+    the heat of still air at 10, 1 and 0.1 degrees; Tric et al. have 4.34, 2.05 and 1.07.
+- Validation:
+  - `ctest -LE slow` passed. The two new checks only run in CI.
