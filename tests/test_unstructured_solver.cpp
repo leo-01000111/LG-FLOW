@@ -225,6 +225,32 @@ TEST(UnstructuredSolver, Initialize_PatchWithoutCondition_Throws)
     EXPECT_THROW(solver.iterate(), std::logic_error);
 }
 
+TEST(UnstructuredSolver, Run_EddyOnTheOutlet_LeavesTheDomain)
+{
+    Config config = steadyConfig(1e-3);
+    config.set<std::string>("solver.convection_scheme", "linear_upwind");
+    setPatch(config, "left", "INLET", 1.0);
+    setPatch(config, "right", "OUTLET");
+    setPatch(config, "top", "SYMMETRY");
+    setPatch(config, "bottom", "SYMMETRY");
+    UnstructuredNavierStokesSolver solver(config);
+    solver.initialize(testmesh::rectangle(24, 12, 2.0, 1.0, testmesh::Cells::TRIANGLES, 0.0));
+    // Stronger than the flow, so that fluid comes back in below its middle.
+    UnstructuredField<Eigen::Vector2d> start(solver.mesh(), Eigen::Vector2d(1.0, 0.0));
+    for (int c = 0; c < solver.mesh().numCells(); ++c)
+    {
+        const Eigen::Vector2d r = solver.mesh().cell(CellId{c}).centre - Eigen::Vector2d(1.9, 0.5);
+        start[CellId{c}] += 60.0 * std::exp(-20.0 * r.squaredNorm()) * Eigen::Vector2d(r.y(), -r.x());
+    }
+    solver.setVelocity(start);
+    for (int k = 0; k < 300; ++k)
+        solver.iterate();
+    double worst = 0.0;
+    for (int c = 0; c < solver.mesh().numCells(); ++c)
+        worst = std::max(worst, (solver.velocity()[CellId{c}] - Eigen::Vector2d(1.0, 0.0)).norm());
+    EXPECT_LT(worst, 1e-3);
+}
+
 TEST(UnstructuredSolver, Constructor_BadSettings_Throw)
 {
     const auto with = [](const std::string& key, const std::string& value) {
