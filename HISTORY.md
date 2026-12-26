@@ -1645,3 +1645,17 @@ Rules:
 - Validation:
   - 32 256 cells: drag 0.004055, friction 0.3 % below NASA's finest grid. 258 048 cells: lift 2.6 %
     and drag 2.3 % above it, friction 0.2 % above it.
+
+## 2026-12-26 (Europe/Warsaw) - A step in a channel
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - A rectangle at 0 degrees may touch the edges of a 2D domain and is cut off there.
+    `rectangleMeshAround` makes a grid without its cells, with thin cells at walls if
+    `mesh.wall_cell` is set. This works without Gmsh.
+  - Case `cases/step`: water over a step of 1 cm, Re = 230.
+- Validation:
+  - `Step`: Gartling's step at Re = 800, 20 and 40 cells across. Extrapolated, the three points where
+    the flow leaves or meets a wall are within 0.8 % of the reference.
+  - The case at Re = 230: reattachment 8.1, 11.2 and 11.8 step heights behind the step with 10, 20
+    and 40 cells across, second order. Measured: 9.8. The reason for the difference is not known.

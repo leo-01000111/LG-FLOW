@@ -151,6 +151,23 @@ TEST(CaseDocument, Problem_ShapeSettings_AreCheckedTogether)
     EXPECT_TRUE(document.shapeOutline().empty());
 }
 
+TEST(CaseDocument, Step_InTheCorner_HasNoProblemAndNoRefinement)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/step/case.cfg");
+    EXPECT_TRUE(document.blockingProblems().empty());
+    EXPECT_FALSE(document.isVisible(*SettingsTable::find("shape.refinement")));
+    const auto outline = document.shapeOutline();
+    ASSERT_EQ(outline.size(), 4u);
+    EXPECT_NEAR((outline[2] - Eigen::Vector2d(0.22, 0.01)).norm(), 0.0, 1e-12);
+    EXPECT_NEAR(document.value("=re").toDouble(), 230.0, 0.5);
+
+    document.setValue("shape.y", "0.015");  // in the middle of the left side
+    EXPECT_TRUE(document.blockingProblems().empty());
+    document.setValue("shape.x", "0.35");  // away from all sides
+    EXPECT_TRUE(document.isVisible(*SettingsTable::find("shape.refinement")));
+}
+
 TEST(CaseDocument, Heat_WallConditions_FollowTheKeysPresent)
 {
     CaseDocument document;

@@ -237,8 +237,8 @@ and a tutorial.
 
 | Lab | Exercise | Missing in LG-Flow | Size |
 |---|---|---|---|
-| 1. Geometry and mesh | Channel with a step, regular mesh, thin cells at the walls | A channel with a step without writing a Gmsh file: shapes that touch the sides, sides that are split into parts | M |
-| 2. Laminar step | Water at Re = 230, first against second order on two meshes, compared with measurements | Plots along any line, friction along a wall to find where the flow comes back to it, measured points from a file in the plots, refining a mesh in the app | M |
+| 1. Geometry and mesh | Channel with a step, regular mesh, thin cells at the walls | Done: `cases/step`. A rectangle may touch the sides. Still open: sides that are split into parts | S |
+| 2. Laminar step | Water at Re = 230, first against second order on two meshes, compared with measurements | Plots along any line, friction along a wall to find where the flow comes back to it, measured points from a file in the plots, refining a mesh in the app, zooming in on a long channel | M |
 | 3. Turbulent pipe expansion | Re = 200 000, k-epsilon, with wall functions and without | Pipes (axisymmetric flow), k-epsilon, wall functions, inlet profiles from a file | L |
 | 4. Delta wing with a fan | 3D, half a wing at 30 degrees in a wind tunnel, fan as a pressure jump | Surfaces without thickness, a face with a pressure jump, finer cells inside a sphere or a box | L |
 | 5. Nozzle | Air at up to supersonic speed, k-omega SST, mesh that refines itself | Compressible flow, refining where the solution needs it | L+ |
@@ -247,6 +247,9 @@ and a tutorial.
 - The course has no numbers to match for labs 4 and 6. They need another reference, or the same
   exercise in Fluent.
 - Some dimensions are only in its pictures.
+- Lab 2: with finer meshes the flow comes back to the floor about 12 step heights behind the step,
+  where the measurement says 9.8. The solver agrees with a published 2D solution (`Step`), so the
+  result to match is the one that no longer changes with the mesh.
 - Lab 5 brings compressible flow forward, which was planned for after stage 7.
 - Order: 1 and 2, 6, 3, 4, 5.
 

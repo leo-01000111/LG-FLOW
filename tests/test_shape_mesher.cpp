@@ -83,6 +83,62 @@ TEST(ShapeMesher, Outline_File_IsReadScaledAndChecked)
     std::filesystem::remove(path);
 }
 
+TEST(ShapeMesher, Mesh_RectangleInACorner_IsAGridWithAStep)
+{
+    Config config = domain("rectangle");
+    config.set("shape.x", 0.25);
+    config.set("shape.y", 0.1);
+    config.set("shape.width", 0.7);  // from -0.1 to 0.6, cut off at 0
+    config.set("shape.height", 0.4);
+    ASSERT_TRUE(ShapeMesher::touchesEdge(config));
+    const auto corners = ShapeMesher::outline(config);
+    EXPECT_NEAR(corners[0].norm(), 0.0, 1e-12);
+    EXPECT_NEAR((corners[2] - Eigen::Vector2d(0.6, 0.3)).norm(), 0.0, 1e-12);
+
+    const UnstructuredMesh mesh = ShapeMesher::mesh(config);
+    EXPECT_EQ(mesh.numCells(), 20 * 10 - 6 * 3);
+    EXPECT_NEAR(area(mesh), 2.0 - 0.18, 1e-12);
+    const auto length = [&](const char* patch) {
+        double sum = 0.0;
+        for (FaceId f : mesh.patchFaces(patch))
+            sum += mesh.face(f).area;
+        return sum;
+    };
+    EXPECT_NEAR(length("left"), 0.7, 1e-12);
+    EXPECT_NEAR(length("bottom"), 1.4, 1e-12);
+    EXPECT_NEAR(length("right"), 1.0, 1e-12);
+    EXPECT_NEAR(length("top"), 2.0, 1e-12);
+    EXPECT_NEAR(length("shape"), 0.9, 1e-12);
+}
+
+TEST(ShapeMesher, Mesh_RibWithWallCell_HasThinCellsOnAllItsSides)
+{
+    Config config = domain("rectangle");
+    config.set("shape.y", 0.05);  // from 0 to 0.1 on the bottom, 0.5 to 0.7 along it
+    config.set("mesh.wall_cell", 0.002);
+    config.set("mesh.Ny", 40);
+    config.set("mesh.Nx", 80);
+    config.set("bc.bottom.type", "WALL");
+    const UnstructuredMesh mesh = ShapeMesher::mesh(config);
+    EXPECT_NEAR(area(mesh), 2.0 - 0.02, 1e-12);
+    for (const char* patch : {"shape", "bottom"})
+        for (FaceId f : mesh.patchFaces(patch))
+            EXPECT_NEAR(mesh.cell(mesh.face(f).owner).volume / mesh.face(f).area, 0.002, 1e-9);
+}
+
+TEST(ShapeMesher, Outline_RectangleAcrossTheDomain_Throws)
+{
+    Config config = domain("rectangle");
+    config.set("shape.height", 1.0);
+    EXPECT_THROW((void)ShapeMesher::outline(config), std::invalid_argument);
+    config.set("shape.height", 0.5);
+    config.set("shape.y", -0.3);
+    EXPECT_THROW((void)ShapeMesher::outline(config), std::invalid_argument);
+    config.set("shape.y", 0.2);
+    config.set("shape.angle", 10.0);  // only a level one may touch
+    EXPECT_THROW((void)ShapeMesher::outline(config), std::invalid_argument);
+}
+
 TEST(ShapeMesher, Mesh_EveryShape_LeavesTheShapeOut)
 {
     if (!ShapeMesher::isAvailable())

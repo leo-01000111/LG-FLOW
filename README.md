@@ -320,6 +320,10 @@ Instead of a mesh file, a case can describe a shape in the rectangular domain
 | `shape.file`, `shape.scale` | none, `1` | Outline: a text file with one `x y` point per line, here or beside the case file, and a scale factor |
 | `shape.refinement` | `4` | How many times smaller the cells at the shape are than `mesh.Lx / mesh.Nx` |
 
+A rectangle at 0 degrees may reach the edge of the domain and is cut off there, which makes a
+step or a rib in a channel. The mesh is then a regular grid of quadrilaterals with lines along the
+rectangle. It needs no Gmsh, and `shape.refinement` has no effect.
+
 The patches are `left`, `right`, `bottom`, `top` and `shape`, which is a wall unless
 `bc.shape.type` says otherwise. `cases/cylinder` has two examples.
 
@@ -644,6 +648,19 @@ not at hand.
 | 1 | 4.597 | 4.527 | 4.503 | 4.506 |
 | 5 | 4.408 | 4.341 | 4.319 | 4.322 |
 
+### Step in a channel
+
+Flow over a backward-facing step that blocks half of the channel, Re = 800 on the channel height,
+compared with Gartling (1990), Int. J. Numer. Methods Fluids 11(7), 953-967. The table gives
+distances behind the step in channel heights. CTest `Step`, slow.
+
+| Cells across | Back on the floor | Leaves the ceiling | Back on the ceiling |
+|---|---|---|---|
+| 20 | 5.372 | 4.157 | 10.076 |
+| 40 | 5.941 | 4.705 | 10.404 |
+| Extrapolated | 6.130 | 4.888 | 10.514 |
+| Reference | 6.10 | 4.85 | 10.48 |
+
 ### Flat plate, turbulent
 
 Boundary layer at 5 million per unit length, compared with
@@ -869,6 +886,7 @@ unstructured solver or the turbulence cases.
 | `cases/airfoil/case.cfg` | unstructured | Turbulent flow around a NACA 0012 at Re = 1 million |
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |
+| `cases/step/case.cfg` | unstructured | Water over a step of 1 cm in a channel, Re = 230 on the step height |
 | `cases/heated_cavity/case_ra1e5.cfg` | unstructured | Air in a box with a warm and a cold side wall, Ra = 1e5. 1.179 W/m on 60 x 60 cells, reference 1.169 W/m |
 | `cases/heated_block/case.cfg` | unstructured | Air cooling an aluminium block that makes 5 W per metre of depth, Re = 100 |
 | `cases/channel_unstruct/case.cfg` | unstructured | Channel on the Gmsh mesh `cases/channel_unstruct/channel.msh`, patches `inlet`, `outlet`, `wall_bottom`, `wall_top` |

@@ -32,9 +32,18 @@ public:
     [[nodiscard]] static bool isAvailable();
 
     /**
+     * @brief True for a rectangle at 0 degrees that reaches an edge of the domain, such as a step
+     *        in a channel.
+     *
+     * It is cut off there. The mesh around it is a regular grid and needs no Gmsh, and
+     * `shape.refinement` has no effect.
+     */
+    [[nodiscard]] static bool touchesEdge(const Config& config);
+
+    /**
      * @brief Outline of the shape, counter-clockwise; a circle becomes a polygon.
      * @throws std::invalid_argument if the shape is invalid, crosses itself, or does not lie
-     *         inside the domain.
+     *         inside the domain. Only a rectangle may touch its edges, see touchesEdge().
      */
     [[nodiscard]] static std::vector<Eigen::Vector2d> outline(const Config& config);
 

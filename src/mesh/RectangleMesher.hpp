@@ -3,6 +3,8 @@
 #include "mesh/UnstructuredMesh.hpp"
 #include "utils/Config.hpp"
 
+#include <Eigen/Dense>
+
 #include <span>
 #include <string>
 #include <vector>
@@ -28,6 +30,19 @@
  * @throws std::invalid_argument for bad values, or if the layers do not fit.
  */
 [[nodiscard]] UnstructuredMesh rectangleMesh(const Config& config);
+
+/**
+ * @brief The rectangle of the config without a block of its cells, such as a step in a channel.
+ *
+ * Grid lines run along the sides of the block, with cells about as large as without it between
+ * them. With `mesh.wall_cell` > 0 the cells are also thin at the block. Its sides that face the
+ * fluid are the patch `shape`; what it covers of the sides of the domain is no longer in the mesh.
+ * @param low  Lower left corner of the block. @param high Its upper right corner. Both inside the
+ *             domain or on its edge.
+ * @throws std::invalid_argument for bad values, or if the layers do not fit.
+ */
+[[nodiscard]] UnstructuredMesh rectangleMeshAround(const Config& config, const Eigen::Vector2d& low,
+                                                   const Eigen::Vector2d& high);
 
 /** @brief `mesh.wall_cell`: thickness of the first cell at walls [m], 0 for uniform cells. */
 [[nodiscard]] double wallCell(const Config& config);

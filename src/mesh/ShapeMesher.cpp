@@ -29,6 +29,7 @@ constexpr double SHARP_TURN   = std::numbers::pi / 6.0;
 constexpr int    FAN_ELEMENTS = 10;
 /// Smallest distance to the edges of the domain, relative to its shorter side.
 constexpr double EDGE_GAP = 1e-3;
+constexpr double SMALLEST_ANGLE = 1e-9;  ///< [degrees]
 
 using Points = std::vector<Eigen::Vector2d>;
 
@@ -172,6 +173,22 @@ bool ShapeMesher::isAvailable()
 #endif
 }
 
+bool ShapeMesher::touchesEdge(const Config& config)
+{
+    if (shapeType(config) != "rectangle"
+        || std::abs(config.get<double>("shape.angle", 0.0)) > SMALLEST_ANGLE)
+        return false;
+    const double lx  = config.get<double>("mesh.Lx", 1.0);
+    const double ly  = config.get<double>("mesh.Ly", 1.0);
+    const double gap = EDGE_GAP * std::min(lx, ly);
+    const auto   reaches = [&](const char* place, const char* size, double length) {
+        const double centre = config.get<double>(place, 0.5 * length);
+        const double half   = 0.5 * config.get<double>(size, 0.2);
+        return centre - half <= gap || centre + half >= length - gap;
+    };
+    return reaches("shape.x", "shape.width", lx) || reaches("shape.y", "shape.height", ly);
+}
+
 std::vector<Eigen::Vector2d> ShapeMesher::outline(const Config& config)
 {
     const double lx = positive(config, "mesh.Lx", 1.0);
@@ -212,12 +229,30 @@ std::vector<Eigen::Vector2d> ShapeMesher::outline(const Config& config)
     const Eigen::Rotation2Dd turn(config.get<double>("shape.angle", 0.0) * std::numbers::pi
                                   / 180.0);
     const double gap = EDGE_GAP * std::min(lx, ly);
+    if (touchesEdge(config))
+    {
+        // Cut off at the edges. The mesh around it is a grid without the cells of the rectangle.
+        for (Eigen::Vector2d& p : points)
+            for (const auto& [axis, length] : {std::pair{0, lx}, std::pair{1, ly}})
+            {
+                p[axis] += centre[axis];
+                p[axis] = p[axis] <= gap ? 0.0 : p[axis] >= length - gap ? length : p[axis];
+            }
+        const Eigen::Vector2d size = points[2] - points[0];
+        if (!(size.minCoeff() > 0.0))
+            throw std::invalid_argument("ShapeMesher: the shape must lie inside the domain");
+        if (size.x() >= lx || size.y() >= ly)
+            throw std::invalid_argument(
+                "ShapeMesher: the shape must not reach from one side of the domain to the other");
+        return points;
+    }
     for (Eigen::Vector2d& p : points)
     {
         p = centre + turn * p;
         if (!(p.x() > gap && p.x() < lx - gap && p.y() > gap && p.y() < ly - gap))
             throw std::invalid_argument(
-                "ShapeMesher: the shape must lie inside the domain without touching its edges");
+                "ShapeMesher: the shape must lie inside the domain without touching its edges. Only "
+                "a rectangle at 0 degrees may touch them");
     }
     if (crossesItself(points))
         throw std::invalid_argument("ShapeMesher: the outline of the shape crosses itself");
@@ -232,6 +267,13 @@ UnstructuredMesh ShapeMesher::mesh(const Config& config)
 ShapeMesher::Meshes ShapeMesher::meshes(const Config& config, bool withSolid)
 {
     const Points points = outline(config);
+    if (touchesEdge(config))
+    {
+        if (withSolid)
+            throw std::invalid_argument("ShapeMesher: a shape that conducts heat must not touch "
+                                        "the edges of the domain");
+        return {rectangleMeshAround(config, points[0], points[2]), {}};
+    }
 #ifdef LGFLOW_HAS_GMSH
     const double lx         = config.get<double>("mesh.Lx", 1.0);
     const double ly         = config.get<double>("mesh.Ly", 1.0);

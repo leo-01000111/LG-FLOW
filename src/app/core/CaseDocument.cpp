@@ -469,6 +469,8 @@ bool CaseDocument::isVisible(const Setting& setting) const
             return shape == "circle" || shape == "rectangle";
         if (setting.key == "shape.height")
             return shape == "rectangle";
+        if (setting.key == "shape.refinement" && !is3D() && ShapeMesher::touchesEdge(toConfig()))
+            return false;  // a regular grid
         return hasShape && !(setting.key == "shape.angle" && shape == "circle");
     }
     if (setting.objectId == "heat" && setting.key != "heat.enabled")
