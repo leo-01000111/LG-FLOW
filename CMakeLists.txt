@@ -71,6 +71,7 @@ set(FLOWCORE_SOURCES
     src/mesh/ShapeMesher.cpp
     src/mesh/SolidMesher.cpp
     src/mesh/SolidSurface.cpp
+    src/mesh/WallLayers.cpp
     src/io/GmshReader.cpp
     src/solver/LeastSquaresGradient.cpp
     src/solver/EddyViscosity.cpp

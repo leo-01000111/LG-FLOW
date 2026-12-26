@@ -1,6 +1,8 @@
 #include "mesh/SolidMesher.hpp"
 
 #include "mesh/GmshSession.hpp"
+#include "mesh/RectangleMesher.hpp"
+#include "mesh/WallLayers.hpp"
 
 #include <algorithm>
 #include <array>
@@ -32,6 +34,7 @@ double positive(const Config& config, const std::string& key, double fallback)
 
 #ifdef LGFLOW_HAS_GMSH
 constexpr double SHARP_EDGE = 40.0 * DEGREES;  ///< Faces that meet at more than this stay apart.
+constexpr double LAYER_SHARE = 0.25;  ///< Thickness of all thin cells over the smallest side.
 constexpr double PATCH_TURN = 60.0 * DEGREES;  ///< Most that a patch bends away from its seed.
 
 /**
@@ -296,7 +299,12 @@ VolumeMesh SolidMesher::mesh(const Config& config)
         gmsh::option::setNumber("Mesh.Algorithm3D", 1);  // Delaunay
         gmsh::option::setNumber("Mesh.Optimize", 1);
         gmsh::model::mesh::generate(3);
-        return copyVolume(fluid, faces);
+        const VolumeMesh cells = copyVolume(fluid, faces);
+        const double     first = wallCell(config);
+        if (!(first > 0.0))
+            return cells;
+        return addWallLayers(cells, "shape",
+                             {first, WALL_GROWTH, coarse / refinement, LAYER_SHARE * (high - low).minCoeff()});
     }
     catch (const std::exception& e)
     {

@@ -123,8 +123,8 @@ std::vector<Setting> buildSettings()
                 "Number of cells in z."),
         real("mesh.wall_cell", "mesh", "Cells", "First at walls", "m", "0", 0.0, UNBOUNDED, false,
              "Thickness of the first cell at walls. They grow by 20 % each until they have the "
-             "normal size. 0 leaves the mesh as it is. Turbulent flow needs a y+ of about 1 or "
-             "less, which the status bar shows."),
+             "normal size. 0 leaves the mesh as it is. Around a solid in 3D only the solid gets "
+             "them. Turbulent flow needs a y+ of about 1 or less, which the status bar shows."),
         derived("=cells", "mesh", "Cells", "Total", "", "Number of cells in the whole domain."),
         derived("=aspect", "mesh", "Quality", "Aspect ratio", "", "Cell width over cell height."),
         derived("=peclet", "mesh", "Quality", "Cell Péclet number", "",

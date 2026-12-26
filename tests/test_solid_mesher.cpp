@@ -1,8 +1,11 @@
 #include "mesh/ShapeMesher.hpp"
 #include "mesh/SolidMesher.hpp"
+#include "mesh/WallLayers.hpp"
+#include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -181,4 +184,61 @@ TEST(SolidMesher, Mesh_Doughnut_FillsTheDomainAroundIt)
     const double volume = SolidMesher::surface(config).volume();
     const double round  = 4.0 * std::pow(std::numbers::pi, 2) * 0.5 * 0.18;
     EXPECT_NEAR(checkMesh(config, volume, 0.1 * volume) / round, 1.0, 0.1);
+}
+
+TEST(WallLayers, SolidMesh_BoxWithCorners_HasThinPrismsOnTheWholeWall)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const BoxFile file("layers");
+    Config        config = domain(file.path());
+    config.set("mesh.wall_cell", 1e-4);
+    EXPECT_NEAR(checkMesh(config, 1.0, 1e-9), 7.0, 1e-9);  // still fills the domain
+
+    const VolumeMesh mesh    = SolidMesher::mesh(config);
+    double           largest = 0.0;
+    for (const FaceId id : mesh.patchFaces("shape"))
+    {
+        const VolumeFace& face = mesh.face(id);
+        const VolumeCell& cell = mesh.cell(face.owner);
+        ASSERT_EQ(cell.nodes.size(), 6u);
+        largest = std::max(largest, cell.volume / face.area);
+    }
+    EXPECT_LT(largest, 1.5e-4);  // a little more where the cells lean at an edge
+    EXPECT_GT(largest, 0.9e-4);
+}
+
+TEST(WallLayers, AddWallLayers_UnusableInput_Throws)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const BoxFile    file("layers_input");
+    const VolumeMesh mesh = SolidMesher::mesh(domain(file.path()));
+    EXPECT_THROW((void)addWallLayers(mesh, "shape", {0.0, 1.2, 0.1, 0.1}), std::invalid_argument);
+    EXPECT_THROW((void)addWallLayers(mesh, "left", {0.01, 1.2, 0.1, 0.1}), std::invalid_argument);
+    EXPECT_THROW((void)addWallLayers(mesh, "nothing", {0.01, 1.2, 0.1, 0.1}), std::out_of_range);
+}
+
+TEST(WallLayers, Run_VeryThinCellsAroundABox_StaysStable)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const BoxFile file("layers_run");
+    Config        config = domain(file.path());
+    config.set("mesh.wall_cell", 2e-5);
+    config.set("solver.nu", 1e-3);
+    for (const std::string side : {"top", "bottom", "front", "back"})
+        config.set("bc." + side + ".type", std::string("SYMMETRY"));
+    config.set("bc.left.type", std::string("INLET"));
+    config.set("bc.left.value_x", 1.0);
+    config.set("bc.right.type", std::string("OUTLET"));
+    VolumeNavierStokesSolver solver(config);
+    solver.initialize();
+    // Where layers were squeezed at an edge, the flow ran away within these iterations.
+    double fastest = 0.0;
+    for (int i = 0; i < 60; ++i)
+        solver.iterate();
+    for (int c = 0; c < solver.mesh().numCells(); ++c)
+        fastest = std::max(fastest, solver.velocity()[CellId{c}].norm());
+    EXPECT_LT(fastest, 1.5);
 }

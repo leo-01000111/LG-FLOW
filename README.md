@@ -321,10 +321,11 @@ In 3D the shape comes from an STL file, text or binary, and tetrahedra fill the 
 | `shape.angle_x`, `shape.angle_y`, `shape.angle` | `0` | Rotation about x, then y, then z [degrees] |
 | `shape.refinement` | `4` | How many times smaller the cells at the solid are than those of the grid `mesh.Nx`, `mesh.Ny`, `mesh.Nz` |
 
-The surface has to be closed, and the solid must not touch the sides of the domain. There are no
-thin cells at its walls yet, so turbulent friction on it is not reliable. `cases/doughnut` is an
-example. The desktop app runs
-these cases too; it draws the result on a uniform grid, and Export results writes that grid.
+The surface has to be closed, and the solid must not touch the sides of the domain.
+`mesh.wall_cell` puts thin cells on it, which turbulent flow needs; the sides of the domain get none
+then. The same case gives a slightly different mesh every time, by less than 1 % of the cells.
+`cases/doughnut` is an example. The desktop app runs these cases too; it draws the result on a
+uniform grid, and Export results writes that grid.
 
 A steady run can use the Spalart-Allmaras model (`solver.turbulence = SA`) or Menter's k-omega
 SST model of 2003 (`SST`). The first cells at
@@ -337,7 +338,7 @@ shows it in the status bar. It does not work together with heat yet.
 | `turbulence.inlet_ratio` | `3` | At inlets, relative to `solver.nu`: the Spalart-Allmaras variable, or with SST the eddy viscosity |
 | `turbulence.intensity` | `0.01` | Turbulence intensity at inlets, for SST only |
 | `turbulence.alpha` | `0.7` | Under-relaxation of the model, in (0, 1] |
-| `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]. The cells grow by 20 % each until they have the normal size; 0 leaves the mesh uniform. For rectangles and boxes, without a mesh file; with a shape, not at walls on the left or right |
+| `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]. The cells grow by 20 % each until they have the normal size; 0 leaves the mesh uniform. For rectangles and boxes, without a mesh file; with a shape in 2D, not at walls on the left or right; with a solid in 3D, only on the solid |
 
 With `heat.enabled = true` the solver also computes the temperature, and warm fluid rises
 (Boussinesq approximation). Without a mesh file or a shape it uses the rectangle of

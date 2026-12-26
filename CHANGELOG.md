@@ -12,6 +12,7 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.8.0.
   example `cases/sphere` is compared with the measured drag of a sphere.
 - Solids from STL files in 3D (`shape.type = stl`), in `lgflow` and the app. The mesh around them is
   made with Gmsh. The example `cases/doughnut`.
+- Thin cells around these solids (`mesh.wall_cell`), for turbulent flow.
 - Write a report, under Export: one page with the pictures, residuals, forces and settings of a run.
 - Cases can end in `.lgflow`, and the installer links them to the app: a double-click opens them.
   `.cfg` files still work, and `lgflow` reads both.
@@ -29,6 +30,9 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.8.0.
 - On Windows a case did not find its outline or mesh file in a folder with a letter outside the
   system's own alphabet in its name, such as a Polish user name on an English system.
 - The app showed the size of the starting grid as the number of cells of a mesh around a shape.
+- Runs could diverge when a wake reached the outlet and fluid came back in through it. This fluid
+  now starts from rest, if the case has an inlet.
+- Without a graphics card that VTK can use, a window with its messages opened beside the app.
 - The app showed a Reynolds number of 0 for heated 3D cases, where it now has the Rayleigh number.
 
 ## [0.8.0] - 2026-12-26
