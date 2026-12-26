@@ -49,8 +49,8 @@
   <div class="pitch">
     <h1><span class="sr">LG-Flow, a flow simulator</span>
       <button type="button" id="title" title="Another one"><span aria-hidden="true">*water sounds*</span><span class="sr">Show another title</span></button></h1>
-    <p>LG-Flow is a free program that computes how air or water moves around something you put in its way, how hot the thing gets, and how hard it is pushed. It works in 2D, and in 3D boxes. The picture is a real result, so go on, drag the line.</p>
-    <p class="acts"><a class="btn solid" href="install.html">Download for Windows</a>
+    <p>LG-Flow is a free program that computes how air or water moves around something you put in its way, how hot the thing gets, and how hard it is pushed. It works in 2D and in 3D. The picture is a real result, so go on, drag the line.</p>
+    <p class="acts"><a class="btn solid" href="install.html">Download it</a>
     <a class="btn" href="guide.html">Your first run</a></p>
   </div>
   <figure class="rig">
@@ -125,14 +125,14 @@
     <p>The tree on the left has every setting of the case. While the solver runs you can watch the flow and the residuals change.</p>
   </div>
   <div class="seg pick" role="group" aria-label="Case shown">
-    <button type="button" data-shot="app-heat" aria-pressed="true">Warm wall, 2D</button><button type="button" data-shot="app-cube" aria-pressed="false">Cube, 3D</button><button type="button" data-shot="app-hotcube" aria-pressed="false">Hot cube, 3D</button>
+    <button type="button" data-shot="app-heat" aria-pressed="true">Warm wall, 2D</button><button type="button" data-shot="app-cube" aria-pressed="false">Cube, 3D</button><button type="button" data-shot="app-hotcube" aria-pressed="false">Hot cube, 3D</button><button type="button" data-shot="app-dough" aria-pressed="false">Doughnut, 3D</button>
   </div>
   <div class="shot">
     <img id="shot" data-look="app-heat" src="assets/app-heat-cool-light.webp" width="1440" height="900" loading="lazy" alt="The LG-Flow window: case tree on the left, the result in the middle, residuals below, settings on the right">
   </div>
   <div class="text">
-    <p>You can put a circle, a rectangle or your own outline in the flow, and the app meshes around it and reports the drag and lift. You give it a mesh, a fluid and what happens at each edge (a wall, an inlet or an outlet). If a value makes no sense, the app says why next to the field and won't run until it's fixed.</p>
-    <p>Older runs stay in a list for the session, and any of them can be drawn over the current one. Cases are text files, so they also run from the command line. Results can be exported for ParaView or as CSV.</p>
+    <p>You can put a circle, a rectangle or your own outline in the flow, or in 3D an STL file, and the app meshes around it and reports the drag and lift. You give it a mesh, a fluid and what happens at each edge (a wall, an inlet or an outlet). If a value makes no sense, the app says why next to the field and won't run until it's fixed.</p>
+    <p>Older runs stay in a list for the session, and any of them can be drawn over the current one. Cases are text files, so they also run from the command line. Results can be exported for ParaView, as CSV, or as a report of one page with pictures.</p>
     <p>On Windows the app updates itself, and you can switch that off.</p>
   </div>
 </section>
@@ -181,6 +181,7 @@
       <tr><th scope="row">NACA 0012, turbulent</th><td>Lift and drag, 0 and 10 degrees</td><td>Up to 2 % outside the range of the codes</td><td>NASA</td></tr>
       <tr><th scope="row">Bump, turbulent</th><td>Lift and drag</td><td>Up to 2 %</td><td>NASA</td></tr>
       <tr class="worst"><th scope="row">Bump, turbulent</th><td>Friction on top of the bump</td><td>4 to 5 %</td><td>NASA</td></tr>
+      <tr><th scope="row">Sphere, 3D</th><td>Drag at Re = 100</td><td>1.6 %</td><td>Schiller and Naumann, 1933</td></tr>
       <tr><th scope="row">Cube with a sliding lid, 3D</th><td>Smallest velocities</td><td>Up to 2.5 %</td><td>Oueslati and others, 2011</td></tr>
       <tr><th scope="row">Cube with one warm wall, 3D</th><td>Heat that crosses the cube</td><td>Up to 0.4 %</td><td>Tric and others, 2000</td></tr>
       <tr><th scope="row">Square duct, turbulent, 3D</th><td>Friction</td><td>2 %, or 4 % with SST</td><td>Jones, 1976</td></tr>
@@ -194,12 +195,11 @@
 <section id="limits">
   <div class="head">
     <h2>Please don’t ask it to</h2>
-    <p>Version 0.8.0 can’t do these. The first one and the CAD files are on their way.</p>
+    <p>Version 0.9.0 can’t do these. The CAD files are on their way.</p>
   </div>
   <dl class="cant">
-    <div><dt>Shapes in 3D inside the app</dt><dd>The app does boxes. The command line takes other shapes if you bring a Gmsh mesh.</dd></div>
     <div><dt>Heat and turbulence together</dt><dd>Pick one.</dd></div>
-    <div><dt>CAD files</dt><dd>You can load an outline as a list of points, in 2D.</dd></div>
+    <div><dt>CAD files</dt><dd>It opens STL files in 3D, but no STEP files. In 2D you can load an outline as a list of points.</dd></div>
     <div><dt>Fast air</dt><dd>It treats air as if it can’t be squeezed, which holds up to about 100 m/s.</dd></div>
     <div><dt>Turbulent flow that changes in time</dt><dd>Turbulence works for steady flow only. Smooth flow can change as it likes.</dd></div>
   </dl>
@@ -211,8 +211,9 @@
     <p>This is the order for the rest. Almost every step has a published test case it has to match before the next one starts.</p>
   </div>
   <ol class="stages">
-    <li><h3>The third dimension</h3><p>Flow, heat and turbulence work in 3D now, and the app runs boxes. Next are other shapes in the app, and NASA’s bump again, this time with sides.</p></li>
-    <li><h3>CAD files</h3><p>Open a STEP file and get a mesh out of it, with thin layers along the walls.</p></li>
+    <li><h3>The third dimension</h3><p>Flow, heat and turbulence work in 3D now, also around your own shapes. The turbulence model agrees with NASA’s bump that has sides, too.</p></li>
+    <li><h3>A whole lab course</h3><p>Six exercises that engineering students do in Ansys, done here from the first mesh to the last plot. Water over a step comes first.</p></li>
+    <li><h3>CAD files</h3><p>Open a STEP file and get a mesh out of it. For STL files this already works.</p></li>
     <li><h3>Solid things that bend</h3><p>Stress and vibration, tested on the NAFEMS cases.</p></li>
     <li><h3>All of it at once</h3><p>A flexible flap in a flow, where each one keeps moving the other.</p></li>
   </ol>
@@ -221,9 +222,10 @@
 <section id="news">
   <div class="head">
     <h2>Since you last looked</h2>
-    <p>From 0.7.0 on, the installed app finds new versions by itself. Older ones have to be updated by hand once.</p>
+    <p>On Windows, the installed app finds new versions by itself from 0.7.0 on. Older ones have to be updated by hand once.</p>
   </div>
   <dl class="news">
+    <div><dt>0.9.0 <span>26 December 2026</span></dt><dd>Your own 3D shapes, from STL files. Versions for Mac and Linux. Reports of a run, and cases that open with a double-click.</dd></div>
     <div><dt>0.8.0 <span>26 December 2026</span></dt><dd>Heat and turbulence in 3D. It uses several cores, so turbulent runs take less than half the time. The wing no longer blows up when you tilt it.</dd></div>
     <div><dt>0.7.0 <span>25 December 2026</span></dt><dd>3D boxes in the app, with a slice you can move. Updates by itself on Windows.</dd></div>
     <div><dt>0.6.0 <span>25 December 2026</span></dt><dd>A second turbulence model, SST. 3D from the command line. Large meshes got their own pressure solver.</dd></div>

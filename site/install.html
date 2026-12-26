@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Install LG-Flow</title>
-<meta name="description" content="Download LG-Flow for Windows: one installer of 24 MB, or a zip. What to do about the Windows warning, how to check the file, and how to build it on Linux.">
+<meta name="description" content="Download LG-Flow for Windows, Mac or Linux, with nothing else to install. What to do when Windows or macOS complains, and how to check the file.">
 <link rel="canonical" href="https://lgflow.leongorecki.eu/install.html">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Install LG-Flow">
-<meta property="og:description" content="Download LG-Flow for Windows: one installer of 24 MB, or a zip. What to do about the Windows warning, how to check the file, and how to build it on Linux.">
+<meta property="og:description" content="Download LG-Flow for Windows, Mac or Linux, with nothing else to install. What to do when Windows or macOS complains, and how to check the file.">
 <meta property="og:url" content="https://lgflow.leongorecki.eu/install.html">
 <meta property="og:image" content="https://lgflow.leongorecki.eu/assets/card.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -49,13 +49,13 @@
   <div class="head">
     <h1>One file, then water</h1>
     <div class="get">
-      <p id="here">For Windows 10 and 11. It’s free, and there is no account to make.</p>
-      <p class="acts"><a class="btn solid big" id="setup" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.8.0/LG-Flow-0.8.0-setup.exe">Download the installer</a>
+      <p id="here">For Windows 10 and 11, and further down for <a href="#mac">Mac</a> and <a href="#linux">Linux</a>. It’s free, and there is no account to make.</p>
+      <p class="acts"><a class="btn solid big" id="setup" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.9.0/LG-Flow-0.9.0-setup.exe">Download the installer</a>
       <button class="btn big" id="send" type="button" hidden>Send this page to my computer</button></p>
-      <p class="facts"><span id="facts">Version 0.8.0, 24.5 MB</span>. <a href="guide.html">Then do the first run.</a></p>
+      <p class="facts"><span id="facts">Version 0.9.0, 24.8 MB</span>. <a href="guide.html">Then do the first run.</a></p>
     </div>
   </div>
-  <ol class="steps">
+  <ol class="steps" id="windows">
     <li><h2>Open the file</h2>
       <p>It asks whether to install for you or for everyone. For you alone it needs no administrator password, and goes to <code>%LOCALAPPDATA%\Programs\LG-Flow</code>.</p></li>
     <li><h2>Get past the blue window</h2>
@@ -69,8 +69,25 @@
 <section id="other">
   <div class="head">
     <h2>If you’d rather not install anything</h2>
-    <div><p>The <a id="zip" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.8.0/lgflow-0.8.0-windows-x64.zip">zip</a> (<span id="zipsize">46.4 MB</span>) has the same program. Unpack it anywhere and start <code>lgflow_app.exe</code>. To get rid of it, delete the folder.</p>
+    <div><p>On Windows, the <a id="zip" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.9.0/lgflow-0.9.0-windows-x64.zip">zip</a> (<span id="zipsize">46.8 MB</span>) has the same program. Unpack it anywhere and start <code>lgflow_app.exe</code>. To get rid of it, delete the folder.</p>
     <p>The zip tells you about new versions but can’t update itself. The installed app can.</p></div>
+  </div>
+</section>
+
+<section id="mac">
+  <div class="head">
+    <h2>Apple hasn’t met us yet</h2>
+    <div><p>There is a <a id="macfile" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.9.0/lgflow-0.9.0-mac-arm64.zip">zip for Macs</a> (<span id="macsize">48.3 MB</span>) with an Apple processor, so M1 or later, and macOS 13.3 or later. Open the zip and move LG-Flow to Applications.</p>
+    <p>The first time you start it, macOS refuses, because the app has no paid signature. Open System Settings, go to Privacy &amp; Security, scroll down and click Open Anyway. After that it starts normally.</p>
+    <p>This one is new. It has been tested on GitHub’s Macs but not on anybody’s desk yet, so <a href="trouble.html#report">tell us</a> if something is odd.</p></div>
+  </div>
+</section>
+
+<section id="linux">
+  <div class="head">
+    <h2>Linux, the short way</h2>
+    <div><p>Download the <a id="linuxfile" href="https://github.com/leo-01000111/LG-FLOW/releases/download/v0.9.0/lgflow-0.9.0-linux-x64.tar.gz">archive</a> (<span id="linuxsize">66.0 MB</span>), unpack it anywhere and start <code>lgflow_app</code>. It needs a 64-bit Intel or AMD processor and a system about as new as Ubuntu 24.04 (glibc 2.39). If the app doesn’t start on Ubuntu or Debian, these are probably missing:</p>
+    <pre tabindex="0"><code>sudo apt install libopengl0 libgl1 libegl1 libgssapi-krb5-2</code></pre></div>
   </div>
 </section>
 
@@ -82,8 +99,8 @@
         <tr><th scope="row">Windows</th><td>10 (version 1809 or later) or 11, 64-bit, Intel or AMD</td></tr>
         <tr><th scope="row">Disk</th><td>About 130 MB</td></tr>
         <tr><th scope="row">Internet</th><td>Only to look for a new version, once a day. You can turn that off in Preferences.</td></tr>
-        <tr><th scope="row">Mac</th><td>There is no Mac version yet.</td></tr>
-        <tr><th scope="row">Linux</th><td>You have to <a href="#linux">build it</a>.</td></tr>
+        <tr><th scope="row">Mac</th><td>macOS 13.3 or later on an Apple processor. Intel Macs won’t do.</td></tr>
+        <tr><th scope="row">Linux</th><td>glibc 2.39 or later, 64-bit, Intel or AMD</td></tr>
       </tbody>
     </table></div>
   </div>
@@ -92,18 +109,18 @@
 <section id="check">
   <div class="head">
     <h2>Is this really the file</h2>
-    <div><p>GitHub writes down a fingerprint (SHA-256) of every file when it is uploaded. Yours should have the same one. For the installer it is:</p>
-    <p class="hash"><code id="hash">3cb1a53e23f608f922ffc39bdab8cff1b6bb0aa199375a5f232d246f8f42eb8c</code> <button class="btn" id="copy" type="button">Copy</button></p>
-    <label class="drop" id="drop"><input type="file" id="file"><span id="verdict" role="status">Drop the installer or the zip here, or click to choose it. It stays on your computer.</span></label>
-    <p>In PowerShell, <code>Get-FileHash LG-Flow-<span id="ver">0.8.0</span>-setup.exe</code> does the same.</p>
-    <p>The program can also check itself. <code>lgflow.exe --check</code>, in the folder it was installed to, solves a few small problems with known answers and says if one is off.</p></div>
+    <div><p>GitHub writes down a fingerprint (SHA-256) of every file when it is uploaded. Yours should have the same one. For <span id="which">the Windows installer</span> it is:</p>
+    <p class="hash"><code id="hash">175cfbdac9cfd7b324cc75d50eaa229025719ebad3d69a1022894bc04b35d2bf</code> <button class="btn" id="copy" type="button">Copy</button></p>
+    <label class="drop" id="drop"><input type="file" id="file"><span id="verdict" role="status">Drop the file you downloaded here, or click to choose it. It stays on your computer.</span></label>
+    <p>In PowerShell, <code>Get-FileHash LG-Flow-<span id="ver">0.9.0</span>-setup.exe</code> does the same. On a Mac or Linux it’s <code>shasum -a 256</code> and the name of the file.</p>
+    <p>The program can also check itself. <code>lgflow --check</code>, in the folder of the program, solves a few small problems with known answers and says if one is off.</p></div>
   </div>
 </section>
 
-<section id="linux">
+<section id="build">
   <div class="head">
     <h2>Linux, the long way</h2>
-    <div><p>GitHub builds and tests every version on Ubuntu 26.04. This makes the command line program:</p>
+    <div><p>You can also build it yourself. This makes the command line program:</p>
     <pre tabindex="0"><code>sudo apt install git cmake g++ ninja-build libeigen3-dev libgtest-dev libgmsh-dev
 git clone https://github.com/leo-01000111/LG-FLOW.git
 cd LG-FLOW
@@ -118,8 +135,8 @@ cmake --build build
 <section id="gone">
   <div class="head">
     <h2>Updating it, and getting rid of it</h2>
-    <div><p>From 0.7.0 on, the installed app looks for a new version once a day and asks before it installs anything. If you have an older one, install the new one over it.</p>
-    <p>You can uninstall it in the Windows settings, under Installed apps. Your own cases stay where you saved them.</p>
+    <div><p>On Windows, the installed app looks for a new version once a day and asks before it installs anything. Versions before 0.7.0 don’t, so install the new one over them. On a Mac and on Linux the app tells you about a new version, and you replace the old files yourself.</p>
+    <p>You can uninstall it in the Windows settings, under Installed apps. On the others, delete the app or its folder. Your own cases stay where you saved them.</p>
     <p>If something goes wrong, <a href="trouble.html">these are the usual causes</a>.</p></div>
   </div>
 </section>

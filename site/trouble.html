@@ -58,21 +58,21 @@
     <div id="empty3d"><dt>The 3D view stays empty</dt><dd><p>It needs a graphics driver with OpenGL 3.2. Remote desktops and virtual machines often have an older one. The case still runs, and you can export the result for ParaView.</p></dd></div>
     <div id="memory"><dt>“Not enough memory for this mesh”</dt><dd><p>Use fewer cells. In 3D, twice as many in each direction is eight times as many in total.</p></dd></div>
     <div id="slow"><dt>It takes forever</dt><dd><p>Start with a coarse mesh and refine it once the result looks right. Drawings of the flow cost up to a fifth of the time. The command line program doesn’t draw anything.</p></dd></div>
-    <div id="blue"><dt>Windows doesn’t want to open it</dt><dd><p>The installer has no paid signature. <a href="install.html">The install page</a> shows how to get past the blue window and how to check the file.</p></dd></div>
+    <div id="blue"><dt>Windows or macOS doesn’t want to open it</dt><dd><p>The app has no paid signature. <a href="install.html">The install page</a> shows how to get past the warning and how to check the file.</p></dd></div>
   </dl>
 </section>
 
 <section id="known">
   <div class="head">
     <h2>We know about these</h2>
-    <p>Version 0.8.0 has these problems. What it can’t do at all is under <a href="/#limits">Limits</a>.</p>
+    <p>Version 0.9.0 has these problems. What it can’t do at all is under <a href="/#limits">Limits</a>.</p>
   </div>
   <ul class="known">
     <li>The wing example runs from −8 to 10 degrees. At 12 degrees it doesn’t blow up, but it hadn’t settled after 3000 steps.</li>
     <li>Friction on top of NASA’s bump is 4 to 5 % too high. It gets better with more cells.</li>
-    <li>With thin cells along the walls of a shape, the mesh comes out slightly different every time it is made. The last digits of the result change with it.</li>
+    <li>Around a shape in 3D, or with thin cells along its walls, the mesh comes out slightly different every time it is made. The last digits of the result change with it.</li>
     <li>In plain 2D rectangles without heat or turbulence, a symmetry side lets some flow through. Don’t rely on it there.</li>
-    <li>The zip tells you about a new version but can’t install it. Versions up to 0.6.0 don’t tell you either.</li>
+    <li>Only the version from the Windows installer can update itself. The others tell you about a new one. Versions up to 0.6.0 don’t tell you either.</li>
   </ul>
 </section>
 
