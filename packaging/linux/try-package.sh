@@ -21,5 +21,5 @@ sed 's/^solver.max_iter.*/solver.max_iter = 5/' cases/doughnut/case.cfg > cases/
 ./lgflow cases/doughnut/short.cfg
 # On a screen, through X11, with a 3D case.
 xvfb-run -a -s '-screen 0 1600x1000x24' ./lgflow_app --screenshot /tmp/app.png \
-    --case cases/heated_cube/case.cfg --run 5
+    --case cases/heated_cube/case_ra1e5.cfg --run 5
 cp /tmp/app.png "$(dirname "$1")/linux-app.png"
