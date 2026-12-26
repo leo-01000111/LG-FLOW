@@ -16,6 +16,7 @@ enum class BoundaryType
     INLET,           ///< Prescribed uniform velocity (Dirichlet)
     PARABOLIC_INLET, ///< Poiseuille profile: u(y)=6·U_avg·y·(Ly-y)/Ly²; value.x() = U_avg
     OUTLET,          ///< Zero-gradient velocity, fixed (zero) pressure
+    PRESSURE_INLET,  ///< Prescribed total pressure, flow normal to the face; unstructured only
     WALL,            ///< No-slip: zero velocity at the face
     SYMMETRY         ///< Zero normal gradient for all quantities
 };

@@ -387,3 +387,101 @@ TEST(VolumeSolver, Initialize_BoxFromTheConfig_HasItsSizeAndPatches)
     EXPECT_EQ(solver.mesh().patchFaces("front").size(), 6u);
     EXPECT_NEAR(solver.mesh().cell(CellId{0}).volume, 0.5 / 24.0, 1e-15);
 }
+
+TEST(UnstructuredSolver, PressureInlet_WallsWithoutFriction_GivesTheSpeedOfBernoulli)
+{
+    const UnstructuredMesh mesh   = testmesh::rectangle(8, 4, 2.0, 1.0, Cells::TRIANGLES, 0.2);
+    Config                 config = steadyConfig(0.01);
+    config.set("solver.rho", 2.0);
+    for (const char* side : {"bottom", "top"})
+        setPatch(config, side, "SYMMETRY");
+    setPatch(config, "left", "PRESSURE_INLET");
+    setPatch(config, "right", "OUTLET");
+    config.set("bc.left.pressure", 12.0);
+    config.set("bc.right.pressure", 3.0);
+    UnstructuredNavierStokesSolver solver(config);
+    solver.initialize(mesh);
+    converge(solver);
+    const double speed = std::sqrt(2.0 * (12.0 - 3.0) / 2.0);
+    for (int c = 0; c < mesh.numCells(); ++c)
+    {
+        EXPECT_NEAR((solver.velocity()[CellId{c}] - Eigen::Vector2d(speed, 0.0)).norm(), 0.0, 1e-6);
+        EXPECT_NEAR(solver.pressure()[CellId{c}], 3.0, 1e-5);
+    }
+}
+
+TEST(UnstructuredSolver, PressureInlet_FlowIntoAnArc_KeepsTheTotalPressure)
+{
+    // Flow towards the axis between two symmetry lines. Q/r is an exact solution, and without
+    // friction the total pressure is the same everywhere. The flow leaves at a given speed, because
+    // an outlet would assume that it no longer accelerates.
+    constexpr double INNER = 0.5, OUTER = 1.0, TOTAL = 2.0, SOURCE = 0.8;
+    const auto       error = [&](int n) {
+        testmesh::Builder                b;
+        std::vector<std::vector<NodeId>> nodes(static_cast<std::size_t>(n + 1));
+        for (int k = 0; k <= n; ++k)
+            for (int j = 0; j <= n; ++j)
+            {
+                const double angle = 0.5 * std::numbers::pi * k / n;
+                const double r     = INNER + (OUTER - INNER) * j / n;
+                nodes[static_cast<std::size_t>(k)].push_back(
+                    b.node(r * std::cos(angle), r * std::sin(angle)));
+            }
+        const auto at = [&](int k, int j) {
+            return nodes[static_cast<std::size_t>(k)][static_cast<std::size_t>(j)];
+        };
+        for (int k = 0; k < n; ++k)
+        {
+            for (int j = 0; j < n; ++j)
+                b.quad({at(k, j), at(k, j + 1), at(k + 1, j + 1), at(k + 1, j)}, Cells::QUADS, false);
+            b.edge(at(k, 0), at(k + 1, 0), ("inner" + std::to_string(k)).c_str());
+            b.edge(at(k, n), at(k + 1, n), "outer");
+            b.edge(at(0, k), at(0, k + 1), "low");
+            b.edge(at(n, k), at(n, k + 1), "high");
+        }
+        const UnstructuredMesh mesh   = b.build();
+        Config                 config = steadyConfig(1e-5);
+        config.set("solver.tolerance", 1e-7);  // almost no friction, so it settles slowly
+        setPatch(config, "low", "SYMMETRY");
+        setPatch(config, "high", "SYMMETRY");
+        setPatch(config, "outer", "PRESSURE_INLET");
+        for (int k = 0; k < n; ++k)
+        {
+            const std::string     name = "inner" + std::to_string(k);
+            const double          angle = 0.5 * std::numbers::pi * (k + 0.5) / n;
+            const Eigen::Vector2d u =
+                -SOURCE / INNER * Eigen::Vector2d(std::cos(angle), std::sin(angle));
+            setPatch(config, name, "INLET", u.x());
+            config.set("bc." + name + ".value_y", u.y());
+        }
+        config.set("bc.outer.pressure", TOTAL);
+        UnstructuredNavierStokesSolver solver(config);
+        solver.initialize(mesh);
+        converge(solver);
+        double       largest = 0.0;
+        for (int c = 0; c < mesh.numCells(); ++c)
+        {
+            const double speed = SOURCE / mesh.cell(CellId{c}).centre.norm();
+            largest = std::max(largest, std::abs(solver.pressure()[CellId{c}] + 0.5 * speed * speed
+                                                 - TOTAL));
+        }
+        return largest / TOTAL;
+    };
+    const double coarse = error(8), fine = error(16);
+    std::cout << "arc: " << coarse << ' ' << fine << '\n';
+    EXPECT_LT(fine, 0.02);
+    EXPECT_GT(std::log2(coarse / fine), 1.6);
+}
+
+TEST(UnstructuredSolver, IsNeeded_PressureGivenAtASide_IsTrue)
+{
+    Config config;
+    setPatch(config, "left", "INLET", 1.0);
+    setPatch(config, "right", "OUTLET");
+    EXPECT_FALSE(UnstructuredNavierStokesSolver::isNeeded(config));
+    config.set("bc.right.pressure", 5.0);
+    EXPECT_TRUE(UnstructuredNavierStokesSolver::isNeeded(config));
+    config.set("bc.right.pressure", 0.0);
+    setPatch(config, "left", "PRESSURE_INLET");
+    EXPECT_TRUE(UnstructuredNavierStokesSolver::isNeeded(config));
+}

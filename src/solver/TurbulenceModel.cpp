@@ -31,7 +31,8 @@ std::size_t at(int index) { return static_cast<std::size_t>(index); }
 
 bool isInlet(BoundaryType type)
 {
-    return type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET;
+    return type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET
+           || type == BoundaryType::PRESSURE_INLET;
 }
 }  // namespace
 

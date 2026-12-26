@@ -1686,3 +1686,17 @@ Rules:
   - Unit test: a rotor in a housing, solid (Couette flow) and porous with flow through the edge of
     the zone, on quadrilaterals and triangles. The largest error is 0.1 to 0.4 % of the rotor speed
     with 16 cells across and falls with second order. The test in the suite uses 4 and 8 cells.
+
+## 2026-12-26 (Europe/Warsaw) - Pressures at inlets and outlets
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - New boundary type `PRESSURE_INLET`: `bc.<side>.pressure` is the total pressure of the fluid that
+    comes in, and the flow rate is a result. `bc.<side>.pressure` at an `OUTLET` is the static
+    pressure, 0 as before if absent. Both need the unstructured solver, which such cases now use.
+  - Both are in the app.
+- Validation:
+  - Unit tests: a channel without friction reaches the speed of Bernoulli's equation; flow into an
+    arc keeps its total pressure, with an error of 0.6 % at 16 cells that falls with order 1.7.
+  - An `OUTLET` in a flow that still accelerates is only first-order accurate, because it assumes
+    that the velocity no longer changes there. This was so before.

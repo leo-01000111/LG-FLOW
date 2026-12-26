@@ -38,6 +38,7 @@
  * - Diffusion: over-relaxed non-orthogonal correction (Jasak 1996, PhD thesis, sec. 3.3.1.3).
  * - Convection: `upwind`, or `linear_upwind` with least-squares gradients (second order).
  * - Pressure on faces: linear interpolation corrected for skewness; extrapolated to walls.
+ * - Pressure inlets: `.pressure` is the total pressure of fluid that comes in at right angles.
  * - Outlets of a flow with an inlet: fluid that comes back in starts from rest.
  * - Time: steady, or second-order backward differences (BDF2, first step implicit Euler).
  * - Heat: with `heat.enabled`, step 4 solves the temperature, which drives the flow through
@@ -54,7 +55,7 @@
  * multigrid above 40 000 cells, 2 000 in 3D), `solver.time_scheme` (`steady` or `bdf2`), `solver.dt` and
  * `solver.max_inner` (bdf2 only), `output.dir`, `output.vtk_interval`, and for every patch
  * of the mesh `bc.<patch>.type` (a wall if absent for the patch `shape`) with `.value_x` (or `.value`),
- * `.value_y` and `.value_z`.
+ * `.value_y` and `.value_z`; `bc.<patch>.pressure` [Pa] of an outlet (static) or a pressure inlet.
  *
  * References: Patankar (1980); Rhie & Chow (1983); Ferziger, Perić & Street (2020) Ch. 7-9.
  */
@@ -220,7 +221,8 @@ private:
     std::vector<FaceGeometryIn<Dim>>    m_geometry;
     std::vector<BoundaryType>           m_faceType;       ///< Read for boundary faces only.
     std::vector<Vector>        m_faceVelocity;   ///< At boundary faces.
-    std::vector<double>                 m_facePressure;   ///< At outlets (0).
+    std::vector<double>                 m_facePressure;   ///< Static, at outlets and pressure inlets.
+    std::vector<double>                 m_givenPressure;  ///< As in the case: static or total.
     std::vector<double>                 m_flux;
     std::optional<RotatingZone>         m_rotor;
     std::vector<char>                   m_turns;      ///< Per cell; empty without a rotor.
@@ -244,7 +246,7 @@ private:
     std::vector<CellField<Vector>> m_oldVelocity;
     std::vector<std::vector<double>>                m_oldFluxExcess;
 
-    bool      m_hasOutlet{false};
+    bool      m_hasOutlet{false};  ///< Or a pressure inlet: the pressure level is known.
     bool m_hasInlet{false};  ///< Then what enters through an outlet is backflow.
     VTKWriter m_vtkWriter;
 

@@ -32,6 +32,7 @@ struct SideCondition
     double                      u{0.0};
     double                      v{0.0};
     std::optional<double>       temperature{};  ///< [K], where it is given.
+    double                      pressure{0.0};  ///< Of an outlet [Pa].
 };
 
 /** @brief Conditions on the four sides, indexed by Side. */

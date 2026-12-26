@@ -88,7 +88,8 @@ bool HeatTransferIn<Dim>::readPatches(Region& region, std::span<const BoundaryTy
             continue;
         const std::string  key  = "bc." + mesh.patchName(p);
         const BoundaryType type = faceTypes[at(toInt(patch.front()))];
-        const bool inlet = type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET;
+        const bool inlet = type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET
+                           || type == BoundaryType::PRESSURE_INLET;
         const bool wall  = type == BoundaryType::WALL;
         bool       hasTemperature = m_config.has(key + ".temperature");
         bool       hasFlux        = m_config.has(key + ".heat_flux");

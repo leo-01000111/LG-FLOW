@@ -258,6 +258,9 @@ std::vector<VelocityBoundaryFace> BoundaryCondition::buildVelocityFaces(const Me
                     6.0 * p.value.x() * (y * (Ly - y) - h * h / 12.0) / (Ly * Ly), 0.0);
                 break;
             }
+            case BoundaryType::PRESSURE_INLET:
+                throw std::invalid_argument("BoundaryCondition::buildVelocityFaces: "
+                                            "PRESSURE_INLET needs the unstructured solver");
             case BoundaryType::OUTLET:
             case BoundaryType::SYMMETRY:
                 break;  // zero-gradient

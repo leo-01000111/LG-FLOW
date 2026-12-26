@@ -264,7 +264,7 @@ Boundaries are named `left`, `right`, `bottom` and `top`. Each is configured
 with:
 
 ```
-bc.<left|right|bottom|top>.type    = WALL | INLET | OUTLET | SYMMETRY | PARABOLIC_INLET
+bc.<left|right|bottom|top>.type    = WALL | INLET | OUTLET | SYMMETRY | PARABOLIC_INLET | PRESSURE_INLET
 bc.<side>.value                    = <x-component>     # shorthand for value_x
 bc.<side>.value_x                  = <x-component>
 bc.<side>.value_y                  = <y-component>
@@ -278,7 +278,8 @@ case-insensitive. `value_x` takes precedence over `value`; both default to 0.
 | `WALL` | Dirichlet on the boundary face: `(value_x, value_y)`, so a non-zero value gives a moving wall (the lid in the cavity) | zero gradient |
 | `INLET` | Dirichlet on the boundary face: `(value_x, value_y)` | zero gradient |
 | `PARABOLIC_INLET` (`left` or `right` only) | Poiseuille profile `6 U y (Ly - y) / Ly^2` with `U = value_x`, averaged over each face so the inflow is exactly `U * Ly` | zero gradient |
-| `OUTLET` | zero gradient | fixed to 0 on the outlet face |
+| `OUTLET` | zero gradient | fixed on the outlet face: `bc.<side>.pressure` [Pa], 0 by default |
+| `PRESSURE_INLET` | normal to the face, from the flow rate that results | total pressure `bc.<side>.pressure` [Pa]; the static one is lower by ρu²/2 |
 | `SYMMETRY` | zero gradient | zero gradient |
 
 `SYMMETRY` leaves the boundary values unchanged. It does not zero the normal
@@ -302,7 +303,7 @@ conflicts.
 | `solver.max_iter` | `1000` | Iterations, or time steps with `bdf2` |
 | `output.dir`, `output.vtk_interval` | as above | Same meaning as above |
 | `mesh.dimensions` | `2` | `3` for a 3D case: `mesh.file` with tetrahedra, pyramids, prisms or hexahedra, or a box of `mesh.Nx`, `mesh.Ny`, `mesh.Nz` cells and size `mesh.Lx`, `mesh.Ly`, `mesh.Lz` with the patches `left`, `right`, `bottom`, `top`, `back` and `front`. No `PARABOLIC_INLET` or solid shapes; velocities also have `.value_z` |
-| `bc.<patch>.type`, `.value` or `.value_x`, `.value_y` | none | `<patch>` is the Gmsh physical group name (for example `inlet`, `wall_top`). Types: `WALL`, `INLET`, `PARABOLIC_INLET` (the value is the mean velocity), `OUTLET` (pressure 0), `SYMMETRY` |
+| `bc.<patch>.type`, `.value` or `.value_x`, `.value_y` | none | `<patch>` is the Gmsh physical group name (for example `inlet`, `wall_top`). Types: `WALL`, `INLET`, `PARABOLIC_INLET` (the value is the mean velocity), `OUTLET`, `PRESSURE_INLET`, `SYMMETRY`. `.pressure` [Pa] is the static pressure at an outlet and the total pressure at a pressure inlet, 0 by default |
 
 Every patch of the mesh needs a condition. A run writes `result.vtk`, `history.csv` and
 `forces.csv`, and with `bdf2` also the wall forces of every time step in

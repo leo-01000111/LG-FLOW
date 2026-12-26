@@ -21,6 +21,7 @@ std::optional<std::array<double, 2>> prescribedVelocity(const SideCondition& c, 
         return std::array<double, 2>{c.u, c.v};
     case BoundaryType::PARABOLIC_INLET:
         return std::array<double, 2>{6.0 * c.u * y * (ly - y) / (ly * ly), 0.0};
+    case BoundaryType::PRESSURE_INLET:
     case BoundaryType::OUTLET:
     case BoundaryType::SYMMETRY:
         break;
@@ -89,7 +90,7 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
             m_v[node(i, j)] = (*vel)[1];
         }
         if (c.type == BoundaryType::OUTLET)
-            m_p[node(i, j)] = 0.0;
+            m_p[node(i, j)] = c.pressure;
         if (c.temperature && !s.t.empty())
             m_t[node(i, j)] = *c.temperature;
         if (c.type == BoundaryType::WALL)
@@ -441,6 +442,7 @@ std::vector<QLineF> streamlines(StreamFunction& stream, const FlowGrid& grid,
     for (const SideCondition& c : boundaries)
         throughFlow = throughFlow || c.type == BoundaryType::INLET
                       || c.type == BoundaryType::PARABOLIC_INLET
+                      || c.type == BoundaryType::PRESSURE_INLET
                       || c.type == BoundaryType::OUTLET;
     const std::vector<double> psi = stream.solve(grid);
     std::vector<QLineF> all;

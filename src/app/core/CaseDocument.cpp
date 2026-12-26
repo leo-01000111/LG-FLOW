@@ -86,6 +86,8 @@ std::optional<BoundaryType> parseType(const QString& text)
         return BoundaryType::INLET;
     if (t == "PARABOLIC_INLET")
         return BoundaryType::PARABOLIC_INLET;
+    if (t == "PRESSURE_INLET")
+        return BoundaryType::PRESSURE_INLET;
     if (t == "OUTLET")
         return BoundaryType::OUTLET;
     if (t == "SYMMETRY")
@@ -497,7 +499,8 @@ bool CaseDocument::isVisible(const Setting& setting) const
     {
         const bool shapeWall = setting.objectId == "shape";
         const auto type      = parseType(value("bc." + side + ".type"));
-        const bool inlet = type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET;
+        const bool inlet = type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET
+                           || type == BoundaryType::PRESSURE_INLET;
         if (!hasHeat() || (shapeWall ? !hasShape : !inlet && type != BoundaryType::WALL))
             return false;
         if (setting.key.endsWith(".thermal"))
@@ -517,9 +520,12 @@ bool CaseDocument::isVisible(const Setting& setting) const
     if (setting.key.startsWith("solver.max_cfl")
         || setting.key == "solver.pressure_corrections_per_step")
         return !unstructured;
-    if (!vx && !vy && !vz)
+    const bool pressure = setting.key.startsWith("bc.") && setting.key.endsWith(".pressure");
+    if (!vx && !vy && !vz && !pressure)
         return true;
     const auto type = parseType(value("bc." + side + ".type"));
+    if (pressure)
+        return type == BoundaryType::OUTLET || type == BoundaryType::PRESSURE_INLET;
     if (type == BoundaryType::WALL || type == BoundaryType::INLET)
         return true;
     return vx && type == BoundaryType::PARABOLIC_INLET;
@@ -665,6 +671,9 @@ QString CaseDocument::label(const Setting& setting) const
     if (setting.key.endsWith(".value_x")
         && parseType(value("bc." + sideOf(setting.key) + ".type")) == BoundaryType::PARABOLIC_INLET)
         return "Mean speed";
+    if (setting.key.startsWith("bc.") && setting.key.endsWith(".pressure")
+        && parseType(value("bc." + sideOf(setting.key) + ".type")) == BoundaryType::PRESSURE_INLET)
+        return "Total pressure";
     return setting.label;
 }
 
@@ -689,6 +698,7 @@ QString CaseDocument::objectName(const SettingObject& object) const
     }
     case BoundaryType::INLET:
     case BoundaryType::PARABOLIC_INLET:
+    case BoundaryType::PRESSURE_INLET:
         return object.name + " inlet";
     case BoundaryType::OUTLET:
         return object.name + " outlet";
@@ -749,6 +759,20 @@ double CaseDocument::largestBoundarySpeed() const
                 speed = std::max(speed, std::hypot(number(prefix + "value_x"),
                                                    number(prefix + "value_y")));
         }
+    // Between a pressure inlet and an outlet: the speed that a fluid without friction reaches.
+    std::optional<double> in, out;
+    for (const QString& side : sides())
+    {
+        const auto   type     = parseType(value("bc." + side + ".type"));
+        const double pressure = number("bc." + side + ".pressure");
+        if (type == BoundaryType::PRESSURE_INLET)
+            in = std::max(in.value_or(pressure), pressure);
+        else if (type == BoundaryType::OUTLET)
+            out = std::min(out.value_or(pressure), pressure);
+    }
+    const double rho = number("solver.rho");
+    if (in && out && *in > *out && rho > 0.0)
+        speed = std::max(speed, std::sqrt(2.0 * (*in - *out) / rho));
     return speed;
 }
 
@@ -861,7 +885,13 @@ bool CaseDocument::isTurbulent() const
 
 bool CaseDocument::usesUnstructured() const
 {
-    return is3D() || usesMeshFile() || hasHeat() || isTurbulent() || hasShape();
+    if (is3D() || usesMeshFile() || hasHeat() || isTurbulent() || hasShape())
+        return true;
+    const std::vector<QString> all = sides();
+    return std::any_of(all.begin(), all.end(), [this](const QString& side) {
+        return parseType(value("bc." + side + ".type")) == BoundaryType::PRESSURE_INLET
+               || std::abs(number("bc." + side + ".pressure")) > 0.0;
+    });
 }
 
 std::optional<double> CaseDocument::givenTemperature(const QString& object) const
@@ -974,7 +1004,8 @@ BoundarySet CaseDocument::boundaries() const
             continue;
         const QString prefix = "bc." + names[k] + ".";
         set[k] = {parseType(value(prefix + "type")), number(prefix + "value_x"),
-                  number(prefix + "value_y"), givenTemperature(names[k])};
+                  number(prefix + "value_y"), givenTemperature(names[k]),
+                  number(prefix + "pressure")};
     }
     return set;
 }

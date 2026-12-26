@@ -91,7 +91,7 @@ TEST(SettingsTable, Settings_EveryDefaultAndChoice_IsAcceptedByTheSolver)
                 EXPECT_TRUE(SettingsTable::validate(s, value).isEmpty()) << s.key.toStdString();
                 continue;
             }
-            if (onlyUnstructured(s) || value == "linear_upwind" || value == "SA" || value == "SST")
+            if (onlyUnstructured(s) || value == "linear_upwind" || value == "PRESSURE_INLET" || value == "SA" || value == "SST")
             {
                 EXPECT_NO_THROW(UnstructuredNavierStokesSolver{config}) << s.key.toStdString();
                 EXPECT_TRUE(SettingsTable::validate(s, value).isEmpty()) << s.key.toStdString();

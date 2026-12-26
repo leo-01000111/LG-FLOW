@@ -458,3 +458,25 @@ TEST(CaseDocument, MeshFile_ShippedChannel_RunsIn2D)
     ASSERT_EQ(document.problems().size(), 1u);
     EXPECT_EQ(document.problems().front().setting->key, "bc.inlet.type");
 }
+
+TEST(CaseDocument, PressureInlet_OnASide_AsksForAPressureAndNoSpeed)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/channel_flow/case.cfg");
+    const auto visible = [&](const char* key) {
+        return document.isVisible(*SettingsTable::find(key));
+    };
+    EXPECT_FALSE(visible("solver.time_scheme"));  // only the unstructured solver has it
+    EXPECT_FALSE(visible("bc.left.pressure"));
+    EXPECT_TRUE(visible("bc.right.pressure"));
+    EXPECT_FALSE(visible("bc.top.pressure"));
+    document.setValue("bc.left.type", "PRESSURE_INLET");
+    document.setValue("bc.left.pressure", "8");
+    EXPECT_TRUE(visible("solver.time_scheme"));
+    EXPECT_TRUE(visible("bc.left.pressure"));
+    EXPECT_FALSE(visible("bc.left.value_x"));
+    EXPECT_EQ(document.label(*SettingsTable::find("bc.left.pressure")), "Total pressure");
+    const double rho = document.value("solver.rho").toDouble();
+    EXPECT_NEAR(document.largestBoundarySpeed(), std::sqrt(16.0 / rho), 1e-9);
+    EXPECT_NEAR(document.boundaries()[0].pressure, 8.0, 1e-12);
+}

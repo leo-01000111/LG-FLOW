@@ -86,13 +86,19 @@ void addSide(std::vector<Setting>& rows, const QString& side, const QString& obj
     const std::vector<Choice> types{{"WALL", "Wall"},
                                     {"INLET", "Inlet"},
                                     {"PARABOLIC_INLET", "Parabolic inlet"},
+                                    {"PRESSURE_INLET", "Pressure inlet"},
                                     {"OUTLET", "Outlet"},
                                     {"SYMMETRY", "Symmetry"},
                                     {"", "Not set"}};
     const QString prefix = "bc." + side + ".";
     rows.push_back(choice(prefix + "type", object, "Condition", "Type", "", types,
                           "A wall holds the fluid at the wall speed. An inlet prescribes "
-                          "the velocity. An outlet fixes the pressure at zero."));
+                          "the velocity. A pressure inlet and an outlet prescribe the pressure, and "
+                          "the flow between them follows."));
+    rows.push_back(real(prefix + "pressure", object, "Condition", "Pressure", "Pa", "0",
+                        -UNBOUNDED, UNBOUNDED, false,
+                        "At a pressure inlet the total pressure: that of the fluid at rest, before "
+                        "it comes in. At an outlet the static pressure."));
     rows.push_back(real(prefix + "value_x", object, "Condition", "Horizontal speed", "m/s", "0",
                         -UNBOUNDED, UNBOUNDED, false, "Velocity in x on this boundary."));
     rows.push_back(real(prefix + "value_y", object, "Condition", "Vertical speed", "m/s", "0",

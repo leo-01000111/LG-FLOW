@@ -34,9 +34,16 @@ constexpr int TURBULENT_START = 100;
 /// Keeps divisions by a norm finite for a flow at rest.
 constexpr double TINY = 1e-300;
 
+/// An inlet whose velocity is given.
 bool isInlet(BoundaryType type)
 {
     return type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET;
+}
+
+/// The pressure is given and the flow rate is a result.
+bool isOpen(BoundaryType type)
+{
+    return type == BoundaryType::OUTLET || type == BoundaryType::PRESSURE_INLET;
 }
 
 std::string toUpper(std::string s)
@@ -51,6 +58,7 @@ BoundaryType parseBCType(const std::string& text)
     const std::string s = toUpper(text);
     if (s == "INLET")           return BoundaryType::INLET;
     if (s == "PARABOLIC_INLET") return BoundaryType::PARABOLIC_INLET;
+    if (s == "PRESSURE_INLET")  return BoundaryType::PRESSURE_INLET;
     if (s == "OUTLET")          return BoundaryType::OUTLET;
     if (s == "WALL")            return BoundaryType::WALL;
     if (s == "SYMMETRY")        return BoundaryType::SYMMETRY;
@@ -147,10 +155,20 @@ bool SimpleSolver<Dim>::isNeeded(const Config& config)
     if constexpr (Dim == 3)
         return is3D;
     else
+    {
+        bool pressureGiven = false;
+        for (const char* side : {"left", "right", "bottom", "top"})
+        {
+            const std::string key = std::string("bc.") + side;
+            pressureGiven = pressureGiven || std::abs(config.get<double>(key + ".pressure", 0.0)) > 0.0
+                            || toUpper(config.get<std::string>(key + ".type", std::string()))
+                                   == "PRESSURE_INLET";
+        }
         return !is3D
-               && (config.has("mesh.file") || ShapeMesher::hasShape(config)
+               && (pressureGiven || config.has("mesh.file") || ShapeMesher::hasShape(config)
                    || HeatTransfer::isEnabled(config) || RotatingZone::read(config).has_value()
                    || turbulenceKind(config) != TurbulenceKind::LAMINAR);
+    }
 }
 
 template <int Dim>
@@ -203,11 +221,10 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
     {
         const BoundaryType type = m_faceType[at(f)];
-        pressureKnown[at(f)]    = type == BoundaryType::OUTLET;
-        velocityKnown[at(f)]    = type != BoundaryType::OUTLET && type != BoundaryType::SYMMETRY;
+        pressureKnown[at(f)]    = isOpen(type);
+        velocityKnown[at(f)]    = !isOpen(type) && type != BoundaryType::SYMMETRY;
         m_hasOutlet             = m_hasOutlet || pressureKnown[at(f)];
-        m_hasInlet              = m_hasInlet || type == BoundaryType::INLET
-                     || type == BoundaryType::PARABOLIC_INLET;
+        m_hasInlet = m_hasInlet || isInlet(type) || type == BoundaryType::PRESSURE_INLET;
     }
     m_velocityGradient.emplace(m_mesh, velocityKnown);
     m_pressureGradient.emplace(m_mesh, pressureKnown);
@@ -280,8 +297,12 @@ void SimpleSolver<Dim>::setVelocity(
     require(velocity.size() == m_mesh.numCells(), "setVelocity: wrong number of cells");
     for (int c = 0; c < m_mesh.numCells(); ++c)
         (*m_velocity)[CellId{c}] = velocity[CellId{c}];
-    updateBoundaryValues();
     m_flux.assign(at(m_mesh.numFaces()), 0.0);
+    for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+        if (m_faceType[at(f)] == BoundaryType::PRESSURE_INLET)  // its velocity follows the flux
+            m_flux[at(f)] =
+                (*m_velocity)[m_mesh.face(FaceId{f}).owner].dot(m_geometry[at(f)].area);
+    updateBoundaryValues();
     for (int f = 0; f < m_mesh.numFaces(); ++f)
         m_flux[at(f)] = (f < m_mesh.numInteriorFaces() ? interpolate(*m_velocity, f)
                                                        : m_faceVelocity[at(f)])
@@ -311,6 +332,7 @@ void SimpleSolver<Dim>::readBoundaries()
     m_faceType.assign(at(m_mesh.numFaces()), BoundaryType::WALL);
     m_faceVelocity.assign(at(m_mesh.numFaces()), Vector::Zero());
     m_facePressure.assign(at(m_mesh.numFaces()), 0.0);
+    m_givenPressure.assign(at(m_mesh.numFaces()), 0.0);
 
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
         require(m_mesh.face(FaceId{f}).patchId >= 0, "a boundary edge belongs to no patch");
@@ -334,9 +356,13 @@ void SimpleSolver<Dim>::readBoundaries()
         if constexpr (Dim == 3)
             value[2] = m_config.get<double>(key + ".value_z", 0.0);
 
+        const double pressure = m_config.get<double>(key + ".pressure", 0.0);
+        require(std::isfinite(pressure), "the pressure of a boundary must be finite");
         for (FaceId id : m_mesh.patchFaces(p))
         {
             m_faceType[at(toInt(id))] = type;
+            if (isOpen(type))
+                m_givenPressure[at(toInt(id))] = m_facePressure[at(toInt(id))] = pressure;
             if (type == BoundaryType::WALL || type == BoundaryType::INLET)
                 m_faceVelocity[at(toInt(id))] = value;
         }
@@ -442,6 +468,15 @@ void SimpleSolver<Dim>::updateBoundaryValues()
             m_faceVelocity[at(f)] =
                 uP + (*m_gradU)[face.owner] * (d - d.dot(face.normal) * face.normal);
         }
+        else if (m_faceType[at(f)] == BoundaryType::PRESSURE_INLET)
+        {
+            // Bernoulli: the fluid was at rest at the total pressure. What leaves meets that
+            // pressure as the static one.
+            const double speed    = m_flux[at(f)] / face.area;
+            m_faceVelocity[at(f)] = speed * face.normal;
+            m_facePressure[at(f)] =
+                m_givenPressure[at(f)] - (speed < 0.0 ? 0.5 * m_rho * speed * speed : 0.0);
+        }
         else if (m_faceType[at(f)] == BoundaryType::SYMMETRY)
             m_faceVelocity[at(f)] = uP - uP.dot(face.normal) * face.normal;
     }
@@ -480,7 +515,7 @@ std::vector<double> SimpleSolver<Dim>::facePressures() const
             if (f < m_mesh.numInteriorFaces())
                 result[at(f)] = (1.0 - g.weight) * p[face.owner] + g.weight * p[face.neighbour]
                                 + interpolate(*m_gradP, f).dot(g.skew);
-            else if (m_faceType[at(f)] == BoundaryType::OUTLET)
+            else if (isOpen(m_faceType[at(f)]))
                 result[at(f)] = m_facePressure[at(f)];
             else
                 result[at(f)] = p[face.owner] + (*m_gradP)[face.owner].dot(g.d);
@@ -512,7 +547,7 @@ auto SimpleSolver<Dim>::viscousFlux(int face) const -> Vector
             result += m_turbulence->atFace(face) * gradient.transpose() * g.area;
         return result;
     }
-    if (m_faceType[at(face)] == BoundaryType::OUTLET)
+    if (isOpen(m_faceType[at(face)]))
         return Vector::Zero();
     const Vector direct = g.diffusion * (m_faceVelocity[at(face)] - u[f.owner]);
     if (m_faceType[at(face)] == BoundaryType::SYMMETRY)
@@ -552,10 +587,13 @@ void SimpleSolver<Dim>::solveMomentum()
             // Fluid that comes back in through an outlet starts from rest. If it brought the
             // velocity of the cell along, a wake that reaches the outlet could drive itself.
             // Without an inlet the outlets are open ends that the flow may enter by.
+            const bool open = isOpen(m_faceType[at(f)]);
             const bool returns =
                 m_hasInlet && m_faceType[at(f)] == BoundaryType::OUTLET && flux < 0.0;
             if (returns)
                 carried = Vector::Zero();
+            else if (m_faceType[at(f)] == BoundaryType::PRESSURE_INLET && flux > 0.0)
+                carried = u[face.owner];
             // Subtracting u_P Σ F leaves a uniform flow unchanged before mass is conserved.
             const Vector common = viscousFlux(f) - pressures[at(f)] / m_rho * g.area;
             share.owner         = common - flux * (carried - u[face.owner]);
@@ -567,10 +605,10 @@ void SimpleSolver<Dim>::solveMomentum()
                 share.ofOwner     = diffusion + std::max(-flux, 0.0);
                 share.ofNeighbour = diffusion + std::max(flux, 0.0);
             }
-            else if (m_faceType[at(f)] != BoundaryType::OUTLET)
+            else if (!open)
                 share.ofOwner = diffusion + std::max(-flux, 0.0);
-            else if (returns)
-                share.ofOwner = -flux;
+            else if (returns || m_faceType[at(f)] == BoundaryType::PRESSURE_INLET)
+                share.ofOwner = std::max(-flux, 0.0);
         }
     });
     Eigen::Matrix<double, Eigen::Dynamic, Dim> rhs;
@@ -667,6 +705,7 @@ void SimpleSolver<Dim>::correctPressure()
     auto&     p = *m_pressure;
 
     // Rhie-Chow fluxes of the predicted velocity. m_flux still holds the last iteration.
+    std::vector<double> give(at(m_mesh.numFaces()), 0.0);  // dp/dF at a pressure inlet
     std::vector<double>    conductance(at(m_mesh.numFaces()), 0.0);
     std::vector<FaceSystem::Share<1>> shares(at(m_mesh.numFaces()));
     Parallel::forRange(m_mesh.numFaces(), [&](int first, int last) {
@@ -693,6 +732,19 @@ void SimpleSolver<Dim>::correctPressure()
                                 + k * ((*m_gradP)[face.owner].dot(g.d)
                                        - (m_facePressure[at(f)] - p[face.owner]));
                 conductance[at(f)] = share.ofOwner = k;
+            }
+            else if (m_faceType[at(f)] == BoundaryType::PRESSURE_INLET)
+            {
+                // More inflow lowers the static pressure behind it, which holds the flow back.
+                // Taken along here (Newton), because lagging it can oscillate.
+                const double k   = m_response[at(toInt(face.owner))] * g.diffusion / m_rho;
+                const double old = m_flux[at(f)];
+                give[at(f)]      = m_rho * std::max(-old, 0.0) / (face.area * face.area);
+                const double free = u[face.owner].dot(g.area)
+                                    + k * ((*m_gradP)[face.owner].dot(g.d)
+                                           - (m_facePressure[at(f)] - p[face.owner]));
+                m_flux[at(f)]      = (free + k * give[at(f)] * old) / (1.0 + k * give[at(f)]);
+                conductance[at(f)] = share.ofOwner = k / (1.0 + k * give[at(f)]);
             }
             share.owner[0] = -m_flux[at(f)];
         }
@@ -727,7 +779,13 @@ void SimpleSolver<Dim>::correctPressure()
             m_flux[at(f)] -= conductance[at(f)] * (other - pPrime[face.owner]);
         }
     });
-    const auto gradient = m_pressureGradient->compute(pPrime, m_facePressure);
+    // p' on the faces: zero at an outlet, where p is fixed.
+    std::vector<double> faceCorrection(at(m_mesh.numFaces()), 0.0);
+    for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+        if (give[at(f)] > 0.0)
+            faceCorrection[at(f)] =
+                give[at(f)] * conductance[at(f)] * pPrime[m_mesh.face(FaceId{f}).owner];
+    const auto gradient = m_pressureGradient->compute(pPrime, faceCorrection);
     for (int c = 0; c < N; ++c)
     {
         const CellId id{c};
