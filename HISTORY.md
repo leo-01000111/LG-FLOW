@@ -1450,3 +1450,22 @@ Rules:
   - At 12 degrees it stays finite but has not converged after 3000 iterations.
   - Gmsh gives a mesh with wall layers that differs in the numbering and the last digits every
     time, so these runs agree to about 6 digits only, not bit for bit.
+
+## 2026-12-26 (Europe/Warsaw) - 3D Mesh Files and Picking in the App
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `VolumeSurface` holds the outside of a 3D domain, side by side, and tells flat sides, bodies in
+    the flow and shells around it apart. The view, picking and the Reynolds number use it.
+  - The settings of a mesh file's sides are made when the file is read, so `CaseDocument` now
+    answers which settings a case has, not `SettingsTable`.
+  - The first slice and the streamlines start at the body. In the middle of the domain they missed
+    a sphere altogether.
+  - Drag of a sphere at Re = 100: 6.3, 3.0 and 1.6 % above the fit of Schiller and Naumann on
+    6 442, 20 470 and 65 494 cells. The coarse one is the CTest `Sphere`.
+- Validation:
+  - `ctest -LE slow`: 406 of 406 passed, 1 skipped. `ctest -R "^Sphere$"`: passed.
+- Risks/TODOs:
+  - The app does not open 2D mesh files.
+  - The Reynolds number of a mesh file uses the longest side of the body, which is not always the
+    length a reference uses.

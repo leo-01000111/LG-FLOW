@@ -222,8 +222,8 @@ are not planned.
 - [x] **Several cores:** done 2026-12-26 for everything but the set-up of multigrid and the
       source terms of the turbulence models. A turbulent duct with 134 480 cells takes 5.8 s
       instead of 21 s for 15 iterations.
-- [ ] **3D view** in the app, with VTK (BSD licence [8]). Boxes since 2026-12-25: slice,
-      streamlines, mesh, selected side. Open: 3D mesh files, picking sides in the view. **M**
+- [x] **3D view** in the app, with VTK (BSD licence [8]): done 2026-12-26. Boxes and mesh files,
+      slice, streamlines, mesh, pressure on bodies, and picking sides with a click.
 
 ### To decide
 

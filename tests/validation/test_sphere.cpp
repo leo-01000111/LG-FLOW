@@ -4,7 +4,7 @@
  *
  * Reference: Schiller and Naumann (1933), Z. Ver. Dtsch. Ing. 77, 318-320, a fit to
  * measurements: C_D = 24/Re (1 + 0.15 Re^0.687) = 1.092. The mesh is coarse, to keep the file
- * small. With 20 470 cells the drag is 3 % above the fit, with 65 494 cells 1.5 %.
+ * small. With 20 470 cells the drag is 3 % above the fit, with 65 494 cells 1.6 %.
  */
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 #include "utils/Config.hpp"

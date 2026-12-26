@@ -6,6 +6,16 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.8.0.
 
 ## [Unreleased]
 
+### Added
+
+- 3D mesh files from Gmsh in the app: choose one under Mesh, and its sides appear in the tree. The
+  example `cases/sphere` is compared with the measured drag of a sphere.
+- Clicking a side in the 3D view shows its settings. A second click takes the side behind it.
+
+### Changed
+
+- `lgflow` also looks for `mesh.file` beside the case file.
+
 ## [0.8.0] - 2026-12-26
 
 ### Added

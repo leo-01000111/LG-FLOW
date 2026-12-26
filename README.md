@@ -279,7 +279,7 @@ conflicts.
 
 | Key | Default | Description |
 |---|---|---|
-| `mesh.file` | none | Path to a Gmsh `.msh` file (format 2, ASCII) of triangles and quadrilaterals |
+| `mesh.file` | none | Path to a Gmsh `.msh` file (format 2, ASCII) of triangles and quadrilaterals. It may be relative to the case file |
 | `solver.rho`, `solver.nu`, `solver.tolerance`, `solver.tolerance_continuity`, `solver.alpha_u`, `solver.alpha_p` | as above | Same meaning as in the structured solver |
 | `solver.convection_scheme` | `linear_upwind` | `linear_upwind` (second order) or `upwind` (first order) |
 | `solver.pressure_solver` | `auto` | Unstructured solver: `direct`, `multigrid`, or `auto` (multigrid above 40 000 cells, 2 000 in 3D) |
@@ -701,16 +701,31 @@ of Jones (1976), J. Fluids Eng. 98, 173-181, around which measurements scatter b
 
 SST needs thinner cells at the walls than SA for the same accuracy.
 
+### Sphere, 3D mesh file
+
+Drag coefficient of a sphere at Re = 100, compared with the fit of Schiller and Naumann (1933) to
+measurements, C_D = 24/Re (1 + 0.15 Re^0.687). The meshes are tetrahedra from Gmsh around a quarter
+of the sphere. CTest `Sphere`, slow, runs the coarse one, which is `cases/sphere/sphere.msh`.
+
+| Cells | C_D | Above the reference |
+|---|---|---|
+| 6 442 | 1.161 | 6.3 % |
+| 20 470 | 1.124 | 3.0 % |
+| 65 494 | 1.109 | 1.6 % |
+| Schiller and Naumann | 1.092 | |
+
 ## Desktop app (`lgflow_app`)
 
-`lgflow_app` is the Qt 6 app. It opens the structured cases under `cases/` or any
-other `.cfg` file, and runs the solver on a worker thread with a live flow view and
+`lgflow_app` is the Qt 6 app. It opens the cases under `cases/` or any other `.cfg` file,
+except 2D mesh files, and runs the solver on a worker thread with a live flow view and
 residual plot.
 
 - **Settings:** a tree and a form with the config key of every setting. Invalid values
   are explained next to the field and have to be fixed before a run. Changes can be
   undone, and the case saved as a new `.cfg` file.
 - **Flow:** speed, u, v, pressure or vorticity, with streamlines, mesh and vectors.
+- **3D:** boxes and Gmsh mesh files, with a slice, streamlines and the pressure on bodies.
+  Clicking a side in the view shows its settings; a second click takes the side behind it.
 - **Section:** a line that can be dragged through the flow, with the profile along it.
   Where they apply, the Ghia et al. (1982) points or the plane Poiseuille profile are
   drawn over it with the RMS difference.
@@ -775,6 +790,7 @@ unstructured solver or the turbulence cases.
 | `cases/cube_cavity/case.cfg` | unstructured, 3D | Cube with a moving lid, Re = 100, 24 cells per side |
 | `cases/heated_cube/case_ra1e5.cfg` | unstructured, 3D | Air in a cube with a warm and a cold side wall, Ra = 10⁵, 32 cells per side |
 | `cases/square_duct/case_sa.cfg` | unstructured, 3D | Turbulent air into a square duct, Re = 40 000, a quarter of it |
+| `cases/sphere/case_re100.cfg` | unstructured, 3D | Flow past a sphere, Re = 100, on the Gmsh mesh `cases/sphere/sphere.msh` |
 | `cases/airfoil/case.cfg` | unstructured | Turbulent flow around a NACA 0012 at Re = 1 million |
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |
@@ -834,7 +850,7 @@ generated from the `mesh.*` keys instead.
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
 | Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`), lift and drag over a bump within 2 % (`Bump`) |
-| Three dimensions | Laminar flow, heat and turbulence on tetrahedra, pyramids, prisms and hexahedra. The desktop app runs boxes; mesh files need `lgflow`. Cube with a moving lid within 2.5 % of published values (`CubeCavity`), heated cube within 0.4 % (`HeatedCube`), friction in a turbulent square duct within 2 % with SA and 4 % with SST (`SquareDuct`) |
+| Three dimensions | Laminar flow, heat and turbulence on tetrahedra, pyramids, prisms and hexahedra. Boxes and mesh files, in `lgflow` and the desktop app. Drag of a sphere within 1.6 % (`Sphere` runs a coarser mesh). Cube with a moving lid within 2.5 % of published values (`CubeCavity`), heated cube within 0.4 % (`HeatedCube`), friction in a turbulent square duct within 2 % with SA and 4 % with SST (`SquareDuct`) |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 
 `HISTORY.md` is the engineering log, with one entry per change. Open work and
