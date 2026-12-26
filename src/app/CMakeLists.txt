@@ -20,6 +20,8 @@ add_library(lgflow_app_core STATIC
     core/EditHistory.cpp
     core/EditHistory.hpp
     core/FlowGrid.cpp
+    core/PlaneMesh.cpp
+    core/PlaneMesh.hpp
     core/ShapeRaster.cpp
     core/FlowGrid.hpp
     core/Palette.cpp

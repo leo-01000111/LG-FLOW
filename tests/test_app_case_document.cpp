@@ -409,3 +409,35 @@ TEST(CaseDocument, Load_CasesOfRelease080_StillWork)
     }
     EXPECT_EQ(files, 16);
 }
+
+TEST(CaseDocument, MeshFile_ShippedChannel_RunsIn2D)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/channel_unstruct/case.cfg");
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_FALSE(document.is3D());
+    EXPECT_TRUE(document.usesMeshFile());
+    ASSERT_NE(document.planeMesh(), nullptr);
+    EXPECT_EQ(document.surface(), nullptr);
+    EXPECT_NEAR(document.width(), 1.0, 1e-9);
+    EXPECT_NEAR(document.height(), 0.5, 1e-9);
+    EXPECT_EQ(document.value("=cells").toInt(), document.meshFileCells());
+    EXPECT_NEAR(document.value("=re").toDouble(), 50.0, 1e-9);
+    EXPECT_NEAR(document.section().position, 0.5, 1e-9);
+    EXPECT_FALSE(document.isVisible(*document.find("mesh.Nx")));
+
+    // The sides of the rectangle take the conditions of the patches along them.
+    const BoundarySet sides = document.boundaries();
+    EXPECT_EQ(sides[static_cast<std::size_t>(Side::LEFT)].type, BoundaryType::INLET);
+    EXPECT_EQ(sides[static_cast<std::size_t>(Side::RIGHT)].type, BoundaryType::OUTLET);
+    EXPECT_EQ(sides[static_cast<std::size_t>(Side::TOP)].type, BoundaryType::WALL);
+
+    // As in the solver, a shape comes before the file.
+    document.setValue("shape.type", "circle");
+    EXPECT_FALSE(document.usesMeshFile());
+    EXPECT_EQ(document.planeMesh(), nullptr);
+    document.reset("shape.type");
+    document.setValue("bc.inlet.type", "");
+    ASSERT_EQ(document.problems().size(), 1u);
+    EXPECT_EQ(document.problems().front().setting->key, "bc.inlet.type");
+}

@@ -463,8 +463,8 @@ void MainWindow::documentChanged()
     setWindowTitle(QString("%1%2 - LG-Flow")
                        .arg(QFileInfo(m_document.path()).fileName(), edits ? " (edited)" : ""));
     m_centre->setVolume(m_document.is3D(), m_document.surface());
-    m_centre->setGeometryPreview(m_document.value("mesh.Lx").toDouble(),
-                                 m_document.value("mesh.Ly").toDouble(),
+    m_centre->setPlaneMesh(m_document.planeMesh());
+    m_centre->setGeometryPreview(m_document.width(), m_document.height(),
                                  m_document.value("mesh.Nx").toInt(),
                                  m_document.value("mesh.Ny").toInt());
     QPolygonF outline;
@@ -555,7 +555,7 @@ void MainWindow::updateStatus()
     mesh += " cells";
     // The mesh around a shape is known once the solver has made it.
     if (m_snapshot && m_snapshot->meshCells > 0
-        && (m_snapshot->meshEdges || m_document.hasShape()))
+        && (m_snapshot->meshEdges || m_document.hasShape()) && !m_document.usesMeshFile())
         mesh = QString("%1 cells shown").arg(m_snapshot->meshCells);
     else if (m_document.hasShape())
         mesh += " before refining";

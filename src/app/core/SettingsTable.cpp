@@ -106,10 +106,11 @@ std::vector<Setting> buildSettings()
 {
     std::vector<Setting> rows{
         choice("mesh.dimensions", "domain", "Size", "Dimensions", "2", {{"2", "2D"}, {"3", "3D"}},
-               "3D adds a depth and two more sides, or runs on a mesh file."),
+               "3D adds a depth and two more sides."),
         text("mesh.file", "mesh", "From a file", "Mesh file", "",
-             "A 3D mesh from Gmsh, saved as version 2 ASCII. Its size, cells and sides replace "
-             "those of the box. Leave it empty for a box."),
+             "A mesh from Gmsh, saved as version 2 ASCII. Its size, cells and sides replace those "
+             "of the domain. Lengths in the view start at its lower left corner. Leave it empty "
+             "for a rectangle or a box."),
         positive("mesh.Lx", "domain", "Size", "Width", "m", "1", "Length of the domain in x."),
         positive("mesh.Ly", "domain", "Size", "Height", "m", "1", "Length of the domain in y."),
         positive("mesh.Lz", "domain", "Size", "Depth", "m", "1", "Length of the domain in z."),

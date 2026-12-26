@@ -230,6 +230,7 @@ std::vector<std::pair<QString, QImage>> CentrePane::pictures()
     // A view of its own, as large as the domain needs, with nothing selected.
     FlowView view;
     view.setShape(m_shape);
+    view.setPlaneMesh(m_plane);
     view.setSection(m_spec, false);
     if (m_snapshot->volume)
     {
@@ -357,6 +358,12 @@ void CentrePane::setShape(const QPolygonF& outline)
 {
     m_shape = outline;
     m_flow->setShape(outline);
+}
+
+void CentrePane::setPlaneMesh(std::shared_ptr<const PlaneMesh> mesh)
+{
+    m_plane = std::move(mesh);
+    m_flow->setPlaneMesh(m_plane);
 }
 
 void CentrePane::setSelection(const QString& side, const QString& label)

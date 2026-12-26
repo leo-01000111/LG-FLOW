@@ -209,7 +209,7 @@ QString CaseDocument::defaultValue(const Setting& setting) const
         return value("heat.reference_temperature");
     if (setting.key != "section.position")
         return setting.defaultValue;
-    const double length = number(value("section.axis") == "horizontal" ? "mesh.Ly" : "mesh.Lx");
+    const double length = value("section.axis") == "horizontal" ? height() : width();
     return QString::number(length > 0.0 ? length / 2.0 : 0.5, 'g', 10);
 }
 
@@ -272,15 +272,18 @@ bool CaseDocument::is3D() const { return value("mesh.dimensions").trimmed() == "
 
 bool CaseDocument::usesMeshFile() const
 {
-    return is3D() && !value("mesh.file").trimmed().isEmpty();
+    return !value("mesh.file").trimmed().isEmpty() && (is3D() || !namesShape());
 }
 
 QString CaseDocument::resolved(const QString& file) const
 {
-    const QFileInfo beside(QFileInfo(m_path).dir(), file);
-    return !file.isEmpty() && !QFileInfo::exists(file) && beside.exists()
-               ? beside.absoluteFilePath()
-               : file;
+    if (file.isEmpty() || QFileInfo::exists(file))
+        return file;
+    // Older cases name the file from the folder of the program, hence the bare name.
+    for (const QString& name : {file, QFileInfo(file).fileName()})
+        if (const QFileInfo beside(QFileInfo(m_path).dir(), name); beside.exists())
+            return beside.absoluteFilePath();
+    return file;
 }
 
 void CaseDocument::refreshMesh()
@@ -298,17 +301,31 @@ void CaseDocument::refreshMesh()
         m_mesh.problem = "There is no such file, here or beside the case.";
         return;
     }
-    const QString stamp = QString("%1|%2|%3").arg(file.absoluteFilePath()).arg(file.size())
-                              .arg(file.lastModified().toMSecsSinceEpoch());
+    const QString stamp = QString("%1|%2|%3|%4").arg(file.absoluteFilePath()).arg(file.size())
+                              .arg(file.lastModified().toMSecsSinceEpoch()).arg(is3D());
     if (stamp == m_mesh.stamp)
         return;
     m_mesh       = {};
     m_mesh.stamp = stamp;
     try
     {
+        GmshReader        reader;
+        const std::string name = path.toLocal8Bit().toStdString();
+        if (!is3D())
+        {
+            UnstructuredMesh mesh;
+            reader.read(name, mesh);
+            for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
+                if (mesh.face(FaceId{f}).patchId < 0)
+                    throw std::runtime_error("A part of its boundary has no name.");
+            m_mesh.plane = std::make_shared<const PlaneMesh>(mesh);
+            m_mesh.cells = mesh.numCells();
+            for (const PlaneMesh::Patch& patch : m_mesh.plane->patches())
+                m_mesh.patches.push_back(patch.name);
+            return;
+        }
         VolumeMesh mesh;
-        GmshReader reader;
-        reader.read(path.toLocal8Bit().toStdString(), mesh);
+        reader.read(name, mesh);
         m_mesh.surface = std::make_shared<const VolumeSurface>(mesh);
         m_mesh.cells   = mesh.numCells();
         for (const VolumeSurface::Side& side : m_mesh.surface->sides())
@@ -372,6 +389,18 @@ void CaseDocument::refreshSolid()
 
 int CaseDocument::meshFileCells() const { return m_mesh.cells; }
 
+std::shared_ptr<const PlaneMesh> CaseDocument::planeMesh() const { return m_mesh.plane; }
+
+double CaseDocument::width() const
+{
+    return m_mesh.plane ? m_mesh.plane->lx() : number("mesh.Lx");
+}
+
+double CaseDocument::height() const
+{
+    return m_mesh.plane ? m_mesh.plane->ly() : number("mesh.Ly");
+}
+
 std::shared_ptr<const VolumeSurface> CaseDocument::surface() const
 {
     if (!is3D())
@@ -412,7 +441,7 @@ bool CaseDocument::isVisible(const Setting& setting) const
         if (object.id == setting.objectId && !isShown(object))
             return false;
     if (setting.key == "mesh.file")
-        return is3D();
+        return is3D() || !namesShape();
     // The file has them.
     if (usesMeshFile()
         && (setting.key.startsWith("mesh.N") || setting.key.startsWith("mesh.L")
@@ -503,7 +532,7 @@ QString CaseDocument::problem(const Setting& setting) const
     if (setting.key == "section.position")
     {
         const double length =
-            number(value("section.axis") == "horizontal" ? "mesh.Ly" : "mesh.Lx");
+            value("section.axis") == "horizontal" ? height() : width();
         const double at = current.toDouble();
         if (length > 0.0 && (at < 0.0 || at > length))
             return QString("Must lie inside the domain, 0 to %1 m.").arg(length);
@@ -518,9 +547,11 @@ QString CaseDocument::problem(const Setting& setting) const
         const QString scheme = current.toLower();
         const bool unstructured = usesUnstructured();
         if (unstructured && scheme != "upwind" && scheme != "linear_upwind")
-            return "In 3D or with a shape, heat or turbulence, use Upwind or Linear upwind.";
+            return "In 3D or with a mesh file, a shape, heat or turbulence, use Upwind or Linear "
+                   "upwind.";
         if (!unstructured && scheme == "linear_upwind")
-            return "Linear upwind needs 3D, a shape, heat or turbulence. Use Van Leer for second order.";
+            return "Linear upwind needs 3D, a mesh file, a shape, heat or turbulence. Use Van Leer "
+                   "for second order.";
     }
     if (setting.key == "solver.turbulence" && isTurbulent())
     {
@@ -557,11 +588,13 @@ QString CaseDocument::problem(const Setting& setting) const
             return message.left(1).toUpper() + message.mid(1) + ".";
         }
     }
-    if (is3D() && setting.key.startsWith("bc.") && setting.key.endsWith(".type"))
+    if ((is3D() || usesMeshFile()) && setting.key.startsWith("bc.")
+        && setting.key.endsWith(".type"))
     {
-        if (!parseType(current))
-            return "Choose what this side is. In 3D every side needs a type.";
-        if (parseType(current) == BoundaryType::PARABOLIC_INLET)
+        if (!parseType(current) && (is3D() || setting.key != "bc.shape.type"))
+            return is3D() ? "Choose what this side is. In 3D every side needs a type."
+                          : "Choose what this side is. In a mesh file every side needs a type.";
+        if (is3D() && parseType(current) == BoundaryType::PARABOLIC_INLET)
             return "A parabolic inlet only works in 2D. Use an inlet.";
     }
     if (setting.key.endsWith(".type")
@@ -597,7 +630,7 @@ SectionSpec CaseDocument::section() const
                                                       : SectionAxis::VERTICAL;
     bool ok = false;
     const double at = value("section.position").toDouble(&ok);
-    const double length = number(spec.axis == SectionAxis::HORIZONTAL ? "mesh.Ly" : "mesh.Lx");
+    const double length = spec.axis == SectionAxis::HORIZONTAL ? height() : width();
     spec.position = std::clamp(ok && std::isfinite(at) ? at : length / 2.0, 0.0,
                                std::max(length, 0.0));
     const QString quantity = value("section.quantity");
@@ -682,14 +715,15 @@ double CaseDocument::number(const QString& key) const
 double CaseDocument::largestBoundarySpeed() const
 {
     double speed = 0.0;
-    for (const SideCondition& c : is3D() ? BoundarySet{} : boundaries())
+    const bool byName = is3D() || usesMeshFile();
+    for (const SideCondition& c : byName ? BoundarySet{} : boundaries())
     {
         if (c.type == BoundaryType::WALL || c.type == BoundaryType::INLET)
             speed = std::max(speed, std::hypot(c.u, c.v));
         else if (c.type == BoundaryType::PARABOLIC_INLET)
             speed = std::max(speed, std::abs(c.u));  // mean speed
     }
-    if (is3D())
+    if (byName)
         for (const QString& side : sides())
         {
             const QString prefix = "bc." + side + ".";
@@ -697,7 +731,10 @@ double CaseDocument::largestBoundarySpeed() const
             if (type == BoundaryType::WALL || type == BoundaryType::INLET)
                 speed = std::max(speed, std::hypot(number(prefix + "value_x"),
                                                    number(prefix + "value_y"),
-                                                   number(prefix + "value_z")));
+                                                   is3D() ? number(prefix + "value_z") : 0.0));
+            else if (type == BoundaryType::PARABOLIC_INLET)
+                speed = std::max(speed, std::hypot(number(prefix + "value_x"),
+                                                   number(prefix + "value_y")));
         }
     return speed;
 }
@@ -752,7 +789,9 @@ QString CaseDocument::derived(const QString& key) const
 double CaseDocument::characteristicSize() const
 {
     if (usesMeshFile())
-        return m_mesh.surface ? m_mesh.surface->characteristicSize() : 0.0;
+        return m_mesh.surface ? m_mesh.surface->characteristicSize()
+               : m_mesh.plane ? m_mesh.plane->characteristicSize()
+                              : 0.0;
     if (m_solid.surface)
         return m_solid.surface->characteristicSize();
     const std::vector<Eigen::Vector2d> outline = shapeOutline();
@@ -788,11 +827,13 @@ double CaseDocument::flowLength() const
     return length > 0.0 ? length : characteristicSize();
 }
 
-bool CaseDocument::hasShape() const
+bool CaseDocument::namesShape() const
 {
     const QString shape = value("shape.type").toLower();
-    return !usesMeshFile() && shape != "none" && !shape.isEmpty();
+    return shape != "none" && !shape.isEmpty();
 }
+
+bool CaseDocument::hasShape() const { return !usesMeshFile() && namesShape(); }
 
 bool CaseDocument::hasHeat() const
 {
@@ -807,7 +848,7 @@ bool CaseDocument::isTurbulent() const
 
 bool CaseDocument::usesUnstructured() const
 {
-    return is3D() || hasHeat() || isTurbulent() || hasShape();
+    return is3D() || usesMeshFile() || hasHeat() || isTurbulent() || hasShape();
 }
 
 std::optional<double> CaseDocument::givenTemperature(const QString& object) const
@@ -904,9 +945,20 @@ double CaseDocument::timeStep() const { return number("solver.dt"); }
 BoundarySet CaseDocument::boundaries() const
 {
     BoundarySet set;
-    const std::array<QString, 4> names{"left", "right", "bottom", "top"};  // Side order
+    std::array<QString, 4> names{"left", "right", "bottom", "top"};  // Side order
+    if (m_mesh.plane)
+        for (std::size_t k = 0; k < names.size(); ++k)
+        {
+            // A wall may cover a part of the side, for example beside a step. The fluid is at rest
+            // beyond it as well, but an inlet or outlet must not go on there.
+            const PlaneMesh::SidePatch& patch = m_mesh.plane->sides()[k];
+            const auto type = parseType(value("bc." + patch.name + ".type"));
+            names[k] = patch.whole || type == BoundaryType::WALL ? patch.name : QString();
+        }
     for (std::size_t k = 0; k < names.size(); ++k)
     {
+        if (names[k].isEmpty())
+            continue;
         const QString prefix = "bc." + names[k] + ".";
         set[k] = {parseType(value(prefix + "type")), number(prefix + "value_x"),
                   number(prefix + "value_y"), givenTemperature(names[k])};

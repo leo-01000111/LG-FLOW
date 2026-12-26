@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/FlowGrid.hpp"
+#include "core/PlaneMesh.hpp"
 #include "core/Section.hpp"
 #include "core/SettingsTable.hpp"
 #include "core/VolumeSurface.hpp"
@@ -135,11 +136,21 @@ public:
     /** @brief True if a choice of a setting is possible in 2D or 3D, whichever the case is. */
     [[nodiscard]] bool offers(const Setting& setting, const QString& choice) const;
 
-    /** @brief True for a 3D case that names a mesh file, readable or not. */
+    /** @brief True for a case that runs on a mesh file, readable or not. In 2D a shape comes first,
+     *         as in the solver. */
     [[nodiscard]] bool usesMeshFile() const;
 
     /** @brief The outside of a 3D case: the box or the mesh file. Null in 2D or without one. */
     [[nodiscard]] std::shared_ptr<const VolumeSurface> surface() const;
+
+    /** @brief The mesh file of a 2D case; null in 3D or without one. */
+    [[nodiscard]] std::shared_ptr<const PlaneMesh> planeMesh() const;
+
+    /** @brief Width of the domain, or of the rectangle around a 2D mesh file [m]. */
+    [[nodiscard]] double width() const;
+
+    /** @brief Height of the domain, or of the rectangle around a 2D mesh file [m]. */
+    [[nodiscard]] double height() const;
 
     /** @brief Number of cells of the mesh file; 0 without one. */
     [[nodiscard]] int meshFileCells() const;
@@ -147,7 +158,7 @@ public:
     /** @brief Length in the Reynolds number [m]: characteristicSize(), but the chord of an outline. */
     [[nodiscard]] double flowLength() const;
     /** @brief Length in the Rayleigh number: the height of the shape, or of the domain without one.
-     *  In a mesh file the longest side of the body [m]. */
+     *  In a mesh file the longest side of the body, or the height without one [m]. */
     [[nodiscard]] double characteristicSize() const;
 
     /** @brief True if there is a shape in the domain that the solver meshes around. */
@@ -158,7 +169,9 @@ public:
 
 private:
     [[nodiscard]] double number(const QString& key) const;
-    /// The unstructured solver runs this case: it is 3D, or has a shape, heat or turbulence.
+    /// The case names a shape, which 3D cases ignore if they have a mesh file.
+    [[nodiscard]] bool namesShape() const;
+    /// The unstructured solver runs this case: 3D, a mesh file, a shape, heat or turbulence.
     [[nodiscard]] bool usesUnstructured() const;
     /// Given temperature of a side or the shape; none where it is not given.
     [[nodiscard]] std::optional<double> givenTemperature(const QString& object) const;
@@ -189,7 +202,8 @@ private:
     {
         QString                              stamp;    ///< Path, size and time; empty if none.
         QString                              problem;  ///< Why it cannot be used.
-        std::shared_ptr<const VolumeSurface> surface;
+        std::shared_ptr<const VolumeSurface> surface;  ///< In 3D.
+        std::shared_ptr<const PlaneMesh>     plane;    ///< In 2D.
         std::vector<QString>                 patches;
         int                                  cells{0};
     };

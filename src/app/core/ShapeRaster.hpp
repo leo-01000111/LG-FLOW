@@ -11,7 +11,7 @@
  *
  * Each grid point takes the linear profile of the mesh cell it lies in. Points inside the
  * shape get zero velocity and the pressure of the nearest fluid point, so that the colour
- * range only shows the fluid.
+ * range only shows the fluid. The grid starts at the lower left corner of the mesh.
  */
 class ShapeRaster
 {
@@ -22,7 +22,7 @@ public:
     /** @brief Fills the size and the fields of a snapshot. */
     void fill(const UnstructuredNavierStokesSolver& solver, FlowSnapshot& snapshot) const;
 
-    /** @brief The edges of the mesh in physical coordinates. */
+    /** @brief The edges of the mesh, from its lower left corner. */
     [[nodiscard]] static std::vector<QLineF> edges(const UnstructuredMesh& mesh);
 
 private:
@@ -33,6 +33,7 @@ private:
     int              m_ny;
     double           m_lx;
     double           m_ly;
+    Eigen::Vector2d  m_corner;   ///< Lower left corner of the mesh.
     std::vector<int> m_cell;     ///< Mesh cell of each grid point, or -1 in the shape.
     std::vector<int> m_solidCell;  ///< Cell of the solid body, or -1; empty without one.
     std::vector<int> m_nearest;  ///< Grid point to take the pressure from.

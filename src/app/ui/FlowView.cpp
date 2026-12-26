@@ -93,6 +93,14 @@ void FlowView::setShape(const QPolygonF& outline)
     invalidate();
 }
 
+void FlowView::setPlaneMesh(std::shared_ptr<const PlaneMesh> mesh)
+{
+    if (mesh == m_plane)
+        return;
+    m_plane = std::move(mesh);
+    invalidate();
+}
+
 void FlowView::invalidate()
 {
     m_base = QPixmap();
@@ -261,9 +269,11 @@ void FlowView::drawBase(QPainter& painter) const
         painter.setPen(QPen(!m_grid ? theme.soft
                             : dim   ? QColor(0, 0, 0, 64)
                                     : QColor(255, 255, 255, 72), 0.8));
-        if (m_snapshot && m_snapshot->meshEdges)
+        const std::vector<QLineF>* edges =
+            m_snapshot ? m_snapshot->meshEdges.get() : m_plane ? &m_plane->edges() : nullptr;
+        if (edges)
         {
-            for (const QLineF& edge : *m_snapshot->meshEdges)
+            for (const QLineF& edge : *edges)
                 painter.drawLine(view.toPixel(edge.p1()), view.toPixel(edge.p2()));
         }
         else
@@ -320,7 +330,27 @@ void FlowView::drawBase(QPainter& painter) const
         painter.drawPolygon(pixels);
     }
     painter.setBrush(Qt::NoBrush);
-    painter.drawRect(domain);
+    if (!m_plane)
+    {
+        painter.drawRect(domain);
+        return;
+    }
+    // Cover what lies outside the mesh and in its holes, then draw the outline.
+    std::vector<QPolygonF> loops;
+    QPainterPath           outside;
+    outside.addRect(domain.adjusted(-1.0, -1.0, 1.0, 1.0));
+    for (const QPolygonF& loop : m_plane->loops())
+    {
+        QPolygonF pixels;
+        for (const QPointF& p : loop)
+            pixels << view.toPixel(p);
+        outside.addPolygon(pixels);
+        outside.closeSubpath();
+        loops.push_back(std::move(pixels));
+    }
+    painter.fillPath(outside, theme.field);
+    for (const QPolygonF& loop : loops)
+        painter.drawPolygon(loop);
 }
 
 void FlowView::drawVectors(QPainter& painter, const ViewTransform& view) const
@@ -498,7 +528,46 @@ void FlowView::drawSelection(QPainter& painter, const QRectF& r) const
     };
     if (m_side == "all")
     {
-        stroke(9, 4, [&] { painter.drawRect(r); });
+        stroke(9, 4, [&] {
+            if (!m_plane)
+                painter.drawRect(r);
+            else
+                for (const QPolygonF& loop : m_plane->loops())
+                {
+                    QPolygonF pixels;
+                    for (const QPointF& p : loop)
+                        pixels << transform().toPixel(p);
+                    painter.drawPolygon(pixels);
+                }
+        });
+        return;
+    }
+    if (m_plane)
+    {
+        const ViewTransform view = transform();
+        for (const PlaneMesh::Patch& patch : m_plane->patches())
+        {
+            if (patch.name != m_side)
+                continue;
+            stroke(11, 6, [&] {
+                // Round ends close the gaps between the short edges of a curve.
+                QPen pen = painter.pen();
+                pen.setCapStyle(Qt::RoundCap);
+                painter.setPen(pen);
+                for (const QLineF& edge : patch.edges)
+                    painter.drawLine(view.toPixel(edge.p1()), view.toPixel(edge.p2()));
+            });
+            // Beside the middle of the patch, on the side where there is more room.
+            const QPointF at = view.toPixel(patch.edges[patch.edges.size() / 2].center());
+            painter.setFont(Style::uiFont(14, true));
+            const double w = painter.fontMetrics().horizontalAdvance(m_label) + 14;
+            QRectF       box(0, 0, w, 22);
+            box.moveTopLeft({at.x() < r.center().x() ? at.x() + 10 : at.x() - 10 - w,
+                             at.y() < r.center().y() ? at.y() + 8 : at.y() - 30});
+            painter.fillRect(box, theme.dye);
+            painter.setPen(theme.onDye);
+            painter.drawText(box, Qt::AlignCenter, m_label);
+        }
         return;
     }
 
@@ -562,6 +631,29 @@ void FlowView::drawColourBar(QPainter& painter, const QRectF& r) const
 
 QString FlowView::sideAt(const QPointF& p) const
 {
+    if (m_plane)
+    {
+        const ViewTransform view = transform();
+        QString             nearest;
+        double              least = EDGE_GRAB;
+        for (const PlaneMesh::Patch& patch : m_plane->patches())
+            for (const QLineF& edge : patch.edges)
+            {
+                const QPointF a = view.toPixel(edge.p1());
+                const QPointF d = view.toPixel(edge.p2()) - a;
+                const double  length = QPointF::dotProduct(d, d);
+                const double  t =
+                    length > 0.0 ? std::clamp(QPointF::dotProduct(p - a, d) / length, 0.0, 1.0)
+                                 : 0.0;
+                const double distance = QLineF(p, a + t * d).length();
+                if (distance < least)
+                {
+                    least   = distance;
+                    nearest = patch.name;
+                }
+            }
+        return nearest;
+    }
     const QRectF r    = transform().rect();
     const bool inX    = p.x() > r.left() - EDGE_GRAB && p.x() < r.right() + EDGE_GRAB;
     const bool inY    = p.y() > r.top() - EDGE_GRAB && p.y() < r.bottom() + EDGE_GRAB;

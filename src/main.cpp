@@ -142,10 +142,16 @@ int main(int argc, char* argv[])
         for (const char* key : {"shape.file", "mesh.file"})
         {
             const std::filesystem::path file = config.get<std::string>(key, std::string());
-            const std::filesystem::path beside =
-                std::filesystem::path(configPath).parent_path() / file;
-            if (!file.empty() && !std::filesystem::exists(file) && std::filesystem::exists(beside))
-                config.set(key, beside.string());
+            if (file.empty() || std::filesystem::exists(file))
+                continue;
+            // Older cases name the file from the folder of the program, hence the bare name.
+            const std::filesystem::path folder = std::filesystem::path(configPath).parent_path();
+            for (const std::filesystem::path& beside : {folder / file, folder / file.filename()})
+                if (std::filesystem::exists(beside))
+                {
+                    config.set(key, beside.string());
+                    break;
+                }
         }
 
         if (VolumeNavierStokesSolver::isNeeded(config))

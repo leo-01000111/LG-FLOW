@@ -748,7 +748,7 @@ of the sphere. CTest `Sphere`, slow, runs the coarse one, which is `cases/sphere
 ## Desktop app (`lgflow_app`)
 
 `lgflow_app` is the Qt 6 app. It opens the cases under `cases/` or any other case file,
-except 2D mesh files, and runs the solver on a worker thread with a live flow view and
+and runs the solver on a worker thread with a live flow view and
 residual plot.
 
 - **Settings:** a tree and a form with the config key of every setting. Invalid values
@@ -756,6 +756,8 @@ residual plot.
   undone, and the case saved as a new file. New ones end in `.lgflow`, which the Windows
   installer links to the app, so a double-click opens them. `.cfg` files hold the same text.
 - **Flow:** speed, u, v, pressure or vorticity, with streamlines, mesh and vectors.
+- **Meshes from Gmsh**, in 2D and 3D: choose the file under Mesh, and its sides appear in the
+  tree. Lengths in the 2D view start at the lower left corner of the mesh.
 - **3D:** boxes, solids from STL files and Gmsh mesh files, with a slice, streamlines and the pressure on bodies.
   Clicking a side in the view shows its settings; a second click takes the side behind it.
 - **Section:** a line that can be dragged through the flow, with the profile along it.

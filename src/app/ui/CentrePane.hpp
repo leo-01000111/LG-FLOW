@@ -17,6 +17,7 @@ class QLabel;
 class QPushButton;
 class QSplitter;
 class QHBoxLayout;
+class PlaneMesh;
 class SectionPlot;
 class VolumeView;
 
@@ -45,6 +46,9 @@ public:
 
     /** @brief Solid shape in the domain. @param outline Physical coordinates. */
     void setShape(const QPolygonF& outline);
+
+    /** @brief The mesh file of a 2D case; nullptr without one. */
+    void setPlaneMesh(std::shared_ptr<const PlaneMesh> mesh);
     /** @brief Offers the temperature only for cases that have one. */
     void setHeat(bool heat);
     /** @brief Offers the eddy viscosity only for turbulent cases. */
@@ -116,6 +120,7 @@ private:
     SnapshotPtr  m_snapshot;
     std::shared_ptr<const FlowGrid> m_grid;   ///< Of m_snapshot, in 2D.
     QPolygonF    m_shape;
+    std::shared_ptr<const PlaneMesh> m_plane;
     QString      m_side;                      ///< Selected.
     QWidget*     m_toggles{nullptr};
     QWidget*     m_sectionBar{nullptr};
