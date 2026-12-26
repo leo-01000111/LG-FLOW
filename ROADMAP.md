@@ -238,7 +238,7 @@ and a tutorial.
 | Lab | Exercise | Missing in LG-Flow | Size |
 |---|---|---|---|
 | 1. Geometry and mesh | Channel with a step, regular mesh, thin cells at the walls | Done: `cases/step`. A rectangle may touch the sides. Still open: sides that are split into parts | S |
-| 2. Laminar step | Water at Re = 230, first against second order on two meshes, compared with measurements | Done: friction along a wall, measured points from a file, zooming in on a long channel. Still open: the tutorial | S |
+| 2. Laminar step | Water at Re = 230, first against second order on two meshes, compared with measurements | Done: friction along a wall, measured points from a file, zooming in on a long channel, `docs/tutorials/step.md` | done |
 | 3. Turbulent pipe expansion | Re = 200 000, k-epsilon, with wall functions and without | Pipes (axisymmetric flow), k-epsilon, wall functions, inlet profiles from a file | L |
 | 4. Delta wing with a fan | 3D, half a wing at 30 degrees in a wind tunnel, fan as a pressure jump | Surfaces without thickness, a face with a pressure jump, finer cells inside a sphere or a box | L |
 | 5. Nozzle | Air at up to supersonic speed, k-omega SST, mesh that refines itself | Compressible flow, refining where the solution needs it | L+ |
