@@ -3,6 +3,7 @@
 #include "ui/VolumeScene.hpp"
 
 #include "ui/OpenGLSupport.hpp"
+#include "utils/Logger.hpp"
 
 #include <vtkActor.h>
 #include <vtkCamera.h>
@@ -12,6 +13,7 @@
 #include <vtkLookupTable.h>
 #include <vtkMatrix4x4.h>
 #include <vtkNew.h>
+#include <vtkObjectFactory.h>
 #include <vtkOutlineSource.h>
 #include <vtkOutputWindow.h>
 #include <vtkPlane.h>
@@ -31,6 +33,7 @@
 #include <cmath>
 #include <numbers>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace
@@ -74,6 +77,29 @@ bool isSigned(FieldKind field)
 {
     return field == FieldKind::U || field == FieldKind::V || field == FieldKind::W;
 }
+
+/// Writes the messages of VTK to the log. A computer without OpenGL gives the same ones for
+/// every picture, so only the first few are kept.
+class MessagesToLog : public vtkOutputWindow
+{
+public:
+    static MessagesToLog* New();
+    vtkTypeMacro(MessagesToLog, vtkOutputWindow);
+
+    void DisplayText(const char* text) override
+    {
+        constexpr int MOST = 5;
+        if (text != nullptr && m_count < MOST)
+        {
+            ++m_count;
+            Logger::get().warn(std::string("VTK: ") + text);
+        }
+    }
+
+private:
+    int m_count{0};
+};
+vtkStandardNewMacro(MessagesToLog);
 }  // namespace
 
 struct VolumeScene::Parts
@@ -285,8 +311,11 @@ void VolumeScene::Parts::placeCamera()
     camera->SetViewUp(0.0, 1.0, 0.0);
 }
 
-VolumeScene::VolumeScene() : m_parts(std::make_unique<Parts>())
+VolumeScene::VolumeScene()
 {
+    // VTK would otherwise open a window of its own for its messages.
+    vtkOutputWindow::SetInstance(vtkNew<MessagesToLog>());
+    m_parts = std::make_unique<Parts>();
     Parts& p = *m_parts;
     p.colours->SetNumberOfTableValues(COLOURS);
     p.velocity->SetName("velocity");
@@ -339,8 +368,6 @@ VolumeScene::VolumeScene() : m_parts(std::make_unique<Parts>())
     for (vtkActor* actor : {p.boxActor.Get(), p.sliceActor.Get(), p.streamActor.Get(),
                             p.bodyActor.Get(), p.shellActor.Get(), p.sideActor.Get()})
         p.renderer->AddActor(actor);
-    // VTK would otherwise open a window of its own for its messages.
-    vtkOutputWindow::GetInstance()->SetDisplayModeToNever();
     p.window->SetOffScreenRendering(1);
     p.window->SetShowWindow(false);
     p.window->SetMultiSamples(4);
