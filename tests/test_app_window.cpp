@@ -726,6 +726,22 @@ TEST(AppWindow, SphereCase_ClickInTheView_SelectsTheSide)
             EXPECT_NE(tree->topLevelItem(g)->child(k)->text(0), "sphere");
 }
 
+TEST(AppWindow, PlaneMeshCase_ClickOnASide_SelectsItAndRuns)
+{
+    const auto window = openWindow();
+    ASSERT_TRUE(window->openCase(casesRoot() + "/channel_unstruct/case.cfg"));
+    auto* flow = window->findChild<FlowView*>();
+    auto* tree = window->findChild<CaseTree*>();
+    sendMouse(flow, QEvent::MouseButtonPress, flow->pixelOf({0.0, 0.25}), Qt::LeftButton);
+    EXPECT_EQ(tree->currentItem()->text(0), "inlet");
+    sendMouse(flow, QEvent::MouseButtonPress, flow->pixelOf({0.7, 0.5}), Qt::LeftButton);
+    EXPECT_EQ(tree->currentItem()->text(0), "wall_top");
+    runSteps(*window, 2);
+    auto* forces = window->findChild<QTreeWidget*>("forces");
+    ASSERT_GE(forces->topLevelItemCount(), 2);
+    EXPECT_EQ(forces->topLevelItem(0)->text(0), "wall_bottom");
+}
+
 TEST(VolumeScene, Render_BoxAlone_IsDrawnAndTurns)
 {
     if (!VolumeScene::isAvailable())

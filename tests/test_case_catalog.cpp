@@ -93,6 +93,7 @@ TEST(CaseCatalog, Scan_MeshFileSet_Skipped)
     const auto entries = CaseCatalog::scan(t.root());
     ASSERT_EQ(entries.size(), 1u);
     EXPECT_NE(entries[0].path.find("ok/case.cfg"), std::string::npos);
+    EXPECT_EQ(CaseCatalog::scan(t.root(), true).size(), 2u);  // the app runs them
 }
 
 TEST(CaseCatalog, Scan_MissingNx_Skipped)
@@ -170,7 +171,7 @@ TEST(CaseCatalog, Scan_RealCasesDirectory_FindsRunnableCases)
 
     const auto entries = CaseCatalog::scan("cases");
     ASSERT_EQ(entries.size(), 5u);
-    EXPECT_EQ(CaseCatalog::scan("cases", true).size(), entries.size() + 11);  // two cylinders, two with heat, two turbulent, five 3D
+    EXPECT_EQ(CaseCatalog::scan("cases", true).size(), entries.size() + 12);  // two cylinders, two with heat, two turbulent, five 3D
 
     std::vector<std::string> titles;
     for (const auto& e : entries)

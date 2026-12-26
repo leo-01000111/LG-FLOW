@@ -65,21 +65,13 @@ std::vector<CaseEntry> CaseCatalog::scan(const fs::path& casesRoot, bool withSha
                 Logger::get().info("CaseCatalog: skipping '" + path + "' (3D)");
                 continue;
             }
-            const bool volumeFile =
-                cfg.has("mesh.file") && VolumeNavierStokesSolver::isNeeded(cfg);
-            if (cfg.has("mesh.file") && !volumeFile)
-            {
-                Logger::get().info("CaseCatalog: skipping '" + path +
-                                   "' (2D mesh file)");
-                continue;
-            }
             if (!withShapes && UnstructuredNavierStokesSolver::isNeeded(cfg))
             {
                 Logger::get().info("CaseCatalog: skipping '" + path +
-                                   "' (a shape in the domain, heat or turbulence)");
+                                   "' (a mesh file, a shape in the domain, heat or turbulence)");
                 continue;
             }
-            if (!volumeFile && (!cfg.has("mesh.Nx") || !cfg.has("mesh.Ny")))
+            if (!cfg.has("mesh.file") && (!cfg.has("mesh.Nx") || !cfg.has("mesh.Ny")))
             {
                 Logger::get().info("CaseCatalog: skipping '" + path +
                                    "' (mesh.Nx or mesh.Ny missing)");

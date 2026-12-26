@@ -1577,3 +1577,19 @@ Rules:
   - README: where to get SFML 3 for the older `lgflow_ui`.
 - Validation:
   - `ctest -LE slow`: 429 of 429 passed.
+
+## 2026-12-26 (Europe/Warsaw) - 2D Mesh Files in the App
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `PlaneMesh` holds what the app draws of a 2D mesh file: outline, holes, patches and edges, from
+    the lower left corner of the mesh. The flow view covers what lies outside the outline, and a
+    click on a patch selects it.
+  - The patches replace left, right, bottom and top in the tree. The flow grid of the plots takes
+    the condition of a patch only where it lies along the rectangle around the mesh.
+  - The case list of the app includes these cases; that of `lgflow_ui` still leaves them out.
+  - A file named in a case is also looked for by its bare name beside the case, because
+    `channel_unstruct` of 0.8.0 named it from the folder of the program.
+- Validation:
+  - `ctest -LE slow`: all passed.
+  - Looked at a step with a round hole away from the origin (4 491 triangles, Re = 100).

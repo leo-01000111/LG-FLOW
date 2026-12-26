@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/PlaneMesh.hpp"
 #include "core/Section.hpp"
 
 #include <QImage>
@@ -39,6 +40,9 @@ public:
 
     /** @brief Solid shape to draw over the field. @param outline Physical coordinates. */
     void setShape(const QPolygonF& outline);
+
+    /** @brief The mesh file the case runs on, for its outline and sides; nullptr without one. */
+    void setPlaneMesh(std::shared_ptr<const PlaneMesh> mesh);
     /** @brief Size of a view this wide that a domain fills, within reason. */
     [[nodiscard]] static QSize sizeFor(double lx, double ly, int width);
     /** @brief Pixel of a physical point, for drawing tests and hit tests. */
@@ -113,6 +117,7 @@ private:
     bool                                m_dragging{false};
     std::vector<QLineF>                 m_streams;  ///< Physical coordinates.
     QPolygonF                           m_shape;    ///< Physical coordinates.
+    std::shared_ptr<const PlaneMesh>    m_plane;    ///< Replaces the rectangle.
     QImage                              m_image;    ///< Cache of the coloured field.
     std::optional<QPointF>              m_probe;    ///< Physical coordinates.
     double    m_lx{1.0};

@@ -17,12 +17,14 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.8.0.
 - Cases can end in `.lgflow`, and the installer links them to the app: a double-click opens them.
   `.cfg` files still work, and `lgflow` reads both.
 - Clicking a side in the 3D view shows its settings. A second click takes the side behind it.
+- 2D mesh files in the app too. It used to leave these cases out.
 - A promise in the README about which versions open which case files.
 
 ### Changed
 
 - A 3D case with a 2D shape is refused. The shape used to be ignored.
-- `lgflow` also looks for `mesh.file` beside the case file.
+- `lgflow` also looks for `mesh.file` beside the case file. Both programs also try the bare name
+  of the file there.
 - The Reynolds number of an outline uses its chord instead of its height, so the aerofoil example
   shows 1 million however it is tilted.
 

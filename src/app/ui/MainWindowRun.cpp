@@ -55,8 +55,8 @@ void MainWindow::startRun()
     request.timeStep      = m_document.timeStep();
     request.nx            = m_document.value("mesh.Nx").toInt();
     request.ny            = m_document.value("mesh.Ny").toInt();
-    request.lx            = m_document.value("mesh.Lx").toDouble();
-    request.ly            = m_document.value("mesh.Ly").toDouble();
+    request.lx            = m_document.width();
+    request.ly            = m_document.height();
     request.size          = m_document.flowLength();
     request.speed         = m_document.largestBoundarySpeed();
     request.boundaries    = m_document.boundaries();

@@ -1,5 +1,7 @@
 #include "core/ShapeRaster.hpp"
 
+#include "core/PlaneMesh.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -28,7 +30,7 @@ bool contains(const UnstructuredMesh& mesh, const MeshCell& cell, const Eigen::V
 }  // namespace
 
 ShapeRaster::ShapeRaster(const UnstructuredNavierStokesSolver& solver, double lx, double ly)
-    : m_lx(lx), m_ly(ly)
+    : m_lx(lx), m_ly(ly), m_corner(PlaneMesh::corner(solver.mesh()))
 {
     const double points = std::min(POINTS_PER_CELL * solver.mesh().numCells(), MAX_POINTS);
     const double step   = std::sqrt(lx * ly / points);
@@ -81,13 +83,15 @@ std::vector<int> ShapeRaster::locate(const UnstructuredMesh& mesh) const
             low  = low.cwiseMin(mesh.node(n).position);
             high = high.cwiseMax(mesh.node(n).position);
         }
+        low -= m_corner;
+        high -= m_corner;
         const int i0 = std::max(static_cast<int>(low.x() / dx - 0.5), 0);
         const int i1 = std::min(static_cast<int>(high.x() / dx + 0.5), m_nx - 1);
         const int j0 = std::max(static_cast<int>(low.y() / dy - 0.5), 0);
         const int j1 = std::min(static_cast<int>(high.y() / dy + 0.5), m_ny - 1);
         for (int i = i0; i <= i1; ++i)
             for (int j = j0; j <= j1; ++j)
-                if (contains(mesh, cell, {(i + 0.5) * dx, (j + 0.5) * dy}))
+                if (contains(mesh, cell, m_corner + Eigen::Vector2d((i + 0.5) * dx, (j + 0.5) * dy)))
                     cells[static_cast<std::size_t>(i * m_ny + j)] = c;
     }
     return cells;
@@ -114,7 +118,8 @@ void ShapeRaster::fill(const UnstructuredNavierStokesSolver& solver, FlowSnapsho
                 continue;
             if (turbulence)
                 snapshot.eddy[k] = turbulence->inCell(CellId{m_cell[k]}) / turbulence->molecular();
-            const Eigen::Vector2d x((i + 0.5) * m_lx / m_nx, (j + 0.5) * m_ly / m_ny);
+            const Eigen::Vector2d x =
+                m_corner + Eigen::Vector2d((i + 0.5) * m_lx / m_nx, (j + 0.5) * m_ly / m_ny);
             const Eigen::Vector2d u = solver.velocityAt(CellId{m_cell[k]}, x);
             snapshot.u[k]           = u.x();
             snapshot.v[k]           = u.y();
@@ -142,13 +147,14 @@ void ShapeRaster::fill(const UnstructuredNavierStokesSolver& solver, FlowSnapsho
 
 std::vector<QLineF> ShapeRaster::edges(const UnstructuredMesh& mesh)
 {
-    std::vector<QLineF> lines;
+    const Eigen::Vector2d corner = PlaneMesh::corner(mesh);
+    std::vector<QLineF>   lines;
     lines.reserve(static_cast<std::size_t>(mesh.numFaces()));
     for (int f = 0; f < mesh.numFaces(); ++f)
     {
         const MeshFace&       face = mesh.face(FaceId{f});
-        const Eigen::Vector2d a    = mesh.node(face.nodes[0]).position;
-        const Eigen::Vector2d b    = mesh.node(face.nodes[1]).position;
+        const Eigen::Vector2d a    = mesh.node(face.nodes[0]).position - corner;
+        const Eigen::Vector2d b    = mesh.node(face.nodes[1]).position - corner;
         lines.emplace_back(a.x(), a.y(), b.x(), b.y());
     }
     return lines;
