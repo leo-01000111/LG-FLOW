@@ -834,7 +834,7 @@ generated from the `mesh.*` keys instead.
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
 | Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`), lift and drag over a bump within 2 % (`Bump`) |
-| Three dimensions | Laminar flow and heat on tetrahedra, pyramids, prisms and hexahedra. The desktop app runs boxes; mesh files need `lgflow`. Cube with a moving lid within 2.5 % of published values (`CubeCavity`), heated cube within 0.4 % (`HeatedCube`) |
+| Three dimensions | Laminar flow, heat and turbulence on tetrahedra, pyramids, prisms and hexahedra. The desktop app runs boxes; mesh files need `lgflow`. Cube with a moving lid within 2.5 % of published values (`CubeCavity`), heated cube within 0.4 % (`HeatedCube`), friction in a turbulent square duct within 2 % with SA and 4 % with SST (`SquareDuct`) |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 
 `HISTORY.md` is the engineering log, with one entry per change. Open work and
