@@ -790,7 +790,9 @@ TEST(AppWindow, StlShape_AfterAStep_ShowsForcesAndTheRealCellCount)
     const auto window = openWindow();
     ASSERT_TRUE(window->openCase(casesRoot() + "/doughnut/case.cfg"));
     window->findChild<BottomPane*>()->setCurrentIndex(BottomPane::CONSOLE);
-    typeLine(*window, "shape.refinement = 2");
+    // A coarse mesh, since the sanitizers make this slow.
+    for (const char* line : {"shape.refinement = 1", "mesh.Nx = 12", "mesh.Ny = 8", "mesh.Nz = 8"})
+        typeLine(*window, line);
     runSteps(*window, 1);
     auto* forces = window->findChild<QTreeWidget*>("forces");
     ASSERT_GE(forces->topLevelItemCount(), 1);
