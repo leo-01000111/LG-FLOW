@@ -327,7 +327,9 @@ TEST(CaseDocument, StlShape_ShippedDoughnut_IsPartOfTheSurface)
     EXPECT_TRUE(document.offers(*document.find("shape.type"), "stl"));
     EXPECT_FALSE(document.offers(*document.find("shape.type"), "circle"));
     if (ShapeMesher::isAvailable())
+    {
         EXPECT_TRUE(document.problems().empty());
+    }
 
     const auto middle = [&] {
         const auto box = document.surface()->bodyBox();
