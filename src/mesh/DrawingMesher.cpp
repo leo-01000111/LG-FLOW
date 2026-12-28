@@ -214,7 +214,7 @@ private:
 };
 
 /// Unit vector along a curve at one of its ends.
-Eigen::Vector2d direction(const DrawnCurve& c, const Eigen::Vector2d& end)
+[[maybe_unused]] Eigen::Vector2d direction(const DrawnCurve& c, const Eigen::Vector2d& end)
 {
     if (!(std::abs(c.angle) > 0.0))
         return (c.end - c.start).normalized();
@@ -250,7 +250,8 @@ double distance(const Eigen::Vector2d& p, const std::vector<Eigen::Vector2d>& lo
 }
 
 /// Narrowest gap between two loops, or between a loop and a circle of the rotor zone.
-double narrowestGap(const Drawing& drawing, const std::optional<RotatingZone>& rotor)
+[[maybe_unused]] double narrowestGap(const Drawing&                     drawing,
+                                     const std::optional<RotatingZone>& rotor)
 {
     std::vector<std::vector<Eigen::Vector2d>> loops{samples(drawing.outline())};
     for (const Drawing::Loop& hole : drawing.holes())

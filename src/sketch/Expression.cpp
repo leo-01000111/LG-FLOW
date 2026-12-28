@@ -2,11 +2,11 @@
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <cmath>
+#include <locale>
 #include <numbers>
+#include <sstream>
 #include <stdexcept>
-#include <system_error>
 
 namespace
 {
@@ -111,12 +111,11 @@ private:
             fail("something is missing at the end");
         if (startsName(m_text[m_at]))
             return word();
-        double      number = 0.0;
-        const char* begin  = m_text.data() + m_at;
-        const auto [end, error] = std::from_chars(begin, m_text.data() + m_text.size(), number);
-        if (error != std::errc{})
+        std::size_t  length = 0;
+        const double number = leadingNumber(m_text.substr(m_at), length);
+        if (length == 0)
             fail("a number or a name is missing");
-        m_at += static_cast<std::size_t>(end - begin);
+        m_at += length;
         return number;
     }
 
@@ -154,6 +153,36 @@ private:
 double evaluate(std::string_view text, const NameLookup& lookup)
 {
     return Parser(text, lookup).all();
+}
+
+double leadingNumber(std::string_view text, std::size_t& length)
+{
+    // By hand, because not every standard library has std::from_chars for these.
+    const auto digits = [&](std::size_t from) {
+        while (from < text.size() && std::isdigit(static_cast<unsigned char>(text[from])))
+            ++from;
+        return from;
+    };
+    length                  = digits(0);
+    const bool        whole = length > 0;
+    const std::size_t after = length < text.size() && text[length] == '.' ? digits(length + 1) : 0;
+    if (after > (whole ? 0U : 1U))
+        length = after;
+    if (length == 0)
+        return 0.0;
+    if (length < text.size() && (text[length] == 'e' || text[length] == 'E'))
+    {
+        std::size_t power = length + 1;
+        if (power < text.size() && (text[power] == '+' || text[power] == '-'))
+            ++power;
+        if (const std::size_t end = digits(power); end > power)
+            length = end;
+    }
+    std::istringstream in{std::string(text.substr(0, length))};
+    in.imbue(std::locale::classic());
+    double value = 0.0;
+    in >> value;
+    return value;
 }
 
 bool isName(std::string_view text)

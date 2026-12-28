@@ -42,6 +42,24 @@ TEST(Expression, Evaluate_Mistakes_Throws)
     EXPECT_THROW((void)value(std::string(100000, '-') + "1"), std::invalid_argument);
 }
 
+TEST(Expression, LeadingNumber_AllForms_TakesTheWholeNumber)
+{
+    std::size_t length = 0;
+    EXPECT_NEAR(leadingNumber("12.5e-1x", length), 1.25, 1e-15);
+    EXPECT_EQ(length, 7U);
+    EXPECT_NEAR(leadingNumber(".5", length), 0.5, 1e-15);
+    EXPECT_EQ(length, 2U);
+    EXPECT_NEAR(leadingNumber("3.", length), 3.0, 1e-15);
+    EXPECT_EQ(length, 2U);
+    EXPECT_NEAR(leadingNumber("2em", length), 2.0, 1e-15);
+    EXPECT_EQ(length, 1U);
+    for (const char* text : {"", ".", "e5", "-1"})
+    {
+        EXPECT_NEAR(leadingNumber(text, length), 0.0, 1e-15);
+        EXPECT_EQ(length, 0U) << text;
+    }
+}
+
 TEST(Expression, Renamed_WholeNamesOnly_LeavesTheRest)
 {
     EXPECT_EQ(renamed("2*d1 + d10 - 1e5 + d1", "d1", "inlet"), "2*inlet + d10 - 1e5 + inlet");

@@ -877,12 +877,12 @@ Sketch Sketch::read(std::istream& in)
         return value;
     };
     const auto coordinate = [](const std::string& word) {
-        double      value = 0.0;
-        const char* end   = word.data() + word.size();
-        const auto  read  = std::from_chars(word.data(), end, value);
-        if (word.empty() || read.ec != std::errc{} || read.ptr != end || !std::isfinite(value))
+        const std::size_t sign   = word.starts_with('-') ? 1 : 0;
+        std::size_t       length = 0;
+        const double      value  = leadingNumber(std::string_view(word).substr(sign), length);
+        if (length == 0 || sign + length != word.size() || !std::isfinite(value))
             refuse("'" + word + "' is not a number");
-        return value;
+        return sign == 1 ? -value : value;
     };
     const auto statement = [&](const std::string& words) {
         const std::size_t  equals = words.find('=');

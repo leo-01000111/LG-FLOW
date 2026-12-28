@@ -36,7 +36,7 @@ struct SketchCurve
     PointId     end{};
     PointId     centre{};
     double      radius{0.0};          ///< Of a circle [m].
-    std::string side;                 ///< Name of the patch it belongs to.
+    std::string side{};               ///< Name of the patch it belongs to.
     bool        construction{false};  ///< Only helps to draw; not an edge of the fluid.
 };
 
@@ -65,10 +65,10 @@ struct SketchRule
     };
 
     Kind                 kind{Kind::HORIZONTAL};
-    std::vector<PointId> points;
-    std::vector<CurveId> curves;
-    std::string          name;            ///< Of a dimension; others can use it.
-    std::string          size;            ///< Of a dimension: a number or an expression.
+    std::vector<PointId> points{};
+    std::vector<CurveId> curves{};
+    std::string          name{};          ///< Of a dimension; others can use it.
+    std::string          size{};          ///< Of a dimension: a number or an expression.
     bool                 reference{false};  ///< Only shows its size, which follows from the rest.
     Eigen::Vector2d      place{0.0, 0.0};   ///< Where a FIXED point is.
 

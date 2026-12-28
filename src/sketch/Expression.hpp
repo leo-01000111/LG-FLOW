@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -18,6 +19,12 @@ using NameLookup = std::function<double(const std::string&)>;
  * @throws std::invalid_argument if it is not one, or if the result is not finite.
  */
 [[nodiscard]] double evaluate(std::string_view text, const NameLookup& lookup);
+
+/**
+ * @brief Reads the number without a sign that a text begins with, with a point in every language.
+ * @param length Set to the number of characters it takes, 0 if there is none.
+ */
+[[nodiscard]] double leadingNumber(std::string_view text, std::size_t& length);
 
 /** @brief True for a word that can be a name: letters, digits and _, not starting with a digit. */
 [[nodiscard]] bool isName(std::string_view text);
