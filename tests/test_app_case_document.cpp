@@ -481,6 +481,26 @@ TEST(CaseDocument, PressureInlet_OnASide_AsksForAPressureAndNoSpeed)
     EXPECT_NEAR(document.boundaries()[0].pressure, 8.0, 1e-12);
 }
 
+TEST(CaseDocument, Sketch_AsMeshFile_ShowsItsSides)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const QTemporaryDir folder;
+    const auto          write = [&](const char* name, const char* text) {
+        QFile file(folder.filePath(name));
+        ASSERT_TRUE(file.open(QIODevice::WriteOnly));
+        file.write(text);
+    };
+    write("half.sketch", "sketch 1\npoint p1 1 0\npoint p2 -1 0\narc c1 p0 p1 p2 dome\n"
+                         "line c2 p2 p1 floor\n");
+    write("case.cfg", "mesh.file = half.sketch\nbc.dome.type = WALL\nbc.floor.type = WALL\n");
+    CaseDocument document;
+    document.load(folder.filePath("case.cfg"));
+    ASSERT_TRUE(document.planeMesh());
+    EXPECT_TRUE(document.usesDrawing());
+    EXPECT_EQ(document.planeMesh()->patches().size(), 2U);
+}
+
 TEST(CaseDocument, Drawing_WithARotor_ShowsItsWallsAndCells)
 {
     if (!ShapeMesher::isAvailable())

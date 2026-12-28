@@ -359,6 +359,30 @@ repeat 3 20 10               # that hole 3 times in all, evenly around (20, 10)
 
 `hole` starts a hole with an outline of its own, written like `outline`. `cases/fan` is an example.
 
+A sketch, a file that ends in `.sketch`, is a drawing whose points are held in place by constraints
+and dimensions. Sizes have names and can be formulas, so changing one moves everything that depends
+on it:
+
+```
+sketch 1
+point p1 0.4 0               # in metres; p0 is the origin
+point p2 0.4 0.2
+point p3 0 0.2
+line c1 p0 p1 floor          # from p0 to p1; this side is called floor
+line c2 p1 p2 outlet
+line c3 p2 p3 lid
+line c4 p3 p0 inlet
+rule horizontal c1
+rule horizontal c3
+rule vertical c2
+rule vertical c4
+size width distance c1 = 0.4
+size height distance c2 = width / 2
+```
+
+The largest closed outline is the outside of the domain and the others are holes in it. The app has
+no editor for sketches yet.
+
 | Key | Default | Description |
 |---|---|---|
 | `mesh.cell` | a 40th of the drawing | Size of the cells [m] |

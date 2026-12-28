@@ -71,6 +71,9 @@ set(FLOWCORE_SOURCES
     src/mesh/BoxMesher.cpp
     src/mesh/RectangleMesher.cpp
     src/mesh/DrawingMesher.cpp
+    src/sketch/Expression.cpp
+    src/sketch/Sketch.cpp
+    src/sketch/SketchSolver.cpp
     src/mesh/GmshPlane.cpp
     src/mesh/ShapeMesher.cpp
     src/mesh/SolidMesher.cpp

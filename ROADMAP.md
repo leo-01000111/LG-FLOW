@@ -106,6 +106,34 @@ integrated title bar and a Windows installer (`packaging/windows/`) followed the
       which costs money (*ask first*). **S**
 - [ ] **Remove `lgflow_ui` and SFML** once Leon is happy with the app. **S**
 
+### New layout, and drawing your own geometry (*2026-12-26*)
+
+The prototype `design/lgflow-ui2/` shows the layout. The aim behind it: someone with a problem of
+their own can go from an empty case to a result in the app, without editing text files. That takes
+a sketch editor that works like the ones in Ansys and CAD programs.
+
+- [x] **Sketches underneath** (`src/sketch/`): done 2026-12-26. Lines, arcs and circles held
+      together by constraints and dimensions, sizes with names and formulas, sides that can be
+      renamed, copies around a point, and `.sketch` files that a case can use as its mesh file.
+- [ ] **Four stages in the title bar:** Geometry, Physics, Solve and Results, one settings panel
+      with summaries, colour and layers remembered per stage. **L**
+- [ ] **The sketch editor** in the Geometry stage. **L**
+      - Draw lines, arcs, circles and rectangles, which snap to points, horizontal and vertical.
+      - Constraints and dimensions shown on the drawing; click one to change or delete it.
+      - Colours for what is fixed and what can still move, and a message where an outline is open.
+      - Fillet, trim, mirror, copies around a point, construction lines, undo.
+      - A list of sides and sizes, where each can be renamed.
+- [ ] **A new case from nothing:** pick what is being solved, draw or open the shape, give each
+      side its condition. The app says what is still missing before it runs. **M**
+- [ ] **Meshing on the drawing:** pick a side or a region and set its cells, see the mesh and its
+      worst cells. **M**
+- [ ] **The shipped cases as sketches,** so that each can be changed and learned from. **S**
+- [ ] **3D shapes:** sketches pulled into a solid or turned around an axis. Joining and cutting
+      solids needs a geometry kernel such as Open CASCADE (*ask first*). **L+**
+
+Done when someone who has not seen the app draws the fan of lab 6 from an empty case, runs it, and
+gets the flow rate of `cases/fan`.
+
 ## 7. Site
 
 The front page is in `site/`, published by `.github/workflows/pages.yml`.

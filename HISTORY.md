@@ -1716,3 +1716,25 @@ Rules:
     against 0.820 (Stanitz 1952) and 0.813 (Wiesner 1967), on two meshes at two flow rates.
   - Nothing to compare the whole fan with. Its flow rate changes by 3 % on cells of half the size
     and its torque by 7 %.
+
+## 2026-12-26 (Europe/Warsaw) - Sketches with constraints
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `Sketch` (`src/sketch/`): lines, arcs and circles with 11 constraints and 6 dimensions, fillets,
+    copies around a point, and names for sides and sizes. Sizes are formulas that can use each
+    other. This is what the sketch editor of the app will work on.
+  - `SketchSolver` moves the points as little as possible until all rules hold (minimum-norm
+    Gauss-Newton, Nocedal & Wright section 11.1), counts what is still free, and refuses rules that
+    contradict each other. A dimension that follows from the others becomes a reference.
+  - `mesh.file` takes `.sketch` files.
+  - Drawings whose sides cross, or whose holes lie outside or in one another, are refused with the
+    place instead of an error from Gmsh.
+- Validation:
+  - Unit tests. The fan housing, drawn roughly and given its constraints and sizes, comes out as the
+    shape of `cases/fan`, with nothing left free.
+  - The housing drawn with errors of up to 5 cm: 894 of 900 random drawings end in the right shape.
+    With 8 cm it is 259 of 300; nearly all others end in another shape that also keeps the rules.
+  - `cases/fan` run from a sketch and from its drawing gives the same results. Both settle at a flow
+    rate of either 12.0 or 12.5 m2/s, depending on small differences between meshes, so the change
+    of 3 % with finer cells noted in the entry above is no larger than this scatter.

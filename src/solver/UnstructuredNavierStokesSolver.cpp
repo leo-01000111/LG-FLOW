@@ -2,10 +2,10 @@
 
 #include "io/GmshReader.hpp"
 #include "mesh/BoxMesher.hpp"
-#include "mesh/DrawingMesher.hpp"
 #include "mesh/SolidMesher.hpp"
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
+#include "sketch/Sketch.hpp"
 #include "solver/TransportSolver.hpp"
 #include "solver/Turbulence.hpp"
 #include "utils/Parallel.hpp"
@@ -202,9 +202,9 @@ void SimpleSolver<Dim>::initialize()
         return;
     }
     if constexpr (Dim == 2)
-        if (Drawing::isDrawing(m_meshFile))
+        if (isShape(m_meshFile))
         {
-            initialize(drawingMesh(Drawing::read(std::filesystem::path(m_meshFile)), m_config));
+            initialize(drawingMesh(readShape(m_meshFile), m_config));
             return;
         }
     Mesh       mesh;

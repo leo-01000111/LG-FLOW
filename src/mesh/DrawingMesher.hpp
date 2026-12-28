@@ -43,6 +43,25 @@ class Drawing
 public:
     using Loop = std::vector<DrawnCurve>;
 
+    /** @brief From closed loops: the outside and the holes in it. */
+    Drawing(Loop outline, std::vector<Loop> holes);
+
+    /** @brief A circle as a loop of four arcs. */
+    [[nodiscard]] static Loop circle(const Eigen::Vector2d& centre, double radius,
+                                     const std::string& patch);
+
+    /** @brief A loop turned around a point. @param angle Counter-clockwise [rad]. */
+    [[nodiscard]] static Loop turned(Loop loop, const Eigen::Vector2d& centre, double angle);
+
+    /** @brief Area within a loop [m²], positive if it runs counter-clockwise. */
+    [[nodiscard]] static double area(const Loop& loop);
+
+    /**
+     * @brief Says what stops it from being a flow domain: sides that cross, or holes that lie
+     *        outside the outline or in one another. Empty if nothing does.
+     */
+    [[nodiscard]] std::string problem() const;
+
     /** @brief True for the name of a drawing: it ends in `.draw`. */
     [[nodiscard]] static bool isDrawing(const std::filesystem::path& file);
 
@@ -62,6 +81,8 @@ public:
     [[nodiscard]] const std::vector<Loop>& holes() const { return m_holes; }
 
 private:
+    Drawing() = default;
+
     Loop              m_outline;
     std::vector<Loop> m_holes;
 };

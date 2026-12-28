@@ -34,6 +34,7 @@ constexpr double LAYERS_DEPTH = 1.5;
 constexpr double GAP_SHARE = 0.4;
 /// Cells that overlap make their areas add up to more than this times the domain.
 constexpr double OVERLAP = 1.01;
+constexpr int    ARC_PIECES = 64;  ///< Short lines per arc that stand for it where sides may cross.
 constexpr int    SAMPLES = 16;  ///< Points per curve that stand for it when gaps are measured.
 
 Eigen::Vector2d turned(const Eigen::Vector2d& point, const Eigen::Vector2d& centre, double angle)
@@ -165,14 +166,7 @@ private:
         if (!(radius > 0.0))
             fail("the radius must be > 0");
         const std::string name = patch();
-        Drawing::Loop     loop;
-        for (int k = 0; k < 4; ++k)
-        {
-            const Eigen::Vector2d right = centre + Eigen::Vector2d(radius, 0.0);
-            const double          angle = 0.5 * std::numbers::pi;
-            loop.push_back({turned(right, centre, k * angle), turned(right, centre, (k + 1) * angle),
-                            centre, angle, name});
-        }
+        const Drawing::Loop loop = Drawing::circle(centre, radius, name);
         (outside ? *m_outline : m_holes->emplace_back()) = loop;
     }
 
@@ -187,13 +181,8 @@ private:
             fail("the count must be a whole number of 2 or more");
         const Drawing::Loop first = m_holes->back();
         for (int k = 1; k < static_cast<int>(count); ++k)
-        {
-            Drawing::Loop copy = first;
-            for (DrawnCurve& c : copy)
-                for (Eigen::Vector2d* p : {&c.start, &c.end, &c.centre})
-                    *p = turned(*p, centre, 2.0 * std::numbers::pi * k / count);
-            m_holes->push_back(copy);
-        }
+            m_holes->push_back(
+                Drawing::turned(first, centre, 2.0 * std::numbers::pi * k / count));
     }
 
     /// Puts the loop that was being drawn away.
@@ -233,27 +222,13 @@ Eigen::Vector2d direction(const DrawnCurve& c, const Eigen::Vector2d& end)
     return (c.angle > 0.0 ? 1.0 : -1.0) * Eigen::Vector2d(-r.y(), r.x());
 }
 
-/// Positive for a loop that runs counter-clockwise.
-double area(const Drawing::Loop& loop)
-{
-    double sum = 0.0;
-    for (const DrawnCurve& c : loop)
-    {
-        const double r = (c.start - c.centre).norm();
-        sum += 0.5 * (c.start.x() * c.end.y() - c.start.y() * c.end.x());
-        if (std::abs(c.angle) > 0.0)  // the piece between the arc and its chord
-            sum += 0.5 * r * r * (c.angle - std::sin(c.angle));
-    }
-    return sum;
-}
-
-std::vector<Eigen::Vector2d> samples(const Drawing::Loop& loop)
+std::vector<Eigen::Vector2d> samples(const Drawing::Loop& loop, int perCurve = SAMPLES)
 {
     std::vector<Eigen::Vector2d> points;
     for (const DrawnCurve& c : loop)
-        for (int k = 0; k < SAMPLES; ++k)
+        for (int k = 0; k < perCurve; ++k)
         {
-            const double part = static_cast<double>(k) / SAMPLES;
+            const double part = static_cast<double>(k) / perCurve;
             points.push_back(std::abs(c.angle) > 0.0
                                  ? turned(c.start, c.centre, part * c.angle)
                                  : Eigen::Vector2d(c.start + part * (c.end - c.start)));
@@ -324,15 +299,140 @@ CellSizes cellSizes(const Drawing& drawing, const Config& config)
             RotatingZone::read(config) ? positive(config, "rotor.cell", coarse) : coarse};
 }
 
+/// Whether a point lies within a loop, whose arcs become short lines.
+bool contains(const std::vector<Eigen::Vector2d>& loop, const Eigen::Vector2d& p)
+{
+    bool in = false;
+    for (std::size_t k = 0; k < loop.size(); ++k)
+    {
+        const Eigen::Vector2d &a = loop[k], &b = loop[(k + 1) % loop.size()];
+        if ((a.y() > p.y()) != (b.y() > p.y())
+            && p.x() < a.x() + (p.y() - a.y()) / (b.y() - a.y()) * (b.x() - a.x()))
+            in = !in;
+    }
+    return in;
+}
+
+/// Where two short lines cross, if they do. Ends that only touch count too.
+std::optional<Eigen::Vector2d> meeting(const Eigen::Vector2d& a, const Eigen::Vector2d& b,
+                                       const Eigen::Vector2d& c, const Eigen::Vector2d& d)
+{
+    const Eigen::Vector2d u = b - a, v = d - c, w = c - a;
+    const double          turn = u.x() * v.y() - u.y() * v.x();
+    if (!(std::abs(turn) > 0.0))
+        return std::nullopt;
+    const double s = (w.x() * v.y() - w.y() * v.x()) / turn;
+    const double t = (w.x() * u.y() - w.y() * u.x()) / turn;
+    if (s < 0.0 || s > 1.0 || t < 0.0 || t > 1.0)
+        return std::nullopt;
+    return a + s * u;
+}
+
 /// Area of the fluid.
 double fluidArea(const Drawing& drawing)
 {
-    double sum = std::abs(area(drawing.outline()));
+    double sum = std::abs(Drawing::area(drawing.outline()));
     for (const Drawing::Loop& hole : drawing.holes())
-        sum -= std::abs(area(hole));
+        sum -= std::abs(Drawing::area(hole));
     return sum;
 }
 }  // namespace
+
+Drawing::Drawing(Loop outline, std::vector<Loop> holes)
+    : m_outline(std::move(outline)), m_holes(std::move(holes))
+{
+    if (m_outline.empty())
+        throw std::invalid_argument("Drawing: there is no outline");
+}
+
+Drawing::Loop Drawing::circle(const Eigen::Vector2d& centre, double radius,
+                              const std::string& patch)
+{
+    const double          angle = 0.5 * std::numbers::pi;
+    const Eigen::Vector2d right = centre + Eigen::Vector2d(radius, 0.0);
+    Loop                  loop;
+    for (int k = 0; k < 4; ++k)
+        loop.push_back({::turned(right, centre, k * angle), ::turned(right, centre, (k + 1) * angle),
+                        centre, angle, patch});
+    return loop;
+}
+
+Drawing::Loop Drawing::turned(Loop loop, const Eigen::Vector2d& centre, double angle)
+{
+    for (DrawnCurve& c : loop)
+        for (Eigen::Vector2d* p : {&c.start, &c.end, &c.centre})
+            *p = ::turned(*p, centre, angle);
+    return loop;
+}
+
+double Drawing::area(const Loop& loop)
+{
+    double sum = 0.0;
+    for (const DrawnCurve& c : loop)
+    {
+        const double r = (c.start - c.centre).norm();
+        sum += 0.5 * (c.start.x() * c.end.y() - c.start.y() * c.end.x());
+        if (std::abs(c.angle) > 0.0)  // the piece between the arc and its chord
+            sum += 0.5 * r * r * (c.angle - std::sin(c.angle));
+    }
+    return sum;
+}
+
+std::string Drawing::problem() const
+{
+    struct Piece
+    {
+        Eigen::Vector2d a, b;
+        std::size_t     loop, index, count;
+    };
+    std::vector<std::vector<Eigen::Vector2d>> loops;
+    std::vector<Piece>                        pieces;
+    const auto                                take = [&](const Loop& loop) {
+        std::vector<Eigen::Vector2d> points;
+        for (const DrawnCurve& c : loop)
+        {
+            const auto part = samples({c}, std::abs(c.angle) > 0.0 ? ARC_PIECES : 1);
+            points.insert(points.end(), part.begin(), part.end());
+        }
+        for (std::size_t k = 0; k < points.size(); ++k)
+            pieces.push_back({points[k], points[(k + 1) % points.size()], loops.size(), k,
+                              points.size()});
+        loops.push_back(std::move(points));
+    };
+    take(m_outline);
+    for (const Loop& hole : m_holes)
+        take(hole);
+
+    // Sorted by their left ends, each piece only meets those that begin before it ends.
+    const auto left  = [](const Piece& p) { return std::min(p.a.x(), p.b.x()); };
+    const auto right = [](const Piece& p) { return std::max(p.a.x(), p.b.x()); };
+    std::sort(pieces.begin(), pieces.end(),
+              [&](const Piece& p, const Piece& q) { return left(p) < left(q); });
+    for (std::size_t i = 0; i < pieces.size(); ++i)
+        for (std::size_t j = i + 1; j < pieces.size() && left(pieces[j]) <= right(pieces[i]); ++j)
+        {
+            const Piece &p = pieces[i], &q = pieces[j];
+            if (p.loop == q.loop
+                && ((p.index + 1) % p.count == q.index || (q.index + 1) % q.count == p.index))
+                continue;  // neighbours share a point
+            if (const auto at = meeting(p.a, p.b, q.a, q.b))
+            {
+                std::ostringstream text;
+                text.precision(4);
+                text << "sides cross near (" << at->x() << ", " << at->y() << ")";
+                return text.str();
+            }
+        }
+    for (std::size_t k = 1; k < loops.size(); ++k)
+    {
+        if (!contains(loops[0], loops[k].front()))
+            return "a hole lies outside the outline";
+        for (std::size_t other = 1; other < loops.size(); ++other)
+            if (other != k && contains(loops[other], loops[k].front()))
+                return "a hole lies in another one";
+    }
+    return {};
+}
 
 bool Drawing::isDrawing(const std::filesystem::path& file) { return file.extension() == ".draw"; }
 
@@ -366,6 +466,8 @@ double expectedCells(const Drawing& drawing, const Config& config)
 
 UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
 {
+    if (const std::string problem = drawing.problem(); !problem.empty())
+        throw std::invalid_argument("Drawing: " + problem);
     if (!(expectedCells(drawing, config) < MAX_CELLS))
         throw std::invalid_argument("Drawing: mesh.cell or rotor.cell is so small that there would "
                                     "be more than 3 million cells");
@@ -392,7 +494,7 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
             const std::size_t size = loop.size();
             for (const DrawnCurve& c : loop)
                 points.push_back(geo::addPoint(c.start.x(), c.start.y(), 0));
-            const double turning = area(loop) > 0.0 ? 1.0 : -1.0;
+            const double turning = Drawing::area(loop) > 0.0 ? 1.0 : -1.0;
             const double inside  = &loop == &drawing.outline() ? -turning : turning;
             for (std::size_t k = 0; k < size; ++k)
             {

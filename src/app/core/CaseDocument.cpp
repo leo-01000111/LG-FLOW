@@ -2,10 +2,10 @@
 
 #include "core/RotatingZone.hpp"
 #include "io/GmshReader.hpp"
-#include "mesh/DrawingMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "mesh/SolidMesher.hpp"
 #include "mesh/VolumeMesh.hpp"
+#include "sketch/Sketch.hpp"
 
 #include <QDateTime>
 #include <QDir>
@@ -312,7 +312,7 @@ void CaseDocument::refreshMesh()
         m_mesh.problem = "There is no such file, here or beside the case.";
         return;
     }
-    const bool drawing = !is3D() && Drawing::isDrawing(path.toStdString());
+    const bool drawing = !is3D() && isShape(path.toStdString());
     QString    stamp = QString("%1|%2|%3|%4").arg(file.absoluteFilePath()).arg(file.size())
                         .arg(file.lastModified().toMSecsSinceEpoch()).arg(is3D());
     if (drawing)
@@ -369,7 +369,7 @@ void CaseDocument::refreshMesh()
 UnstructuredMesh CaseDocument::previewMesh(const std::string& file)
 {
     constexpr double MOST_CELLS = 8000.0;
-    const Drawing    drawing    = Drawing::read(std::filesystem::path(file));
+    const Drawing    drawing    = readShape(file);
     Config           config     = toConfig();
     config.set("mesh.wall_cell", 0.0);
     try

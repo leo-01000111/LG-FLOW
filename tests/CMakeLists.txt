@@ -31,6 +31,8 @@ add_executable(lgflow_tests
     test_least_squares_gradient.cpp
     test_heat_transfer.cpp
     test_drawing_mesher.cpp
+    test_sketch.cpp
+    test_sketch_expression.cpp
     test_shape_mesher.cpp
     test_solid_mesher.cpp
     test_case_catalog.cpp
