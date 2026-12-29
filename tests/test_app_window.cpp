@@ -1,4 +1,5 @@
 // Drives the app window with clicks and key presses (offscreen platform).
+#include "AppWindowHelpers.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "core/ConsoleCommand.hpp"
 #include "ui/BottomPane.hpp"
@@ -42,21 +43,6 @@
 
 namespace
 {
-constexpr int RUN_TIMEOUT_MS = 90000;  // the sanitizers make 3D steps slow
-
-QString casesRoot() { return QString(LGFLOW_SOURCE_DIR) + "/cases"; }
-
-/// A shown window with the default case (lid-driven cavity) loaded.
-std::unique_ptr<MainWindow> openWindow(bool persistent = false)
-{
-    auto window = std::make_unique<MainWindow>(casesRoot(), persistent);
-    window->resize(1200, 760);
-    window->show();
-    window->activateWindow();
-    (void)QTest::qWaitForWindowActive(window.get());
-    return window;
-}
-
 QPushButton* buttonNamed(const QWidget& window, const QString& text)
 {
     for (QPushButton* b : window.findChildren<QPushButton*>())
@@ -78,25 +64,11 @@ QAction* menuEntry(const QWidget& window, const QString& name)
     return window.findChild<QAction*>(name);
 }
 
-/// The row of an object in the settings, open or not.
-QAbstractButton* row(const QWidget& window, const QString& object)
-{
-    return window.findChild<QAbstractButton*>("object:" + object);
-}
-
 void retype(QLineEdit* input, const QString& text)
 {
     QTest::mouseClick(input, Qt::LeftButton);
     QTest::keyClick(input, Qt::Key_A, Qt::ControlModifier);
     QTest::keyClicks(input, text);
-}
-/// Runs the open case for a number of steps and waits for the end.
-void runSteps(MainWindow& window, int steps)
-{
-    QSignalSpy ended(&window, &MainWindow::runEnded);
-    window.limitSteps(steps);
-    window.startRun();
-    ASSERT_TRUE(ended.count() > 0 || ended.wait(RUN_TIMEOUT_MS));
 }
 }  // namespace
 

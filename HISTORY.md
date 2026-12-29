@@ -1759,3 +1759,22 @@ Rules:
   - Widths of panes saved by earlier versions are not taken over.
 - Validation:
   - The window tests, with 11 new ones for the layout, and tests of the summaries.
+
+## 2026-12-29 (Europe/Warsaw) - Sketch editor
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - The Geometry stage of a 2D case can open its shape as a sketch: a `.sketch` file, a `.draw` file
+    (which is converted and kept), or the rectangle and shape of a case without a mesh file.
+  - `SketchView` draws and snaps; `SketchPanel` lists the selection, sides and sizes; `SketchEditor`
+    holds the sketch, the selection and undo, without widgets.
+  - `Sketch` can trim, mirror, take over a drawing, and remember where the text of a size stands. An
+    angle is the one inside the corner. Another radius of an arc leaves the lines beside it in place.
+  - Saving the sketch makes it the mesh file of the case. Conditions follow a side that was renamed.
+  - A result counts as older settings also when only its mesh file was changed.
+- Notes:
+  - Gmsh mesh files have no outline to edit, and outlines of more than 80 points are refused.
+  - When a case is saved in another folder, files named by their place beside it get their full path.
+- Validation:
+  - Unit tests of the engine and the editor, and tests that draw in the window with the mouse and
+    keys, up to saving the changed cavity and running it.

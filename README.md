@@ -380,8 +380,26 @@ size width distance c1 = 0.4
 size height distance c2 = width / 2
 ```
 
-The largest closed outline is the outside of the domain and the others are holes in it. The app has
-no editor for sketches yet.
+The largest closed outline is the outside of the domain and the others are holes in it. A size can
+end in ` @ x y`, the place of its text in the drawing, and an angle can have the word `turned` before
+its `=`, which measures it from the other end of one line. The app writes both; by hand they can be
+left out.
+
+The app draws these files: **Draw** or **Edit sketch** in the Geometry stage of a 2D case.
+
+- Lines, arcs, circles and rectangles snap to points, middles, other curves, horizontal and vertical.
+  What they snap to becomes a constraint. Ctrl switches snapping off. Typing a number while drawing
+  gives the size.
+- Select things to give them a constraint, a side, a mirror image or copies around a point. Drag
+  them to see what can still move: that is drawn in another colour than what is fixed.
+- The size tool measures a line, a circle, or the distance or angle between two things. Double-click a size to change
+  it; `width = 0.4` renames it at the same time.
+- Fillet rounds a corner, and trim cuts away a piece up to where other curves cross it.
+- Sides and sizes are listed on the left, where both can be renamed. What was set for a side stays
+  with it. Circles mark the ends of an outline that is still open.
+
+A case without a drawing starts with its own rectangle and shape. A `.draw` file opens as a sketch, and
+is kept. Mesh files from Gmsh cannot be opened this way.
 
 | Key | Default | Description |
 |---|---|---|
@@ -859,6 +877,7 @@ residual plot.
   Physics. Lengths in the 2D view start at the lower left corner of the mesh.
 - **3D:** boxes, solids from STL files and Gmsh mesh files, with a slice, streamlines and the pressure on bodies.
   Clicking a side in the view shows its settings; a second click takes the side behind it.
+- **Sketches:** the shape of a 2D case can be drawn with lines, arcs, constraints and sizes (see `mesh.file` above).
 - **Section:** a line that can be dragged through the flow, with the profile along it.
   Where they apply, the Ghia et al. (1982) points or the plane Poiseuille profile are
   drawn over it with the RMS difference. Points from a text file can be compared the same way.

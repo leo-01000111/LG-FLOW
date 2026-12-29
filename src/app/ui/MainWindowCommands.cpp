@@ -49,6 +49,11 @@ void MainWindow::apply(const QString& key, const QString& value)
 
 void MainWindow::undo()
 {
+    if (showsSketch())
+    {
+        m_sketch.undo();
+        return;
+    }
     seal();
     if (const auto step = m_history.undo())
     {
@@ -59,6 +64,11 @@ void MainWindow::undo()
 
 void MainWindow::redo()
 {
+    if (showsSketch())
+    {
+        m_sketch.redo();
+        return;
+    }
     seal();
     if (const auto step = m_history.redo())
     {
@@ -100,6 +110,8 @@ std::vector<SearchEntry> MainWindow::searchEntries()
         command("Run the case", [this] { startRun(); }, "solve start");
     command("Undo the last change", [this] { undo(); });
     command("Redo the change", [this] { redo(); });
+    if (!m_document.is3D())
+        command("Edit the shape as a sketch", [this] { editSketch(); }, "draw geometry cad line circle");
     command("Save the case as…", [this] { saveAs(); }, "write file");
     command("Export results…", [this] { chooseExport(); }, "vtu vtk paraview history csv write");
     command("Write a report…", [this] { chooseReport(); }, "html pdf print page document");

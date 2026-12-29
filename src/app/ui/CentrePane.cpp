@@ -137,6 +137,10 @@ QWidget* CentrePane::buildToolbar()
     m_showButton   = menuButton("show", "What else is shown", &m_showMenu);
     buildColourMenu();
     buildShowMenu();
+    m_sketchButton = Widgets::button(QString(), "Draw the shape of the flow with lines, arcs, constraints and sizes");
+    m_sketchButton->setObjectName("sketch");
+    connect(m_sketchButton, &QPushButton::clicked, this, &CentrePane::sketchRequested);
+    layout->addWidget(m_sketchButton);
     m_probe = Widgets::label(QString(), "secondary");
     m_probe->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_probe->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -224,6 +228,7 @@ void CentrePane::setStage(Stage stage)
 
 void CentrePane::apply()
 {
+    m_sketchButton->setVisible(m_sketchable && m_stage == Stage::GEOMETRY);
     const Layers& now  = layers();
     const bool    flow = now.flow && m_snapshot;
     const bool    volume = flow ? m_snapshot->volume != nullptr : m_isVolume;
@@ -404,6 +409,13 @@ void CentrePane::setVolume(bool volume, std::shared_ptr<const VolumeSurface> sur
     m_isVolume   = volume;
     m_volumeCase = std::move(surface);
     apply();
+}
+
+void CentrePane::setSketchable(bool possible, bool drawn)
+{
+    m_sketchable = possible;
+    m_sketchButton->setText(drawn ? "Edit sketch" : "Draw");
+    m_sketchButton->setVisible(m_sketchable && m_stage == Stage::GEOMETRY);
 }
 
 void CentrePane::offer(QAction* field, bool available)

@@ -78,6 +78,7 @@ if(TARGET lgflow_app_core)
         test_app_section.cpp
         test_app_volume_surface.cpp
         test_app_settings_table.cpp
+        test_app_sketch_editor.cpp
         test_app_solver_worker.cpp
     )
     target_compile_definitions(lgflow_app_tests PRIVATE
@@ -93,7 +94,7 @@ if(TARGET lgflow_app_core)
     gtest_discover_tests(lgflow_app_tests)
 
     # Clicks and key presses on the real window, without a screen.
-    add_executable(lgflow_app_ui_tests test_app_window.cpp test_app_updater.cpp)
+    add_executable(lgflow_app_ui_tests test_app_window.cpp test_app_sketch.cpp test_app_updater.cpp)
     target_compile_definitions(lgflow_app_ui_tests PRIVATE
         LGFLOW_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
     target_link_libraries(lgflow_app_ui_tests PRIVATE

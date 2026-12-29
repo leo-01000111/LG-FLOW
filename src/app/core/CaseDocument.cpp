@@ -297,6 +297,12 @@ QString CaseDocument::resolved(const QString& file) const
     return file;
 }
 
+QString CaseDocument::fileOf(const QString& key) const { return resolved(value(key).trimmed()); }
+
+std::string CaseDocument::fingerprint() const { return toText() + m_mesh.stamp.toStdString(); }
+
+void CaseDocument::reread() { refreshMesh(); }
+
 void CaseDocument::refreshMesh()
 {
     if (!usesMeshFile())

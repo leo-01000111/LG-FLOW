@@ -120,12 +120,10 @@ a sketch editor that works like the ones in Ansys and CAD programs.
       stage, plots beside or below the picture.
 - [ ] **Rest of the layout:** names of the sides on the picture, a colour range that can be set, and
       a choice of where the plots go. **S**
-- [ ] **The sketch editor** in the Geometry stage. **L**
-      - Draw lines, arcs, circles and rectangles, which snap to points, horizontal and vertical.
-      - Constraints and dimensions shown on the drawing; click one to change or delete it.
-      - Colours for what is fixed and what can still move, and a message where an outline is open.
-      - Fillet, trim, mirror, copies around a point, construction lines, undo.
-      - A list of sides and sizes, where each can be renamed.
+- [x] **The sketch editor** in the Geometry stage: done 2026-12-29. Drawing with snapping and typed
+      sizes, constraints and sizes on the drawing, colours for what can still move, marks where an
+      outline is open, fillet, trim, mirror, copies around a point, construction lines, undo, and
+      lists of sides and sizes that can be renamed.
 - [ ] **A new case from nothing:** pick what is being solved, draw or open the shape, give each
       side its condition. The app says what is still missing before it runs. **M**
 - [ ] **Meshing on the drawing:** pick a side or a region and set its cells, see the mesh and its

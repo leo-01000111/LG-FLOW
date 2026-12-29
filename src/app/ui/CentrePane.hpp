@@ -49,6 +49,8 @@ public:
 
     /** @brief The mesh file of a 2D case; nullptr without one. */
     void setPlaneMesh(std::shared_ptr<const PlaneMesh> mesh);
+    /** @brief Offers the sketch editor. @param drawn The case has a shape of its own already. */
+    void setSketchable(bool possible, bool drawn);
     /** @brief Offers the temperature only for cases that have one. */
     void setHeat(bool heat);
     /** @brief Offers the eddy viscosity only for turbulent cases. */
@@ -96,6 +98,8 @@ public:
 signals:
     /** @brief The section plot was asked for or hidden. */
     void sectionToggled();
+    /** @brief The shape is to be edited as a sketch. */
+    void sketchRequested();
     /** @brief The user wants the present settings computed. */
     void runRequested();
     void sideClicked(const QString& side);
@@ -150,6 +154,8 @@ private:
     QWidget*     m_sectionBar{nullptr};
     QPushButton* m_colourButton{nullptr};
     QPushButton* m_showButton{nullptr};
+    QPushButton* m_sketchButton{nullptr};
+    bool         m_sketchable{false};
     QMenu*       m_colourMenu{nullptr};
     QMenu*       m_showMenu{nullptr};
     QAction*     m_noField{nullptr};

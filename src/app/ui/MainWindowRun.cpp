@@ -5,6 +5,7 @@
 #include "ui/BottomPane.hpp"
 #include "ui/CentrePane.hpp"
 #include "ui/MainWindow.hpp"
+#include "ui/SketchPane.hpp"
 #include "ui/ResidualPlot.hpp"
 #include "ui/Style.hpp"
 
@@ -39,6 +40,14 @@ void MainWindow::startRun()
     if (isRunning() || m_document.path().isEmpty())
         return;
     seal();
+    if (m_sketching && m_sketch.isChanged())
+    {
+        setStage(Stage::GEOMETRY);
+        m_sketchPane->showMessage("Save or close the sketch before running the case.");
+        return;
+    }
+    if (m_sketching)
+        closeSketch();
     if (!m_document.blockingProblems().empty())
     {
         showTab(BottomPane::PROBLEMS);
@@ -77,7 +86,7 @@ void MainWindow::startRun()
     for (const Choice& c : m_document.find("solver.convection_scheme")->choices)
         if (c.value.compare(scheme, Qt::CaseInsensitive) == 0)
             m_pending.scheme = c.label;
-    m_pending.runText = m_document.toText();
+    m_pending.runText = m_document.fingerprint();
 
     m_runText = m_pending.runText;
     m_snapshot.reset();
@@ -216,7 +225,7 @@ void MainWindow::showRun(int number)
     m_step     = record->steps;
     m_milliseconds = record->milliseconds;
     // A run of other settings says so instead of asking to run again.
-    const bool current = record->runText == m_document.toText();
+    const bool current = record->runText == m_document.fingerprint();
     m_runText = current ? record->runText : std::string();
     m_state   = current ? record->state : QString("Showing run %1").arg(number);
     m_dock->residuals()->clear();

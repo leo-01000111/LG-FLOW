@@ -8,6 +8,9 @@
 #include "ui/ProgramFolder.hpp"
 #include "ui/ResidualPlot.hpp"
 #include "ui/SettingsForm.hpp"
+#include "ui/SketchPane.hpp"
+#include "ui/SketchPanel.hpp"
+#include "ui/SketchView.hpp"
 #include "ui/StageBar.hpp"
 #include "ui/Style.hpp"
 #include "ui/Updater.hpp"
@@ -32,6 +35,7 @@
 #include <QSettings>
 #include <QShortcut>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStyleHints>
 #include <QUrl>
@@ -216,9 +220,11 @@ QWidget* MainWindow::buildTopBar()
 QWidget* MainWindow::buildPanel()
 {
     QVBoxLayout* layout = nullptr;
-    m_panel = column("panel", &layout);
+    m_lists = makeOwned<QStackedWidget>();
+    m_panel = m_lists;
     m_panel->setMinimumWidth(PANEL_MIN_WIDTH);
     m_panel->installEventFilter(this);
+    m_lists->addWidget(column("panel", &layout));
 
     m_form = makeOwned<SettingsForm>(m_document);
     layout->addWidget(m_form, 1);
@@ -253,6 +259,13 @@ QWidget* MainWindow::buildPanel()
     connect(keys, &QPushButton::toggled, m_form, &SettingsForm::setShowKeys);
     foot->addWidget(keys);
     layout->addWidget(bar);
+
+    m_sketchPane  = makeOwned<SketchPane>(m_sketch);
+    m_sketchPanel = makeOwned<SketchPanel>(m_sketch, *m_sketchPane->view());
+    m_lists->addWidget(m_sketchPanel);
+    connect(m_sketchPanel, &SketchPanel::finished, this, [this] { finishSketch(); });
+    connect(m_sketchPanel, &SketchPanel::discarded, this, &MainWindow::discardSketch);
+    connect(&m_sketch, &SketchEditor::changed, this, &MainWindow::updateUndo);
     return m_panel;
 }
 
@@ -286,10 +299,14 @@ QWidget* MainWindow::buildWork()
     m_plots->addWidget(m_centre->sectionPane());
     m_plots->addWidget(m_dock);
     m_work = makeOwned<QSplitter>(Qt::Horizontal);
-    m_work->addWidget(m_centre);
+    m_middle = makeOwned<QStackedWidget>();
+    m_middle->addWidget(m_centre);
+    m_middle->addWidget(m_sketchPane);
+    m_work->addWidget(m_middle);
+    connect(m_centre, &CentrePane::sketchRequested, this, &MainWindow::editSketch);
     m_work->addWidget(m_plots);
     m_work->setStretchFactor(0, 1);
-    m_centre->setMinimumSize(300, 220);
+    m_middle->setMinimumSize(300, 220);
     m_work->installEventFilter(this);
     for (QSplitter* split : {m_plots, m_work})
     {
@@ -495,6 +512,8 @@ bool MainWindow::openCase(const QString& path)
         return false;
     }
     m_centre->hideError();
+    if (m_sketching)
+        closeSketch();
     m_snapshot.reset();
     m_step  = 0;
     m_state = "Ready";
@@ -553,8 +572,14 @@ void MainWindow::documentChanged()
     updateSelection();
     updateStatus();
     m_dock->setProblems(m_document);
-    m_undoButton->setEnabled(m_history.canUndo());
-    m_redoButton->setEnabled(m_history.canRedo());
+    m_centre->setSketchable(!m_document.is3D(), m_document.usesMeshFile());
+    updateUndo();
+}
+
+void MainWindow::updateUndo()
+{
+    m_undoButton->setEnabled(showsSketch() ? m_sketch.canUndo() : m_history.canUndo());
+    m_redoButton->setEnabled(showsSketch() ? m_sketch.canRedo() : m_history.canRedo());
 }
 
 void MainWindow::moveSection(double position)
@@ -601,7 +626,7 @@ void MainWindow::updateStatus()
     m_runButton->setEnabled(running || (problems == 0 && !m_document.path().isEmpty()));
 
     const bool stale = !running && m_snapshot && !m_runText.empty()
-                       && m_document.toText() != m_runText;
+                       && m_document.fingerprint() != m_runText;
     QString state = m_state;
     if (!running && problems > 0)
         state = QString("%1 problem%2 to fix").arg(problems).arg(problems > 1 ? "s" : "");
@@ -704,6 +729,8 @@ void MainWindow::updateStages(bool stale)
         isRunning()   ? QString("Running")
         : m_snapshot  ? QString("Run %1").arg(m_shownRun) + (stale ? ", old settings" : "")
                       : QString("Nothing yet")};
+    if (m_sketching)
+        states[indexOf(Stage::GEOMETRY)] = "Sketch open";
     for (const Stage stage : STAGES)
     {
         const std::size_t k = indexOf(stage);
@@ -725,6 +752,9 @@ void MainWindow::setStage(Stage stage)
         m_nextButton->setText("Next: " + stageName(STAGES[next]).toLower());
     m_form->showStage(stage, m_object);
     m_centre->setStage(stage);
+    m_middle->setCurrentIndex(showsSketch() ? 1 : 0);
+    m_lists->setCurrentIndex(showsSketch() ? 1 : 0);
+    updateUndo();
     arrangePlots();
     updateSelection();
 }
@@ -882,6 +912,12 @@ void MainWindow::saveAs()
         return;
     try
     {
+        // A mesh file that is named by its place beside the case would be lost in another folder.
+        for (const char* key : {"mesh.file", "shape.file", "section.file"})
+            if (const QString file = m_document.fileOf(key);
+                !file.isEmpty() && file != m_document.value(key)
+                && QFileInfo(path).absolutePath() != QFileInfo(m_document.path()).absolutePath())
+                m_document.setValue(key, file);
         m_document.save(QDir::cleanPath(path));
     }
     catch (const std::exception& e)
@@ -892,17 +928,19 @@ void MainWindow::saveAs()
     }
     // The saved file holds what the shown result was computed from, if nothing changed.
     if (!m_runText.empty())
-        m_runText = m_document.toText();
+        m_runText = m_document.fingerprint();
     scanCases();
     documentChanged();
 }
 
 bool MainWindow::confirmDiscard()
 {
-    if (!m_persistent || !m_document.hasEdits())
+    const bool drawn = m_sketching && m_sketch.isChanged();
+    if (!m_persistent || (!m_document.hasEdits() && !drawn))
         return true;
     return QMessageBox::question(this, "Discard changes?",
-                                 "The case has unsaved changes. Discard them?",
+                                 drawn ? "The sketch that is open has unsaved changes. Discard them?"
+                                       : "The case has unsaved changes. Discard them?",
                                  QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel)
            == QMessageBox::Discard;
 }

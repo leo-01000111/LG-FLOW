@@ -31,6 +31,8 @@ add_library(lgflow_app_core STATIC
     core/SettingsTable.cpp
     core/SettingsTable.hpp
     core/SolverWorker.cpp
+    core/SketchEditor.cpp
+    core/SketchEditor.hpp
     core/Stage.cpp
     core/Stage.hpp
     core/SolverWorker.hpp
@@ -62,6 +64,7 @@ add_library(lgflow_app_ui STATIC
     ui/ConsoleView.hpp
     ui/MainWindowCommands.cpp
     ui/MainWindowRun.cpp
+    ui/MainWindowSketch.cpp
     ui/SectionPlot.cpp
     ui/SectionPlot.hpp
     ui/Widgets.cpp
@@ -80,6 +83,14 @@ add_library(lgflow_app_ui STATIC
     ui/ResidualPlot.hpp
     ui/SettingsForm.cpp
     ui/SettingsForm.hpp
+    ui/SketchIcons.cpp
+    ui/SketchIcons.hpp
+    ui/SketchPane.cpp
+    ui/SketchPane.hpp
+    ui/SketchPanel.cpp
+    ui/SketchPanel.hpp
+    ui/SketchView.cpp
+    ui/SketchView.hpp
     ui/StageBar.cpp
     ui/StageBar.hpp
     ui/Style.cpp

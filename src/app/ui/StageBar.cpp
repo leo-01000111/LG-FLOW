@@ -9,7 +9,7 @@
 namespace
 {
 constexpr int BUTTON_WIDTH     = 152;
-constexpr int BUTTON_MIN_WIDTH = 88;
+constexpr int BUTTON_MIN_WIDTH = 92;
 constexpr int INSET            = 12;
 
 /// Name above, state below. The current one looks like a tab of the panel under it.

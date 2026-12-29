@@ -1,5 +1,7 @@
 #include "ui/Style.hpp"
 
+#include "ui/SketchIcons.hpp"
+
 #include <QApplication>
 #include <QFontDatabase>
 #include <QPainter>
@@ -104,6 +106,12 @@ QPushButton[kind="icon"] { background: transparent; border: 1px solid transparen
                            min-width: 26px; max-width: 26px; }
 QPushButton[kind="icon"]:hover:enabled { background: @hover; }
 QPushButton[kind="icon"]:focus { border: 2px solid @dye; padding: 0; }
+QPushButton[kind="tool"] { background: transparent; border: 1px solid transparent; padding: 0;
+    min-width: 30px; max-width: 30px; min-height: 28px; max-height: 28px; }
+QPushButton[kind="tool"]:hover { background: @hover; }
+QPushButton[kind="tool"]:checked { background: @dyeWash; border-color: @dye; }
+QPushButton[kind="tool"]:focus { border: 2px solid @dye; }
+QLabel[role="refused"] { background: @badWash; color: @bad; padding: 6px 12px; }
 QPushButton[kind="reset"] { min-width: 9px; max-width: 9px; min-height: 9px; max-height: 9px;
                             padding: 0; border: 2px solid @ink; border-radius: 6px;
                             background: transparent; }
@@ -263,6 +271,20 @@ void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& squa
         path.lineTo(x2, y2);
     };
 
+    if (name.startsWith("sketch:") || name.startsWith("rule:"))
+    {
+        QString icon = name;
+        if (icon.endsWith(":chosen"))  // a selected mark, on the colour of the selection
+        {
+            painter.setPen(QPen(currentTheme.onDye, 1.6));
+            icon.chop(7);
+        }
+        else if (icon.endsWith(":on") && icon != "rule:on")
+            icon.chop(3);
+        painter.drawPath(SketchIcons::path(icon));
+        painter.restore();
+        return;
+    }
     const bool boundary = name == "top" || name == "bottom" || name == "left" || name == "right";
     if (name == "domain" || name == "mesh" || name == "table")
     {

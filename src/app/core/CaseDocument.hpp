@@ -109,6 +109,15 @@ public:
     /** @brief The case file text with the edits applied. */
     [[nodiscard]] std::string toText() const;
 
+    /** @brief toText() with the state of the mesh file, which can change by itself. */
+    [[nodiscard]] std::string fingerprint() const;
+
+    /** @brief The file that a setting names, found beside the case if need be. */
+    [[nodiscard]] QString fileOf(const QString& key) const;
+
+    /** @brief Looks again at the mesh file, after it was written. */
+    void reread();
+
     /** @brief Configuration to construct the solver from. */
     [[nodiscard]] Config toConfig() const;
 

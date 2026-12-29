@@ -3,6 +3,7 @@
 #include "core/CaseDocument.hpp"
 #include "core/EditHistory.hpp"
 #include "core/RunRecord.hpp"
+#include "core/SketchEditor.hpp"
 #include "core/SolverWorker.hpp"
 #include "core/Stage.hpp"
 #include "ui/PreferencesDialog.hpp"
@@ -28,7 +29,10 @@ class QMenu;
 class QProgressBar;
 class QPushButton;
 class QSplitter;
+class QStackedWidget;
 class SettingsForm;
+class SketchPane;
+class SketchPanel;
 class StageBar;
 class Updater;
 
@@ -73,7 +77,19 @@ public:
     /** @brief Selects the boundary with this name, or the shape. */
     void selectSide(const QString& side);
 
-    /** @brief Takes back the last change of a setting. */
+    /** @brief Opens the shape of a 2D case in the sketch editor. @return True if it is open. */
+    bool editSketch();
+    /**
+     * @brief Saves the sketch and makes it the shape of the case.
+     * @param file Where to; asks for it, if need be, when empty.
+     * @return False if it is not a closed shape or could not be saved. The editor stays open then.
+     */
+    bool finishSketch(const QString& file = {});
+    /** @brief The sketch being edited, whether or not its editor is open. */
+    [[nodiscard]] SketchEditor& sketch() { return m_sketch; }
+    [[nodiscard]] bool isSketching() const { return m_sketching; }
+
+    /** @brief Takes back the last change of a setting, or of the sketch while it is on screen. */
     void undo();
 
     /** @brief Repeats the change last undone. */
@@ -173,6 +189,15 @@ private:
     void change(const QString& key, const QString& value);
     /** @brief Closes the current undo step. */
     void seal();
+    /** @brief True if undo and the picture belong to the sketch now. */
+    [[nodiscard]] bool showsSketch() const { return m_sketching && m_stage == Stage::GEOMETRY; }
+    void closeSketch();
+    /** @brief Closes the sketch without saving; asks first if something would be lost. */
+    void discardSketch();
+    /** @brief The file to save the sketch in; asks when there is none of the user's own yet. */
+    [[nodiscard]] QString sketchFile();
+    /** @brief Enables undo and redo for what they would act on. */
+    void updateUndo();
     void chooseExport();
     void chooseReport();
     void recordRun(bool failed);
@@ -195,6 +220,8 @@ private:
 
     CaseDocument m_document;
     EditHistory  m_history;
+    SketchEditor m_sketch;
+    bool         m_sketching{false};
     QString      m_casesRoot;
     bool         m_persistent;
     Appearance   m_appearance{Appearance::SYSTEM};
@@ -250,6 +277,10 @@ private:
     QPushButton*  m_findButton{nullptr};
     SettingsForm* m_form{nullptr};
     CentrePane*   m_centre{nullptr};
+    SketchPane*   m_sketchPane{nullptr};
+    SketchPanel*  m_sketchPanel{nullptr};
+    QStackedWidget* m_middle{nullptr};  ///< The picture or the sketch.
+    QStackedWidget* m_lists{nullptr};   ///< The settings or the lists of the sketch.
     BottomPane*   m_dock{nullptr};
     std::deque<RunRecord> m_runs;    ///< Finished runs of this session, oldest first.
     RunRecord     m_pending;         ///< The active run.
