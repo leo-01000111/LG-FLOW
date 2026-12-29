@@ -411,6 +411,10 @@ is kept. Mesh files from Gmsh cannot be opened this way.
 |---|---|---|
 | `mesh.cell` | a 40th of the drawing | Size of the cells [m] |
 | `mesh.cell.NAME` | `mesh.cell` | Size of the cells along the side NAME [m], if smaller. They grow back to the normal size away from it |
+| `mesh.region.K.shape` | `none` | `box` or `circle` for a region with finer cells. K goes from 1 to 4 |
+| `mesh.region.K.x`, `.y` | middle of the drawing | Centre of the region [m] |
+| `mesh.region.K.width`, `.height`, `.radius` | half the width and height, a quarter of the smaller one | Size of a box or circle [m]. It may reach out of the domain |
+| `mesh.region.K.cell` | half of `mesh.cell` | Size of the cells in it [m] |
 | `rotor.cell` | `mesh.cell` | Size of the cells in the rotor zone, whose circles the mesh follows [m] |
 | `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]; 0 for no thin cells |
 

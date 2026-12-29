@@ -83,7 +83,7 @@ the blades grow with the inner radius of the wheel.
 
 1. In Physics, open Rotor. Set the speed to 300 rad/s, the radius to 0.21 m and the cell size to
    0.01 m. Click "1 more" and set the inner radius to 0.09 m. Everything between the two radii turns,
-   so the circles have to pass between the blades and what stands still.
+   so the circles have to pass between the blades and what stands still. The picture shows them.
 2. Set the inlet to Pressure inlet with 0 Pa, and the housing and the blade to Wall. The outlet is
    already an outlet with 0 Pa. With the same pressure on both sides, only the wheel moves the air.
 3. In Geometry, open Mesh. Set the size of the cells to 0.018 m and the first one at walls to 4e-6 m.

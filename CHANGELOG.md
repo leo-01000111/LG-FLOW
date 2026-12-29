@@ -22,6 +22,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.9.0.
 - The names of the sides on the picture.
 - A colour range set by hand for each quantity, which stays for the next runs.
 - A choice of where the plots go: automatic, beside or below the picture.
+- Up to four regions of a drawing with finer cells (`mesh.region.K.*`). The picture shows them, and the
+  zone of a rotor, while their settings are open.
 - A cell size for each side of a drawing (`mesh.cell.NAME`), the mesh of a run before running it, its
   smallest angle, and marks on its worst cells.
 

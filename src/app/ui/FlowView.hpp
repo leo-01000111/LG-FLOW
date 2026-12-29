@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/FieldNames.hpp"
+#include "core/Guide.hpp"
 #include "core/PlaneMesh.hpp"
 #include "core/Section.hpp"
 
@@ -85,6 +86,9 @@ public:
     /** @brief Writes a name at each of these sides; a click on it is one on the side. */
     void setSideNames(std::vector<std::pair<QString, QString>> names);
 
+    /** @brief Draws these circles and boxes, given in physical coordinates, as dashed lines. */
+    void setGuides(std::vector<Guide> guides);
+
     /** @brief Where the domain is drawn, in or out of sight [px]. */
     [[nodiscard]] QRectF domainRect() const;
 
@@ -155,6 +159,7 @@ private:
     QString                             m_hint;
     bool                                m_dragging{false};
     std::vector<QLineF>                 m_streams;  ///< Physical coordinates.
+    std::vector<Guide>                  m_guides;
     QPolygonF                           m_shape;    ///< Physical coordinates.
     std::shared_ptr<const PlaneMesh>    m_plane;    ///< Replaces the rectangle.
     QImage                              m_image;    ///< Cache of the coloured field.

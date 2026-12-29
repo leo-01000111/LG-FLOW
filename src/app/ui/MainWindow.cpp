@@ -633,6 +633,7 @@ void MainWindow::updateSelection()
             if (!object.side.isEmpty() && m_document.isShown(object))
                 names.emplace_back(object.side, m_document.objectName(object));
     m_centre->flow()->setSideNames(std::move(names));
+    m_centre->flow()->setGuides(m_document.guides(m_object));
     m_centre->setSection(m_document.section(), m_object == "section");
     if (m_object.isEmpty())
         m_centre->setSelection({}, {});

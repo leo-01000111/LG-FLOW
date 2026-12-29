@@ -1,6 +1,7 @@
 #include "core/SettingsTable.hpp"
 
 #include "core/FieldNames.hpp"
+#include "mesh/FineRegion.hpp"
 
 #include <cmath>
 #include <limits>
@@ -333,6 +334,23 @@ std::vector<Setting> buildSettings()
                                  -UNBOUNDED, UNBOUNDED, false, "Value at the lower end.")));
         rows.push_back(view(real(prefix + "high", "colours", field.title, "Highest", field.unit, "1",
                                  -UNBOUNDED, UNBOUNDED, false, "Value at the upper end.")));
+    }
+    for (int k = 1; k <= FineRegion::MAX_COUNT; ++k)
+    {
+        const QString prefix = QString("mesh.region.%1.").arg(k), title = QString("Fine region %1").arg(k);
+        rows.push_back(choice(prefix + "shape", "mesh", title, "Shape", "none",
+                              {{"none", "None"}, {"box", "Box"}, {"circle", "Circle"}},
+                              "Smaller cells in a part of the domain, for example behind a body. Around it "
+                              "the cells grow back to the normal size."));
+        for (const auto& [name, label] : {std::pair{"x", "Centre x"}, std::pair{"y", "Centre y"}})
+            rows.push_back(real(prefix + name, "mesh", title, label, "m", "0", -UNBOUNDED, UNBOUNDED,
+                                false, "In the coordinates of the drawing."));
+        for (const auto& [name, label] : {std::pair{"width", "Width"}, std::pair{"height", "Height"},
+                                          std::pair{"radius", "Radius"}})
+            rows.push_back(positive(prefix + name, "mesh", title, label, "m", "",
+                                    "It may reach out of the domain."));
+        rows.push_back(positive(prefix + "cell", "mesh", title, "Cell size", "m", "",
+                                "Only a size below that of the other cells makes a difference."));
     }
     for (Setting& setting : rows)
         setting.more = setting.key == "solver.pressure_corrections_per_step"

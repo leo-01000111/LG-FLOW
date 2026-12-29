@@ -571,3 +571,37 @@ TEST(CaseDocument, StageOf_EveryObject_FollowsTheOrderOfWork)
     }
     EXPECT_EQ(last, Stage::RESULTS);
 }
+
+TEST(CaseDocument, FineRegion_ChosenShape_ShowsItsFieldsAndMakesMoreCells)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/fan/case.cfg");
+    const auto visible = [&](const QString& key) {
+        const Setting* setting = document.find("mesh.region." + key);
+        return setting && document.isVisible(*setting);
+    };
+    EXPECT_TRUE(visible("1.shape"));
+    EXPECT_FALSE(visible("1.width"));
+    EXPECT_FALSE(visible("2.shape"));
+    EXPECT_TRUE(document.guides("mesh").empty());
+    const int cells = document.value("=cells").toInt();
+    document.setValue("mesh.region.1.shape", "box");
+    EXPECT_TRUE(visible("1.width"));
+    EXPECT_FALSE(visible("1.radius"));
+    EXPECT_TRUE(visible("2.shape"));
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_GT(document.value("=cells").toInt(), 1.1 * cells);
+    // The drawing reaches from x = -0.4 to 0.28 and from y = -0.37 to 0.33.
+    EXPECT_NEAR(document.value("mesh.region.1.x").toDouble(), -0.06, 1e-3);
+    ASSERT_EQ(document.guides("mesh").size(), 1U);
+    EXPECT_NEAR(document.guides("mesh")[0].box.width(), 0.34, 1e-3);
+    EXPECT_NEAR(document.guides("mesh")[0].box.center().x(), 0.34, 1e-3);
+    document.setValue("mesh.region.1.width", "-1");
+    EXPECT_FALSE(document.problems().empty());
+    // The rotor shows its zone, whose axis is 0.4 m from the left.
+    ASSERT_EQ(document.guides("rotor").size(), 2U);
+    EXPECT_TRUE(document.guides("rotor")[0].round);
+    EXPECT_NEAR(document.guides("rotor")[0].box.center().x(), 0.4, 1e-3);
+}

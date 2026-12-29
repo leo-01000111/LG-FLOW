@@ -2,6 +2,7 @@
 
 #include "core/RotatingZone.hpp"
 #include "io/GmshReader.hpp"
+#include "mesh/FineRegion.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "mesh/SolidMesher.hpp"
 #include "mesh/VolumeMesh.hpp"
@@ -24,6 +25,7 @@ namespace
 {
 /// Cell size along a side; its name follows.
 const QString SIDE_CELL = "mesh.cell.";
+const QString REGION    = "mesh.region.";
 
 /// "inlet" for "bc.inlet.type"; empty for other keys.
 QString sideOf(const QString& key)
@@ -211,6 +213,21 @@ QString CaseDocument::defaultValue(const Setting& setting) const
                    : QString("0.025");
     if (setting.key == "rotor.cell" || setting.key.startsWith(SIDE_CELL))
         return value("mesh.cell");
+    if (setting.key.startsWith(REGION) && setting.type == SettingType::REAL)
+    {
+        // As in FineRegion.
+        const PlaneMesh*      mesh = m_mesh.plane.get();
+        const Eigen::Vector2d size = mesh ? Eigen::Vector2d(mesh->lx(), mesh->ly()) : Eigen::Vector2d(1.0, 1.0);
+        const Eigen::Vector2d middle = 0.5 * size + (mesh ? mesh->origin() : Eigen::Vector2d(0.0, 0.0));
+        const QString         name   = setting.key.section('.', 3);
+        const double          number = name == "x"        ? middle.x()
+                                       : name == "y"      ? middle.y()
+                                       : name == "width"  ? 0.5 * size.x()
+                                       : name == "height" ? 0.5 * size.y()
+                                       : name == "radius" ? 0.25 * size.minCoeff()
+                                                          : 0.5 * value("mesh.cell").toDouble();
+        return QString::number(std::abs(number) < 1e-9 * size.maxCoeff() ? 0.0 : number, 'g', 4);
+    }
     if (setting.key.endsWith(".thermal"))
     {
         // The solver goes by the keys present when this one is absent.
@@ -336,7 +353,7 @@ void CaseDocument::refreshMesh()
                 stamp += "|" + QString::fromStdString(entry->second);
             else
                 stamp += "|";
-        for (const auto& [key, text] : sideCells())
+        for (const auto& [key, text] : keysFrom({SIDE_CELL, REGION}))
             stamp += "|" + key + "=" + text;
     }
     if (stamp == m_mesh.stamp)
@@ -378,14 +395,17 @@ void CaseDocument::refreshMesh()
     }
 }
 
-std::map<QString, QString> CaseDocument::sideCells() const
+std::map<QString, QString> CaseDocument::keysFrom(const std::vector<QString>& beginnings) const
 {
+    const auto belongs = [&](const QString& key) {
+        return std::ranges::any_of(beginnings, [&](const QString& b) { return key.startsWith(b); });
+    };
     std::map<QString, QString> found;
     for (const auto& [key, text] : m_entries)
-        if (const QString name = QString::fromStdString(key); name.startsWith(SIDE_CELL))
+        if (const QString name = QString::fromStdString(key); belongs(name))
             found[name] = QString::fromStdString(text);
     for (const auto& [key, text] : m_edits)
-        if (key.startsWith(SIDE_CELL))
+        if (belongs(key))
             found[key] = text;
     return found;
 }
@@ -404,8 +424,9 @@ UnstructuredMesh CaseDocument::previewMesh(const std::string& file)
             // All sizes grow by the same factor.
             const double factor = std::sqrt(cells / MOST_CELLS);
             std::vector<std::string> keys{"mesh.cell", "rotor.cell"};
-            for (const auto& [key, text] : sideCells())
-                keys.push_back(key.toStdString());
+            for (const auto& [key, text] : keysFrom({SIDE_CELL, REGION}))
+                if (key.startsWith(SIDE_CELL) || key.endsWith(".cell"))
+                    keys.push_back(key.toStdString());
             for (const std::string& key : keys)
                 if (config.has(key))
                     config.set(key, factor * config.get<double>(key));
@@ -427,8 +448,9 @@ UnstructuredMesh CaseDocument::previewMesh(const std::string& file)
 
 bool CaseDocument::movesSurface(const QString& key)
 {
-    return key == "mesh.cell" || key.startsWith(SIDE_CELL) || key.startsWith("rotor.") || key == "mesh.file" || key == "mesh.dimensions" || key.startsWith("mesh.L")
-           || key.startsWith("shape.");
+    return key == "mesh.cell" || key.startsWith(SIDE_CELL) || key.startsWith(REGION)
+           || key.startsWith("rotor.") || key == "mesh.file" || key == "mesh.dimensions"
+           || key.startsWith("mesh.L") || key.startsWith("shape.");
 }
 
 bool CaseDocument::offers(const Setting& setting, const QString& choice) const
@@ -523,6 +545,34 @@ bool CaseDocument::hasRunMesh() const
 }
 
 
+std::vector<Guide> CaseDocument::guides(const QString& objectId) const
+{
+    std::vector<Guide> found;
+    if (is3D() || !m_mesh.plane)
+        return found;
+    const auto add = [&](bool round, const QString& x, const QString& y, double width, double height) {
+        const Eigen::Vector2d at = Eigen::Vector2d(number(x), number(y)) - m_mesh.plane->origin();
+        const QRectF          box(at.x() - 0.5 * width, at.y() - 0.5 * height, width, height);
+        if (width > 0.0 && height > 0.0 && std::isfinite(at.norm() + width + height))
+            found.push_back({box, round});
+    };
+    if (objectId == "rotor" && hasRotor())
+        for (const char* key : {"rotor.radius", "rotor.inner_radius"})
+            add(true, "rotor.x", "rotor.y", 2.0 * number(key), 2.0 * number(key));
+    if (objectId == "mesh" && usesDrawing())
+        for (int k = 1; k <= FineRegion::MAX_COUNT; ++k)
+        {
+            const QString prefix = REGION + QString::number(k) + ".", shape = value(prefix + "shape");
+            if (shape == "circle")
+                add(true, prefix + "x", prefix + "y", 2.0 * number(prefix + "radius"),
+                    2.0 * number(prefix + "radius"));
+            else if (shape == "box")
+                add(false, prefix + "x", prefix + "y", number(prefix + "width"),
+                    number(prefix + "height"));
+        }
+    return found;
+}
+
 double CaseDocument::width() const
 {
     return m_mesh.plane ? m_mesh.plane->lx() : number("mesh.Lx");
@@ -584,6 +634,18 @@ bool CaseDocument::isVisible(const Setting& setting) const
         return false;
     if (setting.key == "mesh.cell" || setting.key.startsWith(SIDE_CELL))
         return usesMeshFile() && m_mesh.drawing;
+    if (setting.key.startsWith(REGION))
+    {
+        if (!usesDrawing())
+            return false;
+        const auto shapeOf = [this](int k) { return value(REGION + QString::number(k) + ".shape"); };
+        const int     k     = setting.key.section('.', 2, 2).toInt();
+        const QString shape = shapeOf(k), name = setting.key.section('.', 3);
+        if (name == "shape")  // one more than there are
+            return k == 1 || shape != "none" || shapeOf(k - 1) != "none";
+        return shape != "none" && (shape == "circle" || name != "radius")
+               && (shape == "box" || (name != "width" && name != "height"));
+    }
     if (setting.key == "=angle")
         return m_mesh.plane != nullptr;
     if (setting.objectId == "colours")

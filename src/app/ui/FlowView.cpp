@@ -547,6 +547,17 @@ void FlowView::paintEvent(QPaintEvent*)
     painter.save();
     if (m_zoom > 1.0)
         painter.setClipRect(plotArea().adjusted(-MARGIN, -MARGIN, 6.0, MARGIN));
+    for (const Guide& guide : m_guides)
+    {
+        const QRectF box =
+            QRectF(view.toPixel(guide.box.topLeft()), view.toPixel(guide.box.bottomRight())).normalized();
+        painter.setBrush(Qt::NoBrush);
+        for (const QPen& pen : {QPen(theme.field, 4), QPen(theme.dye, 2, Qt::DashLine)})
+        {
+            painter.setPen(pen);
+            guide.round ? painter.drawEllipse(box) : painter.drawRect(box);
+        }
+    }
     const std::vector<QRectF> boxes = nameBoxes();
     painter.setFont(Style::uiFont(14, true));
     for (std::size_t k = 0; k < boxes.size(); ++k)
@@ -734,6 +745,14 @@ void FlowView::setSideNames(std::vector<std::pair<QString, QString>> names)
     if (m_names == names)
         return;
     m_names = std::move(names);
+    update();
+}
+
+void FlowView::setGuides(std::vector<Guide> guides)
+{
+    if (m_guides == guides)
+        return;
+    m_guides = std::move(guides);
     update();
 }
 

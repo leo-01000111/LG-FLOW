@@ -1,4 +1,5 @@
 #include "mesh/DrawingMesher.hpp"
+#include "mesh/FineRegion.hpp"
 #include "mesh/ShapeMesher.hpp"
 
 #include <gtest/gtest.h>
@@ -161,6 +162,85 @@ TEST(DrawingMesher, Mesh_FinerSide_HasItsSizeAndGrowsAway)
     EXPECT_GT(expectedCells(d, c), 1.5 * before);
     EXPECT_NEAR(expectedCells(d, c), mesh.numCells(), 0.3 * mesh.numCells());
     c.set("mesh.cell.pipe", -1.0);
+    EXPECT_THROW((void)drawingMesh(d, c), std::invalid_argument);
+}
+
+TEST(FineRegion, Read_BoxAndCircle_GiveDistancesAndRefuseNonsense)
+{
+    const Eigen::AlignedBox2d box(Eigen::Vector2d(-1.0, 0.0), Eigen::Vector2d(5.0, 2.0));
+    Config                    c;
+    EXPECT_TRUE(FineRegion::read(c, box, 0.4).empty());
+    c.set("mesh.region.1.shape", std::string("box"));
+    c.set("mesh.region.1.x", 1.0);
+    c.set("mesh.region.1.y", 0.0);
+    c.set("mesh.region.1.width", 2.0);
+    c.set("mesh.region.2.shape", std::string("none"));
+    c.set("mesh.region.3.shape", std::string("circle"));
+    c.set("mesh.region.3.x", 0.0);
+    c.set("mesh.region.3.y", 2.0);
+    c.set("mesh.region.3.radius", 0.5);
+    c.set("mesh.region.3.cell", 0.2);
+    const std::vector<FineRegion> regions = FineRegion::read(c, box, 0.4);
+    ASSERT_EQ(regions.size(), 2U);
+    EXPECT_NEAR(regions[0].distance({0.5, 0.4}), 0.0, 1e-12);
+    EXPECT_NEAR(regions[0].distance({5.0, 4.5}), 5.0, 1e-12);
+    EXPECT_NEAR(regions[1].distance({0.0, 0.0}), 1.5, 1e-12);
+    // What is left out follows from the domain and its cells.
+    EXPECT_NEAR(regions[0].half.y(), 0.5, 1e-12);
+    EXPECT_NEAR(regions[0].cell, 0.2, 1e-12);
+    c.set("mesh.region.3.radius", 0.0);
+    EXPECT_THROW((void)FineRegion::read(c, box, 0.4), std::invalid_argument);
+    c.set("mesh.region.3.shape", std::string("star"));
+    EXPECT_THROW((void)FineRegion::read(c, box, 0.4), std::invalid_argument);
+}
+
+TEST(DrawingMesher, Mesh_Regions_HaveTheirSizeAndTheCellsAreCounted)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const Drawing d = draw(std::string(BOX) + "circle 100 100 20 pipe\n");
+    Config        c;
+    c.set("mesh.cell", 0.1);
+    // A wake that reaches out of the domain, a circle that overlaps it, and one that is too coarse.
+    c.set("mesh.region.1.shape", std::string("box"));
+    c.set("mesh.region.1.x", 1.75);
+    c.set("mesh.region.1.y", 1.0);
+    c.set("mesh.region.1.width", 1.0);
+    c.set("mesh.region.1.height", 0.4);
+    c.set("mesh.region.1.cell", 0.02);
+    c.set("mesh.region.2.shape", std::string("circle"));
+    c.set("mesh.region.2.x", 1.2);
+    c.set("mesh.region.2.y", 1.0);
+    c.set("mesh.region.2.radius", 0.3);
+    c.set("mesh.region.2.cell", 0.04);
+    c.set("mesh.region.3.shape", std::string("circle"));
+    c.set("mesh.region.3.radius", 0.5);
+    c.set("mesh.region.3.cell", 0.3);
+    const UnstructuredMesh mesh = drawingMesh(d, c);
+    // Side of a triangle with the mean area of the cells in a part of the domain.
+    const auto sideIn = [&](const auto& within) {
+        double sum   = 0.0;
+        int    count = 0;
+        for (int k = 0; k < mesh.numCells(); ++k)
+            if (const auto& cell = mesh.cell(CellId{k}); within(cell.centre))
+            {
+                sum += cell.volume;
+                ++count;
+            }
+        return std::sqrt(sum / count / (0.25 * std::sqrt(3.0)));
+    };
+    using Eigen::Vector2d;
+    EXPECT_NEAR(sideIn([](const Vector2d& p) { return p.x() > 1.35 && std::abs(p.y() - 1.0) < 0.15; }),
+                0.02, 0.003);
+    EXPECT_NEAR(sideIn([](const Vector2d& p) { return p.x() > 0.95 && p.x() < 1.05
+                                                      && std::abs(p.y() - 1.0) < 0.3; }),
+                0.04, 0.008);
+    EXPECT_NEAR(sideIn([](const Vector2d& p) { return p.x() < 0.4 && p.y() < 0.4; }), 0.1, 0.015);
+    EXPECT_NEAR(expectedCells(d, c), mesh.numCells(), 0.15 * mesh.numCells());
+    // A region with cells far too small is refused before Gmsh begins.
+    c.set("mesh.region.2.radius", 1e-3);
+    c.set("mesh.region.2.cell", 1e-7);
+    c.set("mesh.region.2.x", 0.5);
     EXPECT_THROW((void)drawingMesh(d, c), std::invalid_argument);
 }
 

@@ -17,6 +17,7 @@ PlaneMesh::PlaneMesh(const UnstructuredMesh& mesh)
         high = high.cwiseMax(mesh.position(NodeId{n}));
     m_lx = high.x() - low.x();
     m_ly = high.y() - low.y();
+    m_origin = low;
 
     for (int p = 0; p < mesh.numPatches(); ++p)
     {

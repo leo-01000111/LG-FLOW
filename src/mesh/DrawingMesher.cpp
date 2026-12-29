@@ -1,6 +1,7 @@
 #include "mesh/DrawingMesher.hpp"
 
 #include "core/RotatingZone.hpp"
+#include "mesh/FineRegion.hpp"
 #include "mesh/GmshPlane.hpp"
 #include "mesh/GmshSession.hpp"
 #include "mesh/RectangleMesher.hpp"
@@ -37,6 +38,8 @@ constexpr double GAP_SHARE = 0.4;
 constexpr double OVERLAP = 1.01;
 constexpr int    ARC_PIECES = 64;  ///< Short lines per arc that stand for it where sides may cross.
 constexpr int    DISTANCE_SAMPLES = 200;  ///< Points per curve from which distances are measured.
+constexpr int    REGION_PIECES = 40;  ///< Per direction, to count the cells of a fine region.
+constexpr int    GROWTH_PIECES = 20;  ///< The same for each strip around it.
 constexpr int    SAMPLES = 16;  ///< Points per curve that stand for it when gaps are measured.
 
 Eigen::Vector2d turned(const Eigen::Vector2d& point, const Eigen::Vector2d& centre, double angle)
@@ -289,15 +292,19 @@ struct CellSizes
     double fine;
 };
 
+/// The rectangle around a drawing.
+Eigen::AlignedBox2d bounds(const Drawing& drawing)
+{
+    Eigen::AlignedBox2d box;
+    for (const Eigen::Vector2d& p : samples(drawing.outline()))
+        box.extend(p);
+    return box;
+}
+
 CellSizes cellSizes(const Drawing& drawing, const Config& config)
 {
-    Eigen::Vector2d low = drawing.outline().front().start, high = low;
-    for (const Eigen::Vector2d& p : samples(drawing.outline()))
-    {
-        low  = low.cwiseMin(p);
-        high = high.cwiseMax(p);
-    }
-    const double coarse = positive(config, "mesh.cell", (high - low).maxCoeff() / CELLS_ALONG);
+    const double coarse =
+        positive(config, "mesh.cell", bounds(drawing).sizes().maxCoeff() / CELLS_ALONG);
     return {coarse,
             RotatingZone::read(config) ? positive(config, "rotor.cell", coarse) : coarse};
 }
@@ -345,6 +352,31 @@ std::optional<Eigen::Vector2d> meeting(const Eigen::Vector2d& a, const Eigen::Ve
     if (s < 0.0 || s > 1.0 || t < 0.0 || t > 1.0)
         return std::nullopt;
     return a + s * u;
+}
+
+/// The regions with cells that are smaller than elsewhere.
+std::vector<FineRegion> fineRegions(const Drawing& drawing, const Config& config, double coarse)
+{
+    std::vector<FineRegion> regions = FineRegion::read(config, bounds(drawing), coarse);
+    std::erase_if(regions, [coarse](const FineRegion& r) { return !(r.cell < coarse); });
+    return regions;
+}
+
+/// Places in one direction that cut a region and the strips in which its cells grow into pieces.
+std::vector<double> cuts(double centre, double half, double cell, double coarse)
+{
+    std::vector<double> places;
+    const auto away = [&](int k) {  // grows like the cells do
+        return cell / SIZE_GROWTH
+               * (std::pow(coarse / cell, static_cast<double>(k) / GROWTH_PIECES) - 1.0);
+    };
+    for (int k = GROWTH_PIECES; k > 0; --k)
+        places.push_back(centre - half - away(k));
+    for (int k = 0; k <= REGION_PIECES; ++k)
+        places.push_back(centre - half + 2.0 * half * k / REGION_PIECES);
+    for (int k = 1; k <= GROWTH_PIECES; ++k)
+        places.push_back(centre + half + away(k));
+    return places;
 }
 
 /// Area of the fluid.
@@ -500,6 +532,40 @@ double expectedCells(const Drawing& drawing, const Config& config)
     strip(drawing.outline());
     for (const Drawing::Loop& hole : drawing.holes())
         strip(hole);
+
+    // Regions may overlap and reach out of the domain, so they are summed up piece by piece.
+    const std::vector<FineRegion> regions = fineRegions(drawing, config, c);
+    if (regions.empty())
+        return sum / triangle;
+    const std::vector<Eigen::Vector2d>        outline = samples(drawing.outline());
+    std::vector<std::vector<Eigen::Vector2d>> holes;
+    for (const Drawing::Loop& hole : drawing.holes())
+        holes.push_back(samples(hole));
+    for (std::size_t n = 0; n < regions.size(); ++n)
+    {
+        const FineRegion& region = regions[n];
+        const auto        sizeAt = [g](const FineRegion& r, const Eigen::Vector2d& p) {
+            return r.cell + g * r.distance(p);
+        };
+        const std::vector<double> x = cuts(region.centre.x(), region.half.x(), region.cell, c);
+        const std::vector<double> y = cuts(region.centre.y(), region.half.y(), region.cell, c);
+        for (std::size_t i = 0; i + 1 < x.size(); ++i)
+            for (std::size_t j = 0; j + 1 < y.size(); ++j)
+            {
+                const Eigen::Vector2d p(0.5 * (x[i] + x[i + 1]), 0.5 * (y[j] + y[j + 1]));
+                const double          s = sizeAt(region, p);
+                const double          normal = rotor && rotor->contains(p) ? size.fine : c;
+                bool                  counts = s < normal;
+                for (std::size_t other = 0; counts && other < regions.size(); ++other)
+                    if (const double theirs = sizeAt(regions[other], p); other != n)
+                        counts = other < n ? s < theirs : s <= theirs;
+                if (!counts || !contains(outline, p)
+                    || std::ranges::any_of(holes, [&](const auto& hole) { return contains(hole, p); }))
+                    continue;
+                sum += (x[i + 1] - x[i]) * (y[j + 1] - y[j])
+                       * (1.0 / (s * s) - 1.0 / (normal * normal));
+            }
+    }
     return sum / triangle;
 }
 
@@ -514,6 +580,7 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
     const auto [coarse, fine] = cellSizes(drawing, config);
     const auto rotor          = RotatingZone::read(config);
     const auto sides          = sideSizes(drawing, config, coarse);
+    const auto regions        = fineRegions(drawing, config, coarse);
 
     try
     {
@@ -667,7 +734,41 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
             sizes.push_back(growing);
             smallest = std::min(smallest, size);
         }
-        if (sides.empty())
+        const auto reachesWall = [&](const FineRegion& fineRegion) {
+            const auto touches = [&](const Drawing::Loop& loop) {
+                return std::ranges::any_of(loop, [&](const DrawnCurve& c) {
+                    return isWall(c.patch)
+                           && std::ranges::any_of(samples({c}, DISTANCE_SAMPLES), [&](const auto& p) {
+                                  return !(fineRegion.distance(p) > 0.0);
+                              });
+                });
+            };
+            return touches(drawing.outline()) || std::ranges::any_of(drawing.holes(), touches);
+        };
+        for (const FineRegion& fineRegion : regions)
+        {
+            const int inside = field::add(fineRegion.round ? "Ball" : "Box");
+            field::setNumber(inside, "VIn", fineRegion.cell);
+            field::setNumber(inside, "VOut", coarse);
+            field::setNumber(inside, "Thickness", (coarse - fineRegion.cell) / SIZE_GROWTH);
+            if (fineRegion.round)
+            {
+                field::setNumber(inside, "Radius", fineRegion.half.x());
+                field::setNumber(inside, "XCenter", fineRegion.centre.x());
+                field::setNumber(inside, "YCenter", fineRegion.centre.y());
+            }
+            else
+            {
+                field::setNumber(inside, "XMin", fineRegion.centre.x() - fineRegion.half.x());
+                field::setNumber(inside, "XMax", fineRegion.centre.x() + fineRegion.half.x());
+                field::setNumber(inside, "YMin", fineRegion.centre.y() - fineRegion.half.y());
+                field::setNumber(inside, "YMax", fineRegion.centre.y() + fineRegion.half.y());
+            }
+            sizes.push_back(inside);
+            if (reachesWall(fineRegion))  // the thin cells there must not be thicker than the others
+                smallest = std::min(smallest, fineRegion.cell);
+        }
+        if (sizes.size() == 1)
             field::setAsBackgroundMesh(everywhere);
         else
         {

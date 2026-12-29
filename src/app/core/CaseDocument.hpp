@@ -2,6 +2,7 @@
 
 #include "core/FieldNames.hpp"
 #include "core/FlowGrid.hpp"
+#include "core/Guide.hpp"
 #include "core/PlaneMesh.hpp"
 #include "core/Section.hpp"
 #include "core/SettingsTable.hpp"
@@ -153,6 +154,12 @@ public:
      *         as in the solver. */
     [[nodiscard]] bool usesMeshFile() const;
 
+    /**
+     * @brief Circles and boxes that the settings of an object describe: the zone of the rotor, or
+     *        the regions with finer cells. In the coordinates of the view.
+     */
+    [[nodiscard]] std::vector<Guide> guides(const QString& objectId) const;
+
     /** @brief True if that file is a drawing, which the solver meshes itself. */
     [[nodiscard]] bool usesDrawing() const { return usesMeshFile() && m_mesh.drawing; }
 
@@ -247,8 +254,8 @@ private:
         bool                                 drawing{false};
         QString                              drawingProblem;  ///< With the cells or the rotor.
     };
-    /// The cell sizes given for single sides, with their keys.
-    [[nodiscard]] std::map<QString, QString> sideCells() const;
+    /// The settings given whose keys begin like this.
+    [[nodiscard]] std::map<QString, QString> keysFrom(const std::vector<QString>& beginnings) const;
     /// Meshes a drawing for the view: without thin cells at walls, and coarser than asked if
     /// that takes too long while typing. The run makes its own mesh.
     [[nodiscard]] UnstructuredMesh previewMesh(const std::string& file);

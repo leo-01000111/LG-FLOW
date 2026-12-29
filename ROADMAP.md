@@ -133,8 +133,8 @@ a sketch editor that works like the ones in Ansys and CAD programs.
       is missing before it runs.
 - [x] **Meshing on the drawing.** `#mesh-drawing` Done 2026-12-29. A cell size for each side, the
       mesh of the run to look at before running, its smallest angle and its worst cells.
-- [ ] **Finer cells in a region.** `#mesh-regions` A box or circle on the drawing with cells of its
-      own, for a wake for example. So far only the rotor zone has them. **S**
+- [x] **Finer cells in a region.** `#mesh-regions` Done 2026-12-29. Up to four boxes or circles on the
+      drawing with cells of their own, for a wake for example. **S**
 - [x] **The shipped cases as sketches.** `#cases-as-sketches` Done 2026-12-29 without converting
       their files: **Draw** opens the 2D cases as closed sketches with constraints and sizes, also
       with a block at a side. Until then they keep their regular grids, which suit them better.

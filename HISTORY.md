@@ -1848,3 +1848,18 @@ Rules:
   - The sketch drawn this way gives 12.1 m2/s and 180 N, one of the two results of `cases/fan`. At half
     the speed the flow is 0.49 times and the torque 0.24 times as large (fan laws: 0.5 and 0.25). Cells
     of 5 mm along the blades change the flow by 1 % and the torque by 1 %.
+
+## 2026-12-29 (Europe/Warsaw) - Regions with finer cells
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `mesh.region.K.*` (K from 1 to 4) gives a box or a circle of a drawing cells of its own. Around it
+    the cells grow by a fifth of the distance, as they do along sides.
+  - Under Mesh, choosing a shape puts a region in the middle of the drawing, and one more appears below.
+  - While Mesh or Rotor is open, dashed lines show the regions or the circles of the rotor zone.
+- Notes:
+  - Only drawings and sketches have regions. The thin cells at walls get no deeper than the cells of
+    a region that reaches a wall, at all walls.
+- Validation:
+  - Unit tests: cells in a box and a circle that overlap have the size asked for, and the number of
+    cells is foreseen to 15 %. A region that would need too many cells is refused before meshing.

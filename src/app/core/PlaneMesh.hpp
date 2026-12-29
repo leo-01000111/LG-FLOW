@@ -32,6 +32,8 @@ public:
     [[nodiscard]] double lx() const;
     /** @brief Height of the rectangle around the mesh [m]. */
     [[nodiscard]] double ly() const;
+    /** @brief Lower left corner of that rectangle in the coordinates of the mesh [m]. */
+    [[nodiscard]] const Eigen::Vector2d& origin() const { return m_origin; }
     /** @brief Number of cells. */
     [[nodiscard]] int cells() const;
     /** @brief The patches that have edges. */
@@ -70,6 +72,7 @@ private:
 
     double                 m_lx{0.0};
     double                 m_ly{0.0};
+    Eigen::Vector2d        m_origin{0.0, 0.0};
     int                    m_cells{0};
     std::vector<Patch>     m_patches;
     std::vector<QPolygonF> m_loops;
