@@ -19,6 +19,7 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <utility>
 
@@ -36,6 +37,7 @@ constexpr int TURBULENT_START = 100;
 constexpr double TINY = 1e-300;
 /// A run with a speed above that of light [m/s] has diverged, long before it gives NaN.
 constexpr double DIVERGED = 3e8;
+constexpr double TURN     = 2.0 * std::numbers::pi;
 
 /// An inlet whose velocity is given.
 bool isInlet(BoundaryType type)
@@ -140,6 +142,12 @@ SimpleSolver<Dim>::SimpleSolver(const Config& config)
     require(Dim == 2 || !m_rotor, "a rotor only works in 2D yet");
     require(m_timeScheme == TimeScheme::STEADY || !m_rotor, "a rotor only works in a steady run");
 
+    m_axisymmetric = isAxisymmetric(config);
+    require(Dim == 2 || !m_axisymmetric, "mesh.axis only works in 2D");
+    require(!m_axisymmetric || !m_rotor, "mesh.axis does not work with a rotor");
+    require(!m_axisymmetric || !HeatTransfer::hasSolid(config),
+            "mesh.axis does not work with a solid body that conducts heat");
+
     if (HeatTransfer::isEnabled(config))
         m_heat.emplace(config, m_convection == Convection::LINEAR_UPWIND);
     m_turbulence = TurbulenceModelIn<Dim>::create(config, m_convection == Convection::LINEAR_UPWIND);
@@ -149,6 +157,14 @@ SimpleSolver<Dim>::SimpleSolver(const Config& config)
                 "solver.turbulence only works in a steady run");
         require(!m_heat, "solver.turbulence does not work with heat yet");
     }
+}
+
+template <int Dim>
+bool SimpleSolver<Dim>::isAxisymmetric(const Config& config)
+{
+    const std::string axis = toUpper(config.get<std::string>("mesh.axis", std::string("none")));
+    require(axis == "NONE" || axis == "X", "mesh.axis must be none or x");
+    return axis == "X";
 }
 
 template <int Dim>
@@ -168,7 +184,7 @@ bool SimpleSolver<Dim>::isNeeded(const Config& config)
                                    == "PRESSURE_INLET";
         }
         return !is3D
-               && (pressureGiven || config.has("mesh.file") || ShapeMesher::hasShape(config)
+               && (pressureGiven || isAxisymmetric(config) || config.has("mesh.file") || ShapeMesher::hasShape(config)
                    || HeatTransfer::isEnabled(config) || RotatingZone::read(config).has_value()
                    || turbulenceKind(config) != TurbulenceKind::LAMINAR);
     }
@@ -220,6 +236,21 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
     m_mesh = mesh;
     m_geometry = faceGeometry(m_mesh);
     m_system   = FaceSystem(m_mesh.numCells(), faceLinks<Dim>(m_mesh));
+    if constexpr (Dim == 2)
+        if (m_axisymmetric)
+        {
+            // Everything that flows through a face or is kept in a cell counts per radian.
+            m_mesh = mesh.revolved();
+            for (int f = 0; f < m_mesh.numFaces(); ++f)
+            {
+                const Face&   face = m_mesh.face(FaceId{f});
+                const double  r    = face.area > 0.0 ? face.centre.y() : 0.0;
+                FaceGeometry& g    = m_geometry[at(f)];
+                g.area *= r;
+                g.diffusion *= r;
+                g.oblique *= r;
+            }
+        }
     readBoundaries();
     initializeRotor();
 
@@ -346,6 +377,7 @@ void SimpleSolver<Dim>::readBoundaries()
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
         require(m_mesh.face(FaceId{f}).patchId >= 0, "a boundary edge belongs to no patch");
 
+    const auto onAxis = [this](FaceId id) { return !(m_mesh.face(id).area > 0.0); };
     for (int p = 0; p < m_mesh.numPatches(); ++p)
     {
         const std::string key = "bc." + m_mesh.patchName(p);
@@ -358,6 +390,10 @@ void SimpleSolver<Dim>::readBoundaries()
                                         + ".type");
         const BoundaryType    type = parseBCType(
             m_config.get<std::string>(key + ".type", std::string("WALL")));
+        if (type != BoundaryType::SYMMETRY && std::ranges::any_of(m_mesh.patchFaces(p), onAxis))
+            throw std::invalid_argument("UnstructuredNavierStokesSolver: the side '"
+                                        + m_mesh.patchName(p) + "' lies on the axis, so " + key
+                                        + ".type must be SYMMETRY");
         Vector value;
         value[0] = m_config.get<double>(key + ".value_x",
                                         m_config.get<double>(key + ".value", 0.0));
@@ -451,6 +487,22 @@ void SimpleSolver<Dim>::setParabola(int patch, const Vector& mean)
                 low  = std::min(low, m_mesh.position(n).dot(along));
                 high = std::max(high, m_mesh.position(n).dot(along));
             }
+        if (m_axisymmetric)
+        {
+            require(std::abs(first.normal.y()) < 1e-6 && std::min(std::abs(low), std::abs(high))
+                                                             < 1e-6 * std::abs(high - low),
+                    "a parabolic inlet around an axis must be a full circle across it");
+            const double radius = std::abs(high - low);
+            for (FaceId id : m_mesh.patchFaces(patch))
+            {
+                // Average of 2 (1 − s²) over the ring of the face.
+                const Face&  face = m_mesh.face(id);
+                const double a    = m_mesh.position(face.nodes[0]).y() / radius;
+                const double b    = m_mesh.position(face.nodes[1]).y() / radius;
+                m_faceVelocity[at(toInt(id))] = (2.0 - a * a - b * b) * mean;
+            }
+            return;
+        }
         for (FaceId id : m_mesh.patchFaces(patch))
         {
             // Average of 6 s (1 − s) over the face.
@@ -640,6 +692,20 @@ void SimpleSolver<Dim>::solveMomentum()
                 {
                     rhs.row(c) -= volume * m_rotor->turning(u[id]).transpose();
                     diagonal += volume * std::abs(m_rotor->speed());  // only slows the change
+                }
+            if constexpr (Dim == 2)
+                if (m_axisymmetric)
+                {
+                    // What the ring needs in r beyond the sums over its faces: the pressure on its
+                    // sides, and the stress around the axis, 2 (ν + ν_t) v/r, less the part of the
+                    // transposed gradient that cancels when ν is constant (Ferziger & Peric, sec.
+                    // 9.12.2).
+                    const double r     = m_mesh.cell(id).centre.y();
+                    const double sides = volume / r;
+                    const double eddy  = m_turbulence ? m_turbulence->inCell(id) : 0.0;
+                    const double drag  = (m_nu + 2.0 * eddy) * sides / r;
+                    rhs(c, 1) += sides * (*m_pressure)[id] / m_rho - drag * u[id].y();
+                    diagonal += drag;
                 }
             if (m_timeScheme == TimeScheme::BDF2)
             {
@@ -850,6 +916,13 @@ void SimpleSolver<Dim>::iterate()
     if (m_heat)  // last, because it needs fluxes that conserve mass
         m_heat->solve(relativeFlux(),
                       m_timeScheme == TimeScheme::BDF2 ? std::optional(m_dt) : std::nullopt);
+    if (m_turbulence && m_axisymmetric)
+    {
+        std::vector<double> hoop(at(m_mesh.numCells()));
+        for (int c = 0; c < m_mesh.numCells(); ++c)
+            hoop[at(c)] = (*m_velocity)[CellId{c}][1] / m_mesh.cell(CellId{c}).centre[1];
+        m_turbulence->setHoopRate(std::move(hoop));
+    }
     if (m_turbulence)
         m_turbulence->solve(relativeFlux(), m_velocityGradient->compute(*m_velocity, m_faceVelocity));
     ++m_iteration;
@@ -1096,6 +1169,9 @@ std::vector<WallForceIn<Dim>> SimpleSolver<Dim>::wallForces() const
             force.pressure += boundaryPressure(f) * m_geometry[at(toInt(f))].area;
             force.viscous -= m_rho * viscousFlux(toInt(f));
         }
+        if (m_axisymmetric)
+            for (Vector* part : {&force.pressure, &force.viscous})
+                *part = Vector::Unit(0) * TURN * (*part)[0];  // across the axis it cancels
         forces.push_back(force);
     }
     return forces;
@@ -1151,7 +1227,7 @@ double SimpleSolver<Dim>::flowOut(const std::string& patch) const
         if (m_mesh.patchName(p) == patch)
             for (const FaceId f : m_mesh.patchFaces(p))
                 sum += m_flux[at(toInt(f))];
-    return sum;
+    return m_axisymmetric ? TURN * sum : sum;
 }
 
 template class SimpleSolver<2>;

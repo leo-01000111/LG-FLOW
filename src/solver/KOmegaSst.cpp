@@ -85,7 +85,7 @@ void KOmegaSstIn<Dim>::solve(std::span<const double> flux, const CellField<Tenso
         const Tensor& G      = gradient[id];
         const double  d      = m_distance[at(c)];
         const double  w      = omega[id];
-        const double  strain = (G + G.transpose()).norm() / std::sqrt(2.0);  // √(2 S:S)
+        const double  strain = std::sqrt(this->strainSquared(c, G));
 
         const double cross    = 2.0 * SIGMA_W2 / w * gradK[id].dot(gradOmega[id]);
         const double length   = std::sqrt(k[id]) / (BETA_STAR * w * d);

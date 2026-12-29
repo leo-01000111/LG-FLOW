@@ -15,13 +15,14 @@
 namespace
 {
 /** @brief Logs the wall forces and writes forces.csv. */
-void reportForces(const std::string& outDir, const std::vector<WallForce>& forces)
+void reportForces(const std::string& outDir, const std::vector<WallForce>& forces,
+                  const char* unit = "N/m")
 {
     Logger& log = Logger::get();
     for (const WallForce& f : forces)
-        log.info(std::format("Force on the {} wall [N/m]: x {:.6g}, y {:.6g} "
+        log.info(std::format("Force on the {} wall [{}]: x {:.6g}, y {:.6g} "
                              "(friction x {:.6g}, y {:.6g})",
-                             f.wall, f.total().x(), f.total().y(), f.viscous.x(), f.viscous.y()));
+                             f.wall, unit, f.total().x(), f.total().y(), f.viscous.x(), f.viscous.y()));
     writeWallForces(outDir + "/forces.csv", forces);
     log.info("Wall forces written to " + outDir + "/forces.csv");
 }
@@ -38,7 +39,8 @@ void reportYPlus(double yPlus)
 void reportFlow(const UnstructuredNavierStokesSolver& solver, const Config& config)
 {
     for (const std::string& side : solver.pressureSides())
-        Logger::get().info(std::format("Flow in through {} [m²/s]: {:.6g}", side,
+        Logger::get().info(std::format("Flow in through {} [{}]: {:.6g}", side,
+                                       solver.isAxisymmetric(config) ? "m³/s" : "m²/s",
                                        -solver.flowOut(side)));
     if (const std::optional<double> torque = solver.rotorTorque())
         Logger::get().info(std::format("Torque of the fluid on the rotor [N]: {:.6g}, power it "
@@ -58,7 +60,7 @@ void runUnstructured(const Config& config)
     VTKWriter().write(outDir + "/result.vtk", solver.mesh(), solver.pressure(), solver.velocity(),
                       heat ? &heat->temperature() : nullptr);
     Logger::get().info("VTK output written to " + outDir + "/result.vtk");
-    reportForces(outDir, solver.wallForces());
+    reportForces(outDir, solver.wallForces(), solver.isAxisymmetric(config) ? "N" : "N/m");
     reportFlow(solver, config);
     if (solver.turbulence())
         reportYPlus(solver.largestYPlus());

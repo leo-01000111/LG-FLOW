@@ -11,6 +11,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 /**
@@ -56,6 +57,12 @@ public:
      */
     virtual void solve(std::span<const double> flux, const CellField<Tensor>& gradient) = 0;
 
+    /**
+     * @brief Gives the strain rate around an axis, v/r per cell [1/s], for the next solve(). The
+     *        velocity gradient does not have it. Empty for plane and 3D flow.
+     */
+    void setHoopRate(std::vector<double> rate) { m_hoop = std::move(rate); }
+
     /** @brief Eddy viscosity of a cell [m²/s]. */
     [[nodiscard]] virtual double inCell(CellId cell) const = 0;
     /** @brief Eddy viscosity at a face, 0 on walls [m²/s]. */
@@ -85,6 +92,13 @@ protected:
         double                   lowest{0.0};
     };
 
+    /** @brief 2 S:S of a cell [1/s²], with the strain around the axis if there is one. */
+    [[nodiscard]] double strainSquared(int cell, const Tensor& gradient) const
+    {
+        const double hoop = m_hoop.empty() ? 0.0 : m_hoop[static_cast<std::size_t>(cell)];
+        return 0.5 * (gradient + gradient.transpose()).squaredNorm() + 2.0 * hoop * hoop;
+    }
+
     /** @brief One relaxed solve, central diffusion. @return Relative change of q. */
     [[nodiscard]] double advance(const Transport& equation, std::span<const double> flux);
 
@@ -97,6 +111,7 @@ protected:
     std::span<const FaceGeometryIn<Dim>>       m_geometry;
     std::vector<BoundaryType>                  m_faceType;
     std::vector<double>                        m_distance;
+    std::vector<double>                        m_hoop;  ///< v/r per cell, or empty.
     FaceSystem                                 m_system;
     std::optional<LeastSquaresGradientIn<Dim>> m_gradientOf;  ///< Known at walls and inlets.
 };

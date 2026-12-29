@@ -110,6 +110,25 @@ int UnstructuredMesh::addPatch(const std::string& name)
     return idx;
 }
 
+// ── Around an axis ────────────────────────────────────────────────────────────
+
+UnstructuredMesh UnstructuredMesh::revolved() const
+{
+    constexpr double ON_AXIS = 1e-9;  // of the largest distance from it
+    double           largest = 0.0;
+    for (const MeshNode& node : m_nodes)
+        largest = std::max(largest, node.position.y());
+    UnstructuredMesh turned = *this;
+    for (const MeshNode& node : m_nodes)
+        if (node.position.y() < -ON_AXIS * largest)
+            throw std::invalid_argument("UnstructuredMesh: the domain reaches below the axis y = 0");
+    for (MeshFace& face : turned.m_faces)
+        face.area *= face.centre.y() < ON_AXIS * largest ? 0.0 : face.centre.y();
+    for (MeshCell& cell : turned.m_cells)
+        cell.volume *= cell.centre.y();
+    return turned;
+}
+
 // ── Centroid and area ─────────────────────────────────────────────────────────
 
 std::pair<Eigen::Vector2d, double>

@@ -71,10 +71,17 @@ public:
     using CellField = typename MeshTraits<Dim>::template Field<T>;
 
     /**
-     * @brief True for a case only this solver runs. In 2D: a mesh file, a shape, heat or
-     *        turbulence. In 3D: `mesh.dimensions` = 3.
+     * @brief True for a case only this solver runs. In 2D: a mesh file, a shape, heat,
+     *        turbulence or an axis. In 3D: `mesh.dimensions` = 3.
      */
     [[nodiscard]] static bool isNeeded(const Config& config);
+
+    /**
+     * @brief True for `mesh.axis` = x: the flow is the same all around the line y = 0, as in a
+     *        pipe, and y is the distance from it. There is no swirl. Forces and flow rates are
+     *        those of the whole pipe.
+     */
+    [[nodiscard]] static bool isAxisymmetric(const Config& config);
 
     /**
      * @brief Reads the settings; the patches are read in initialize().
@@ -165,7 +172,8 @@ public:
     /** @brief Largest y+ of the cell centres next to walls. Turbulent runs need about 1 or less. */
     [[nodiscard]] double largestYPlus() const;
 
-    /** @brief Force of the fluid on every WALL patch, [N], or per metre of depth [N/m] in 2D. */
+    /** @brief Force of the fluid on every WALL patch, [N], or per metre of depth [N/m] in 2D. Around an
+     *         axis [N], along the axis only. */
     [[nodiscard]] std::vector<WallForceIn<Dim>> wallForces() const;
 
     /**
@@ -182,7 +190,8 @@ public:
      */
     [[nodiscard]] std::vector<std::string> pressureSides() const;
 
-    /** @brief Volume flux out of the domain through a patch [m³/s], per metre of depth in 2D. */
+    /** @brief Volume flux out of the domain through a patch [m³/s], per metre of depth in 2D without an
+     *         axis. */
     [[nodiscard]] double flowOut(const std::string& patch) const;
 
 private:
@@ -242,6 +251,7 @@ private:
     std::vector<double>                 m_givenPressure;  ///< As in the case: static or total.
     std::vector<double>                 m_flux;
     std::optional<RotatingZone>         m_rotor;
+    bool                                m_axisymmetric{false};  ///< Around y = 0; areas per radian.
     std::vector<char>                   m_turns;      ///< Per cell; empty without a rotor.
     std::vector<double>                 m_frameFlux;  ///< (w x r)·S; empty without a rotor.
     std::optional<LeastSquaresGradientIn<Dim>> m_velocityGradient;

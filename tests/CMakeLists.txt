@@ -28,6 +28,7 @@ add_executable(lgflow_tests
     test_face_system.cpp
     test_volume_turbulence.cpp
     test_algebraic_multigrid.cpp
+    test_axisymmetric.cpp
     test_least_squares_gradient.cpp
     test_heat_transfer.cpp
     test_drawing_mesher.cpp

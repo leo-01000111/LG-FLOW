@@ -163,6 +163,15 @@ public:
      */
     [[nodiscard]] bool isBoundaryFace(FaceId f) const;
 
+    /**
+     * @brief The same mesh turned around the line y = 0, for flow that is the same all around it.
+     *
+     * Face areas and cell volumes become those of one radian: length and area times the distance
+     * of the centre from the axis (Pappus). Faces on the axis get no area.
+     * @throws std::invalid_argument if a node lies below the axis.
+     */
+    [[nodiscard]] UnstructuredMesh revolved() const;
+
     // ── Mutable interface (called only by GmshReader) ─────────────────────────
 
     /**
