@@ -6,6 +6,26 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.9.0.
 
 ## [Unreleased]
 
+### Added
+
+- A sketch editor for the shape of 2D cases: lines, arcs and circles that snap, constraints, sizes
+  with names and formulas, fillets, trimming, mirror images and copies around a point. Sketches are
+  `.sketch` files, which `lgflow` reads too.
+- New case (Ctrl+N): name, shape, size and fluid, then the sketch editor.
+- Drawings (`.draw`) as `mesh.file`, with any number of holes.
+- A rotating zone in 2D (`rotor.*`), and the example `cases/fan`, a radial fan with 11 blades.
+- Pressure inlets, and a given pressure at outlets.
+- `cases/step`, water over a step, with a tutorial. A rectangle may touch the sides of the domain.
+- Friction along a wall and measured points from a file on the section plot.
+- Zooming and dragging in the flow view.
+- The names of the sides on the picture.
+
+### Changed
+
+- The app has four stages, Geometry, Physics, Solve and Results, in place of the tree.
+- Ctrl+S saves your own case in its file. Ctrl+Shift+S asks for a name.
+- A case in which nothing moves the fluid is not run, and the app says why.
+
 ## [0.9.0] - 2026-12-26
 
 ### Added

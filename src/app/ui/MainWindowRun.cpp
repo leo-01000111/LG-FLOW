@@ -53,6 +53,12 @@ void MainWindow::startRun()
         showTab(BottomPane::PROBLEMS);
         return;
     }
+    if (!m_document.isDriven())
+    {
+        setStage(Stage::PHYSICS);
+        showError("Nothing moves the fluid yet. Give a side a speed or a pressure.");
+        return;
+    }
 
     m_cancel = std::make_shared<std::atomic_bool>(false);
     RunRequest request;

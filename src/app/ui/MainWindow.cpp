@@ -1,4 +1,5 @@
 #include "ui/MainWindow.hpp"
+#include "ui/NewCaseDialog.hpp"
 
 #include "io/CaseCatalog.hpp"
 #include "ui/BottomPane.hpp"
@@ -385,7 +386,9 @@ void MainWindow::buildShortcuts()
     add(QKeySequence(Qt::SHIFT | Qt::Key_F5), [this] { stopRun(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_Period), [this] { stopRun(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_O), [this] { openFile(); });
-    add(QKeySequence(Qt::CTRL | Qt::Key_S), [this] { saveAs(); });
+    add(QKeySequence(Qt::CTRL | Qt::Key_N), [this] { newCase(); });
+    add(QKeySequence(Qt::CTRL | Qt::Key_S), [this] { saveCase(); });
+    add(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_S), [this] { saveAs(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_Comma), [this] { choosePreferences(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_K), [this] { openSearch(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_B), [this] { m_panelToggle->toggle(); });
@@ -429,8 +432,10 @@ void MainWindow::buildCaseMenu()
 {
     m_caseMenu->clear();
     qDeleteAll(m_caseMenu->findChildren<QActionGroup*>());
+    m_caseMenu->addAction("New…\tCtrl+N", this, &MainWindow::newCase);
     m_caseMenu->addAction("Open…\tCtrl+O", this, &MainWindow::openFile);
-    m_caseMenu->addAction("Save as…\tCtrl+S", this, &MainWindow::saveAs);
+    m_caseMenu->addAction("Save\tCtrl+S", this, &MainWindow::saveCase);
+    m_caseMenu->addAction("Save as…\tCtrl+Shift+S", this, &MainWindow::saveAs);
     m_caseMenu->addSeparator();
     auto* open = makeOwned<QActionGroup>(m_caseMenu);
     for (const auto& [title, path] : m_cases)
@@ -591,6 +596,13 @@ void MainWindow::moveSection(double position)
 
 void MainWindow::updateSelection()
 {
+    // In Physics each side says what it is.
+    std::vector<std::pair<QString, QString>> names;
+    if (m_stage == Stage::PHYSICS && !m_document.is3D())
+        for (const SettingObject& object : m_document.objects())
+            if (!object.side.isEmpty() && m_document.isShown(object))
+                names.emplace_back(object.side, m_document.objectName(object));
+    m_centre->flow()->setSideNames(std::move(names));
     m_centre->setSection(m_document.section(), m_object == "section");
     if (m_object.isEmpty())
         m_centre->setSelection({}, {});
@@ -885,11 +897,6 @@ void MainWindow::saveAs()
 {
     if (m_document.path().isEmpty())
         return;
-    if (!m_document.blockingProblems().empty())
-    {
-        showError("Fix the marked settings before saving, so that the file can be run.");
-        return;
-    }
     // The supplied cases of an installed copy are replaced by the next version,
     // so the user's own ones are kept in Documents.
     QString offered = m_document.path();
@@ -910,6 +917,25 @@ void MainWindow::saveAs()
                                 QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)
                != QMessageBox::Yes)
         return;
+    saveTo(path);
+}
+
+void MainWindow::saveCase()
+{
+    if (m_document.path().isEmpty())
+        return;
+    if (m_sketching && m_sketch.isChanged() && !finishSketch())
+        return;
+    // The cases that come with the program stay as they are.
+    if (m_document.path().startsWith(m_casesRoot + '/'))
+        saveAs();
+    else
+        saveTo(m_document.path());
+}
+
+bool MainWindow::saveTo(const QString& path)
+{
+    seal();
     try
     {
         // A mesh file that is named by its place beside the case would be lost in another folder.
@@ -924,13 +950,55 @@ void MainWindow::saveAs()
     {
         showError("The case was not saved. Choose a folder you can write to. "
                   + QString::fromStdString(e.what()));
-        return;
+        return false;
     }
     // The saved file holds what the shown result was computed from, if nothing changed.
     if (!m_runText.empty())
         m_runText = m_document.fingerprint();
     scanCases();
     documentChanged();
+    m_dock->say("Case saved in " + QDir::toNativeSeparators(m_document.path()));
+    return true;
+}
+
+QString MainWindow::ownFolder() const
+{
+    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/LG-Flow";
+}
+
+void MainWindow::newCase()
+{
+    if (!confirmDiscard())
+        return;
+    NewCaseDialog* dialog = makeOwned<NewCaseDialog>(ownFolder(), this);
+    if (dialog->exec() == QDialog::Accepted)
+        createCase(dialog->wanted(), dialog->folder());
+    dialog->deleteLater();
+}
+
+bool MainWindow::createCase(const NewCase& wanted, const QString& folder)
+{
+    QString path;
+    try
+    {
+        path = wanted.create(folder);
+    }
+    catch (const std::exception& e)
+    {
+        showError("The case was not made. Choose a folder you can write to. "
+                  + QString::fromStdString(e.what()));
+        return false;
+    }
+    if (!openCase(path))
+        return false;
+    scanCases();
+    if (wanted.shape != NewCase::Shape::DRAWN)
+        return true;
+    m_sketch.start(Sketch{});
+    m_sketchPane->view()->setSheet(wanted.width, wanted.height);
+    showSketch();
+    m_sketchPane->view()->setTool(SketchTool::LINE);
+    return true;
 }
 
 bool MainWindow::confirmDiscard()
@@ -1071,7 +1139,7 @@ QString MainWindow::userFolder() const
 {
     if (QFileInfo(m_casesRoot).absolutePath() != programFolder())
         return {};
-    return QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) + "/LG-Flow";
+    return ownFolder();
 }
 
 PreferencesDialog* MainWindow::createPreferences()

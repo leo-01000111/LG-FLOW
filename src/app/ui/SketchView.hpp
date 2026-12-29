@@ -4,6 +4,7 @@
 
 #include <QPainterPath>
 #include <QPolygonF>
+#include <QSizeF>
 #include <QWidget>
 
 #include <optional>
@@ -50,6 +51,8 @@ public:
 
     /** @brief Shows the whole sketch. */
     void fit();
+    /** @brief How large a sketch is going to be about, for the scale of an empty one [m]. */
+    void setSheet(double width, double height);
 
     /** @brief Pixel of a place in the sketch, and the other way round. */
     [[nodiscard]] QPointF         pixelOf(const Eigen::Vector2d& place) const;
@@ -173,6 +176,7 @@ private:
     bool          m_inside{false};
     QPointF       m_pressed;
     Qt::MouseButton m_button{Qt::NoButton};
+    QSizeF m_sheet{1.0, 0.7};
     bool          m_dragging{false};
     Eigen::Vector2d m_grabbed{0.0, 0.0};  ///< Place under the cursor when it was pressed.
     std::optional<PointId> m_dragPoint;

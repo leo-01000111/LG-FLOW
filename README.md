@@ -357,7 +357,7 @@ circle 10 10 2 pipe          # a round hole: centre, radius, name
 repeat 3 20 10               # that hole 3 times in all, evenly around (20, 10)
 ```
 
-`hole` starts a hole with an outline of its own, written like `outline`. `cases/fan` is an example.
+`hole` starts a hole with an outline of its own, written like `outline`.
 
 A sketch, a file that ends in `.sketch`, is a drawing whose points are held in place by constraints
 and dimensions. Sizes have names and can be formulas, so changing one moves everything that depends
@@ -380,7 +380,8 @@ size width distance c1 = 0.4
 size height distance c2 = width / 2
 ```
 
-The largest closed outline is the outside of the domain and the others are holes in it. A size can
+The largest closed outline is the outside of the domain and the others are holes in it.
+`cases/fan` is an example. A size can
 end in ` @ x y`, the place of its text in the drawing, and an angle can have the word `turned` before
 its `=`, which measures it from the other end of one line. The app writes both; by hand they can be
 left out.
@@ -877,6 +878,9 @@ residual plot.
   Physics. Lengths in the 2D view start at the lower left corner of the mesh.
 - **3D:** boxes, solids from STL files and Gmsh mesh files, with a slice, streamlines and the pressure on bodies.
   Clicking a side in the view shows its settings; a second click takes the side behind it.
+- **New case** (Ctrl+N): name, shape, fluid, and the app writes a case file in a folder of its own.
+  Choose to draw the shape and the sketch editor opens. The app says which sides still need a
+  condition, and does not run a case in which nothing moves the fluid.
 - **Sketches:** the shape of a 2D case can be drawn with lines, arcs, constraints and sizes (see `mesh.file` above).
 - **Section:** a line that can be dragged through the flow, with the profile along it.
   Where they apply, the Ghia et al. (1982) points or the plane Poiseuille profile are
@@ -892,7 +896,8 @@ residual plot.
 - **Write a report** saves one HTML page with the pictures, residuals, forces and the case file.
   A browser can print it to PDF.
 
-F5 starts a run and Shift+F5 stops it. Ctrl+B hides the settings, Ctrl+J the residual, forces and
+F5 starts a run and Shift+F5 stops it. Ctrl+S saves the case, and Ctrl+Shift+S saves it as another
+one; the cases that come with the program are never written over. Ctrl+B hides the settings, Ctrl+J the residual, forces and
 runs, and F11 all but the picture. A case file can be dropped on the window. On Windows the
 toolbar doubles as the title bar; elsewhere the window manager draws its own. Preferences has a light and a dark appearance and
 two colour sets, Cool and Warm. The fonts are Atkinson Hyperlegible Next and Mono, under

@@ -718,6 +718,17 @@ std::vector<Problem> CaseDocument::blockingProblems() const
     return found;
 }
 
+bool CaseDocument::isDriven() const
+{
+    if (hasRotor() || hasHeat())
+        return true;
+    for (const Setting& s : settings())
+        if (s.key.startsWith("bc.") && (s.key.contains(".value_") || s.key.endsWith(".pressure"))
+            && isVisible(s) && std::abs(value(s.key).toDouble()) > 0.0)
+            return true;
+    return false;
+}
+
 SectionSpec CaseDocument::section() const
 {
     SectionSpec spec;

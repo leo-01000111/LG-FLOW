@@ -75,6 +75,12 @@ public:
      */
     void setSelection(const QString& side, const QString& label);
 
+    /** @brief Writes a name at each of these sides; a click on it is one on the side. */
+    void setSideNames(std::vector<std::pair<QString, QString>> names);
+
+    /** @brief Where the domain is drawn, in or out of sight [px]. */
+    [[nodiscard]] QRectF domainRect() const;
+
     /** @brief Redraws after a theme change. */
     void refresh();
 
@@ -128,6 +134,10 @@ private:
     void setProbe(const std::optional<QPointF>& physical);
     void renderImage(const QSize& pixels, const QRectF& part);
     void drawSelection(QPainter& painter, const QRectF& rect) const;
+    /** @brief Where the name of a side goes. Empty if there is no such side. */
+    [[nodiscard]] QRectF labelBox(const QString& side, const QString& text) const;
+    /** @brief Names to draw, in the order of setSideNames(). One that has no room is empty. */
+    [[nodiscard]] std::vector<QRectF> nameBoxes() const;
     void drawColourBar(QPainter& painter, const QRectF& rect) const;
 
     std::shared_ptr<const FlowSnapshot> m_snapshot;
@@ -155,6 +165,7 @@ private:
     bool      m_showStreams{true};
     bool      m_showMesh{false};
     bool      m_showVectors{false};
+    std::vector<std::pair<QString, QString>> m_names;  ///< Of the sides: which, and the text.
     QString   m_side;
     QString   m_label;
 };

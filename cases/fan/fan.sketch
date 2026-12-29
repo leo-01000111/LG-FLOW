@@ -1,0 +1,58 @@
+# A sketch of LG-Flow, in metres and degrees. p0 is the origin.
+sketch 1
+
+point p1 0.03 0
+point p2 -0.05 0
+point p3 -0.05 -0.02
+point p4 0.237123151772 -0.14
+point p5 0.28 0
+point p6 -0.05 0.33
+point p7 -0.05 -0.37
+point p8 0.25 -0.37
+point p9 0.25 -0.14
+point p10 -0.005 0.1
+point p11 0.005 0.1
+point p12 0.005 0.2
+point p13 -0.005 0.2
+point p14 0 0.3
+
+arc c1 p1 p4 p5 housing
+arc c2 p2 p5 p6 housing
+arc c3 p3 p6 p7 housing
+line c4 p7 p8 housing
+line c5 p8 p9 outlet
+line c6 p9 p4 housing
+circle c7 p0 0.07 inlet
+line c8 p10 p11 blade
+line c9 p11 p12 blade
+line c10 p12 p13 blade
+line c11 p13 p10 blade
+line c12 p0 p14 axis construction
+
+rule tangent c1 c2
+rule tangent c2 c3
+rule tangent c3 c4
+rule horizontal c4
+rule horizontal c6
+rule vertical c5
+size r1 radius c1 = 0.25 @ 0.35 -0.07
+size r2 radius c2 = 0.33 @ 0.25 0.28
+size r3 radius c3 = 0.35 @ -0.45 -0.1
+rule horizontal p1 p2
+rule vertical p2 p3
+size offset across p2 p0 = 0.05 @ -0.11 -0.43
+rule horizontal p2 p0
+size outlet distance c5 = 0.23 @ 0.33 -0.255
+size reach across p0 p8 = 0.25 @ 0.125 -0.43
+size eye diameter c7 = 0.14 @ 0 -0.25
+rule horizontal c8
+rule vertical c9
+rule horizontal c10
+rule vertical c11
+rule vertical c12
+rule symmetric p10 p11 c12
+size thickness distance c8 = 0.01 @ 0 0.235
+size blade_in distance p0 c8 = 0.1 @ -0.24 0.06
+size blade_out distance p0 c10 = 2 * blade_in @ 0.23 0.12
+size axis distance c12 = 1.5 * blade_out @ 0.04 0.265
+copies c8 p0 = 11

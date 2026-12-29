@@ -187,8 +187,8 @@ void SketchView::fit()
     m_fitted         = true;
     if (all.isNull() || !(std::max(all.width(), all.height()) > 1e-8))
     {
-        m_centre = {0.5, 0.35};
-        m_scale  = 0.6 * std::min(width(), height()) / 1.0;
+        m_centre = {0.5 * m_sheet.width(), 0.5 * m_sheet.height()};
+        m_scale  = 0.75 * std::min(width() / m_sheet.width(), height() / m_sheet.height());
     }
     else
     {
@@ -200,6 +200,12 @@ void SketchView::fit()
     m_scale = std::clamp(m_scale, 1e-3, 1e9);
     layOutRules();
     update();
+}
+
+void SketchView::setSheet(double width, double height)
+{
+    if (width > 0.0 && height > 0.0)
+        m_sheet = {width, height};
 }
 
 void SketchView::resizeEvent(QResizeEvent* event)

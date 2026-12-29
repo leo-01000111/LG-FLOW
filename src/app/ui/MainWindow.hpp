@@ -2,6 +2,7 @@
 
 #include "core/CaseDocument.hpp"
 #include "core/EditHistory.hpp"
+#include "core/NewCase.hpp"
 #include "core/RunRecord.hpp"
 #include "core/SketchEditor.hpp"
 #include "core/SolverWorker.hpp"
@@ -76,6 +77,13 @@ public:
     void setPlotShare(double share);
     /** @brief Selects the boundary with this name, or the shape. */
     void selectSide(const QString& side);
+
+    /**
+     * @brief Writes a new case and opens it, in the sketch editor if it is to be drawn.
+     * @param folder The case gets a folder of its own in here.
+     * @return False if it could not be written or opened; the window says why.
+     */
+    bool createCase(const NewCase& wanted, const QString& folder);
 
     /** @brief Opens the shape of a 2D case in the sketch editor. @return True if it is open. */
     bool editSketch();
@@ -191,6 +199,8 @@ private:
     void seal();
     /** @brief True if undo and the picture belong to the sketch now. */
     [[nodiscard]] bool showsSketch() const { return m_sketching && m_stage == Stage::GEOMETRY; }
+    /** @brief Puts the sketch that was begun on the screen. */
+    void showSketch();
     void closeSketch();
     /** @brief Closes the sketch without saving; asks first if something would be lost. */
     void discardSketch();
@@ -212,7 +222,14 @@ private:
     void onFinished(int run, RunOutcome outcome, int step, const QString& message);
     void showError(const QString& message);
     void openFile();
+    void newCase();
+    /** @brief Saves the user's own case in its file, and asks for one for a case of the program. */
+    void saveCase();
     void saveAs();
+    /** @brief @return False if it was not saved; the window says why. */
+    bool saveTo(const QString& path);
+    /** @brief The folder for the user's cases, whether or not it exists. */
+    [[nodiscard]] QString ownFolder() const;
     [[nodiscard]] bool confirmDiscard();
 
     /// State of a run that did not converge in time.

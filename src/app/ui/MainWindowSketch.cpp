@@ -99,6 +99,13 @@ bool MainWindow::editSketch()
         showError("The shape cannot be opened as a sketch: " + QString::fromStdString(e.what()) + ".");
         return false;
     }
+    m_sketchPane->view()->setSheet(m_document.width(), m_document.height());
+    showSketch();
+    return true;
+}
+
+void MainWindow::showSketch()
+{
     m_centre->hideError();
     m_sketching = true;
     setStage(Stage::GEOMETRY);
@@ -106,7 +113,6 @@ bool MainWindow::editSketch()
     m_sketchPane->view()->fit();
     m_sketchPane->view()->setFocus();
     updateStatus();
-    return true;
 }
 
 void MainWindow::closeSketch()
@@ -137,6 +143,9 @@ QString MainWindow::sketchFile()
     if (now.endsWith(".sketch") && !(shipped && now.startsWith(m_casesRoot + '/')))
         return now;
     const QFileInfo about(m_document.path());
+    if (const QString beside = about.absolutePath() + '/' + about.completeBaseName() + ".sketch";
+        now.isEmpty() && !m_document.path().startsWith(m_casesRoot + '/') && !QFileInfo::exists(beside))
+        return beside;  // a case of the user's own, whose first sketch this is
     const QString   folder = shipped && QDir().mkpath(own) ? own : about.absolutePath();
     const QString   name   = about.completeBaseName() == "case" ? about.dir().dirName()
                                                                 : about.completeBaseName();
@@ -198,9 +207,21 @@ bool MainWindow::finishSketch(const QString& file)
     for (const auto& [key, value] : moved)
         if (m_document.find(key) && m_document.value(key) != value)
             change(key, value);
-    if (const Setting* type = m_document.find("bc.wall.type");
-        type && !m_document.problem(*type).isEmpty())
-        change("bc.wall.type", "wall");  // the name says it
+    // The schemes of a rectangular mesh do not all work with triangles.
+    if (const Setting* scheme = m_document.find("solver.convection_scheme");
+        scheme && !m_document.problem(*scheme).isEmpty())
+        change(scheme->key, "linear_upwind");
+    // Some names say what a side is. The user sees it in Physics and can change it.
+    for (const auto& [side, count] : m_sketch.sides())
+        for (const auto& [word, type] : {std::pair{"wall", "WALL"}, std::pair{"inlet", "INLET"},
+                                         std::pair{"outlet", "OUTLET"},
+                                         std::pair{"symmetry", "SYMMETRY"}})
+        {
+            const QString  key     = "bc." + side + ".type";
+            const Setting* setting = m_document.find(key);
+            if (side.startsWith(word) && setting && !m_document.problem(*setting).isEmpty())
+                change(key, type);
+        }
     seal();
     m_dock->say("Sketch saved in " + QDir::toNativeSeparators(path));
     closeSketch();

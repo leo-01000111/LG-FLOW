@@ -1003,6 +1003,22 @@ TEST(AppWindow, ViewUpdate_256Cells_StaysQuick)
     EXPECT_LT(move, 100.0);
 }
 
+TEST(AppWindow, SideNames_ClickedInPhysics_OpenTheSide)
+{
+    const auto window = openWindow();
+    auto*      view   = window->findChild<CentrePane*>()->flow();
+    window->setStage(Stage::PHYSICS);
+    // The name of the left side stands inside, just right of its middle.
+    QSignalSpy clicked(view, &FlowView::sideClicked);
+    const QRectF domain = view->domainRect();
+    QTest::mouseClick(view, Qt::LeftButton, {}, QPointF(domain.left() + 30.0, domain.center().y()).toPoint());
+    ASSERT_EQ(clicked.count(), 1);
+    EXPECT_EQ(clicked[0][0].toString(), "left");
+    window->setStage(Stage::GEOMETRY);
+    QTest::mouseClick(view, Qt::LeftButton, {}, QPointF(domain.left() + 30.0, domain.center().y()).toPoint());
+    EXPECT_EQ(clicked.count(), 1) << "only in Physics";
+}
+
 int main(int argc, char** argv)
 {
     QApplication app(argc, argv);

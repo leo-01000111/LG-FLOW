@@ -94,6 +94,9 @@ public:
     /** @brief Problems that stop a run or a save: all but those of view settings. */
     [[nodiscard]] std::vector<Problem> blockingProblems() const;
 
+    /** @brief True if anything moves the fluid: a side, a pressure, a rotor or heat. */
+    [[nodiscard]] bool isDriven() const;
+
     /** @brief The section the view settings describe. */
     [[nodiscard]] SectionSpec section() const;
 

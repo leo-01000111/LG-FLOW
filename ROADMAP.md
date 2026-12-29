@@ -15,6 +15,9 @@ both-criteria stopping rule are in, and the validation thresholds are enforced i
   unbuilt leaves that part here as its own `[ ]` item.
 - **Decisions are marked *Decided* with a date** and are not reopened in a coding
   session.
+- **Every open item has a fixed id,** such as `#mesh-drawing`, right after its bold title. Titles
+  can be reworded; ids stay the same and are never used again. Leon's dashboard finds items by them.
+  *Needs Leon* after the id marks what waits for a decision of Leon's.
 - **New physics needs Leon's go-ahead first** (CLAUDE.md, "What Claude Code must NOT
   do"). Items that add physics say so.
 
@@ -62,7 +65,7 @@ Done 2026-11-28: the pressure matrix is factorised once per run and the momentum
 system is solved with preconditioned CG (see `HISTORY.md`). Re = 1000 at 64 x 64
 went from 189 s to 37 s with unchanged results. What is left:
 
-- [ ] **Profile again before more solver work.** With the pressure solve down to one
+- [ ] **Profile again before more solver work.** `#profile-solver` With the pressure solve down to one
       back-substitution per step, the explicit source, the Rhie-Chow divergence and the
       gradient loops may now dominate. Only then consider CG for the pressure equation
       (the cell-0 identity row would need a symmetric pin first). **S–M**
@@ -99,12 +102,13 @@ Done 2026-12-24: `lgflow_app` with the features of the approved prototype
 (`design/lgflow-ui/`, outside this repository), in CI and in the release zip. An
 integrated title bar and a Windows installer (`packaging/windows/`) followed the same day.
 
-- [ ] **Use it on a real screen for a while** (high-DPI, the Open, Save and Export
-      dialogs) and collect what is awkward. **S**
+- [ ] **Use it on a real screen for a while.** `#real-screen` *Needs Leon.* (High-DPI, the Open, Save and Export
+      dialogs.) Collect what is awkward. **S**
 - [x] **Updates:** done 2026-12-25. The app finds new releases and runs their installer.
-- [ ] **Sign the installer**, so that Windows does not warn about it. Needs a certificate,
-      which costs money (*ask first*). **S**
-- [ ] **Remove `lgflow_ui` and SFML** once Leon is happy with the app. **S**
+- [ ] **Sign the installer.** `#sign-installer` *Needs Leon.* So that Windows does not warn about
+      it. A certificate costs money. **S**
+- [ ] **Remove `lgflow_ui` and SFML.** `#remove-sfml` *Needs Leon.* Once Leon is happy with the
+      app. **S**
 
 ### New layout, and drawing your own geometry (*2026-12-26*)
 
@@ -118,19 +122,21 @@ a sketch editor that works like the ones in Ansys and CAD programs.
 - [x] **Four stages in the title bar:** done 2026-12-29. Geometry, Physics, Solve and Results, one
       settings panel with a line on what each thing is set to, colours and layers remembered per
       stage, plots beside or below the picture.
-- [ ] **Rest of the layout:** names of the sides on the picture, a colour range that can be set, and
-      a choice of where the plots go. **S**
+- [ ] **Rest of the layout.** `#layout-rest` A colour range that can be set, and a choice of where
+      the plots go. The names of the sides are on the picture in Physics since 2026-12-29. **S**
 - [x] **The sketch editor** in the Geometry stage: done 2026-12-29. Drawing with snapping and typed
       sizes, constraints and sizes on the drawing, colours for what can still move, marks where an
       outline is open, fillet, trim, mirror, copies around a point, construction lines, undo, and
       lists of sides and sizes that can be renamed.
-- [ ] **A new case from nothing:** pick what is being solved, draw or open the shape, give each
-      side its condition. The app says what is still missing before it runs. **M**
-- [ ] **Meshing on the drawing:** pick a side or a region and set its cells, see the mesh and its
-      worst cells. **M**
-- [ ] **The shipped cases as sketches,** so that each can be changed and learned from. **S**
-- [ ] **3D shapes:** sketches pulled into a solid or turned around an axis. Joining and cutting
-      solids needs a geometry kernel such as Open CASCADE (*ask first*). **L+**
+- [x] **A new case from nothing:** done 2026-12-29. Name, shape, size and fluid, then the sketch
+      editor. Sides called inlet, outlet, wall or symmetry get that condition, and the app says what
+      is missing before it runs.
+- [ ] **Meshing on the drawing.** `#mesh-drawing` Pick a side or a region and set its cells, see
+      the mesh and its worst cells. **M**
+- [ ] **The shipped cases as sketches.** `#cases-as-sketches` So that each can be changed and
+      learned from. The fan is one since 2026-12-29. **S**
+- [ ] **3D shapes.** `#shapes-3d` *Needs Leon.* Sketches pulled into a solid or turned around an
+      axis. Joining and cutting solids needs a geometry kernel such as Open CASCADE. **L+**
 
 Done when someone who has not seen the app draws the fan of lab 6 from an empty case, runs it, and
 gets the flow rate of `cases/fan`.
@@ -155,8 +161,8 @@ From a comparison with Evans, SimFlow, SimScale, SU2, FEATool, Energy2D and AirS
       releases from the next one on. A Mac asks before the first start, because signing needs an
       Apple certificate, which costs money (*ask first*).
 - [x] **A report of a run:** done 2026-12-26, one HTML page with everything inside.
-- [ ] **Import STL and STEP** for 3D shapes. **L** STL since 2026-12-26 (`SolidMesher`). STEP needs
-      Open CASCADE (LGPL), a large new dependency (*ask first*).
+- [ ] **Import STEP.** `#import-step` *Needs Leon.* For 3D shapes, as STL is since 2026-12-26
+      (`SolidMesher`). Needs Open CASCADE (LGPL), a large new dependency. **L**
 - [x] **A promise about case files:** done 2026-12-26, in the README. A test opens the cases of
       0.8.0.
 
@@ -254,7 +260,7 @@ are not planned.
       instead of 21 s for 15 iterations.
 - [x] **3D view** in the app, with VTK (BSD licence [8]): done 2026-12-26. Boxes and mesh files,
       slice, streamlines, mesh, pressure on bodies, and picking sides with a click.
-- [ ] **Long slanted cells.** Second-order convection does not settle where cells are 100 times
+- [ ] **Long slanted cells.** `#slanted-cells` Second-order convection does not settle where cells are 100 times
       longer than wide and their rows are shifted against each other. First order does. **M**
 
 ### A first course, start to finish
@@ -272,6 +278,13 @@ and a tutorial.
 | 4. Delta wing with a fan | 3D, half a wing at 30 degrees in a wind tunnel, fan as a pressure jump | Surfaces without thickness, a face with a pressure jump, finer cells inside a sphere or a box | L |
 | 5. Nozzle | Air at up to supersonic speed, k-omega SST, mesh that refines itself | Compressible flow, refining where the solution needs it | L+ |
 | 6. Radial fan | 2D, 11 blades, 300 rad/s, steady | Done: `cases/fan`, drawings with any number of holes, a rotating frame, pressures at inlets and outlets. The slip factor of the wheel matches Stanitz and Wiesner. Still open: a tutorial | L |
+
+- [ ] **Tutorial for the radial fan.** `#lab-6-tutorial` From the drawing to the flow rate. **S**
+- [ ] **Turbulent pipe expansion.** `#lab-3` Axisymmetric flow, k-epsilon, wall functions, inlet
+      profiles from a file. **L**
+- [ ] **Delta wing with a fan.** `#lab-4` Surfaces without thickness, a pressure jump, finer cells
+      inside a sphere or a box. **L**
+- [ ] **Nozzle.** `#lab-5` Compressible flow, a mesh that refines itself. **L+**
 
 - The course has no numbers to match for labs 4 and 6. They need another reference, or the same
   exercise in Fluent.

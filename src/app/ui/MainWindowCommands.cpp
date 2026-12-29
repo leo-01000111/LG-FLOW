@@ -112,6 +112,8 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     command("Redo the change", [this] { redo(); });
     if (!m_document.is3D())
         command("Edit the shape as a sketch", [this] { editSketch(); }, "draw geometry cad line circle");
+    command("New case…", [this] { newCase(); }, "create start empty begin");
+    command("Save the case", [this] { saveCase(); }, "write file");
     command("Save the case as…", [this] { saveAs(); }, "write file");
     command("Export results…", [this] { chooseExport(); }, "vtu vtk paraview history csv write");
     command("Write a report…", [this] { chooseReport(); }, "html pdf print page document");

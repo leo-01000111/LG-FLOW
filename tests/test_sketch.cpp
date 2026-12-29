@@ -408,7 +408,7 @@ Sketch fan()
 TEST(Sketch, Fan_FromConstraints_GivesTheShapeOfTheCase)
 {
     const Drawing made = fan().drawing();
-    const Drawing read = Drawing::read(std::filesystem::path(LGFLOW_SOURCE_DIR) / "cases/fan/fan.draw");
+    const Drawing read = Drawing::read(std::filesystem::path(LGFLOW_SOURCE_DIR) / "tests/data/fan.draw");
     EXPECT_EQ(made.problem(), "");
     EXPECT_EQ(read.problem(), "");
     ASSERT_EQ(made.holes().size(), read.holes().size());
@@ -537,7 +537,7 @@ TEST(Sketch, Mirror_ArcAndCircle_KeepTheirRadius)
 
 TEST(Sketch, From_DrawingOfTheFan_GivesTheSameShape)
 {
-    const Drawing fan = Drawing::read(std::filesystem::path(LGFLOW_SOURCE_DIR) / "cases/fan/fan.draw");
+    const Drawing fan = Drawing::read(std::filesystem::path(LGFLOW_SOURCE_DIR) / "tests/data/fan.draw");
     const Sketch  s   = Sketch::from(fan);
     const Drawing again = s.drawing();
     EXPECT_NEAR(std::abs(Drawing::area(again.outline())), std::abs(Drawing::area(fan.outline())), 1e-6);

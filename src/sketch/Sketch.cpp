@@ -64,6 +64,9 @@ void checkSide(const std::string& side)
 
 std::string text(double value) { return std::format("{}", value); }
 
+/// Without what rounding errors left in the last digits, which nobody wants to read in a file.
+double tidy(double value) { return std::round(value * 1e12) / 1e12 + 0.0; }
+
 /// A value that can stand in for a name within an expression.
 std::string inBrackets(double value) { return value < 0.0 ? "(" + text(value) + ")" : text(value); }
 
@@ -1237,7 +1240,7 @@ void Sketch::write(std::ostream& out) const
     out << "# A sketch of LG-Flow, in metres and degrees. p0 is the origin.\nsketch 1\n\n";
     for (const auto& [id, at] : m_points)
         if (id != ORIGIN)
-            out << std::format("point {} {} {}\n", p(id), at.x(), at.y());
+            out << std::format("point {} {} {}\n", p(id), tidy(at.x()), tidy(at.y()));
     out << '\n';
     for (const auto& [id, curve] : m_curves)
     {

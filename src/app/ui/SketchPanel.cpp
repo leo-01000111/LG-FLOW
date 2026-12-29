@@ -241,6 +241,9 @@ void SketchPanel::fillSelection(QVBoxLayout& layout)
         side->setInsertPolicy(QComboBox::NoInsert);
         for (const auto& [name, count] : m_editor.sides())
             side->addItem(name);
+        for (const char* usual : {"inlet", "outlet", "wall", "symmetry"})
+            if (side->findText(usual) < 0)
+                side->addItem(usual);
         const std::string first = s.curve(chosen.curves[0]).side;
         const bool same = std::ranges::all_of(
             chosen.curves, [&](CurveId id) { return s.curve(id).side == first; });

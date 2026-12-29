@@ -3,6 +3,8 @@
 #include "ui/MainWindow.hpp"
 #include "ui/SketchView.hpp"
 
+#include <QComboBox>
+#include <QFile>
 #include <QFileInfo>
 #include <QLabel>
 #include <QLineEdit>
@@ -288,4 +290,56 @@ TEST(SketchEditing, Panel_ManySizes_ScrollsInsteadOfSqueezing)
         EXPECT_GE(fields[k]->mapTo(d.window.get(), QPoint()).y()
                       - fields[k - 1]->mapTo(d.window.get(), QPoint()).y(),
                   fields[k]->height());
+}
+
+TEST(SketchEditing, CreateCase_DrawnNozzle_RunsAfterTheInletGetsItsSpeed)
+{
+    const QTemporaryDir folder;
+    Drawing2D           d(false);
+    NewCase             wanted;
+    wanted.name   = "My nozzle";
+    wanted.width  = 0.4;
+    wanted.height = 0.2;
+    ASSERT_TRUE(d.window->createCase(wanted, folder.path()));
+    ASSERT_TRUE(d.window->isSketching());
+    EXPECT_EQ(d.view->tool(), SketchTool::LINE);
+    EXPECT_GT(d.at(0.4, 0.0).x(), d.view->width() / 2) << "the scale fits the size";
+    const auto side = [&](double x, double y, const QString& name) {
+        QTest::keyClick(d.view, Qt::Key_S);
+        d.click(x, y);
+        auto* box = d.window->findChild<QComboBox*>("sketchSide");
+        ASSERT_NE(box, nullptr);
+        box->setFocus();
+        box->lineEdit()->selectAll();
+        QTest::keyClicks(box->lineEdit(), name);
+        QTest::keyClick(box->lineEdit(), Qt::Key_Return);
+    };
+    d.click(0.0, 0.0);
+    d.click(0.4, 0.05);
+    d.click(0.4, 0.15);
+    d.click(0.0, 0.2);
+    d.click(0.0, 0.0);
+    side(0.0, 0.1, "inlet");
+    side(0.4, 0.1, "outlet");
+    ASSERT_TRUE(d.window->finishSketch()) << "no question where to";
+    EXPECT_TRUE(QFileInfo::exists(folder.filePath("My nozzle/My nozzle.sketch")));
+    // Nothing moves yet.
+    d.window->startRun();
+    EXPECT_FALSE(d.window->isRunning());
+    EXPECT_EQ(d.window->stage(), Stage::PHYSICS);
+    d.window->selectObject("patch:inlet");
+    auto* speed = d.window->findChild<QLineEdit*>("bc.inlet.value_x");
+    ASSERT_NE(speed, nullptr);
+    speed->setFocus();
+    speed->selectAll();
+    QTest::keyClicks(speed, "0.01");
+    QTest::keyClick(speed, Qt::Key_Return);
+    runSteps(*d.window, 3);
+    // Ctrl+S writes the case without asking, since it is the user's own.
+    QTest::keyClick(d.window.get(), Qt::Key_S, Qt::ControlModifier);
+    QFile file(folder.filePath("My nozzle/My nozzle.lgflow"));
+    ASSERT_TRUE(file.open(QIODevice::ReadOnly));
+    const QByteArray text = file.readAll();
+    EXPECT_TRUE(text.contains("mesh.file = My nozzle.sketch")) << text.toStdString();
+    EXPECT_TRUE(text.contains("bc.outlet.type = OUTLET"));
 }

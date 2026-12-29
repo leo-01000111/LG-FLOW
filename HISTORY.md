@@ -1778,3 +1778,19 @@ Rules:
 - Validation:
   - Unit tests of the engine and the editor, and tests that draw in the window with the mouse and
     keys, up to saving the changed cavity and running it.
+
+## 2026-12-29 (Europe/Warsaw) - New cases
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `NewCase` writes a case from a name, a shape, a size and a fluid, into a folder of its own.
+    `NewCaseDialog` (Ctrl+N) asks for them, and the sketch editor opens if the shape is to be drawn.
+  - Sides called inlet, outlet, wall or symmetry get that condition when a sketch is saved.
+  - Ctrl+S writes the user's own case without asking; Ctrl+Shift+S asks for a name. Unfinished cases
+    can be saved too.
+  - A case in which nothing moves the fluid is not run, and the app says why.
+  - Physics shows the name of each side on the picture; a click on a name opens its settings.
+  - `cases/fan` runs on a sketch, fully defined. The drawing it was made from is a test file now.
+- Validation:
+  - Unit tests of the case files, and a window test that makes a case, draws a nozzle, names its
+    inlet and outlet, sets a speed, runs it and saves it.

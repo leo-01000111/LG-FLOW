@@ -7,7 +7,7 @@
  *
  *   lgflow_app --screenshot out.png [--case file.cfg] [--run steps]
  *              [--select object] [--set key=value]... [--theme light|dark]
- *              [--colours cool|warm] [--size WxH] [--preferences]
+ *              [--colours cool|warm] [--size WxH] [--preferences | --new]
  *              [--field speed|u|v|pressure|vorticity] [--keys] [--press name]...
  *              [--search text]
  *              [--tab name] [--command line]... [--compare run]
@@ -21,6 +21,8 @@
  */
 #include "ui/FlowView.hpp"
 #include "ui/MainWindow.hpp"
+#include "ui/NewCaseDialog.hpp"
+#include "ui/PreferencesDialog.hpp"
 #include "ui/ProgramFolder.hpp"
 #include "ui/Style.hpp"
 #include "ui/Updater.hpp"
@@ -179,9 +181,11 @@ int screenshot(const QCommandLineParser& options)
     }
 
     QPixmap image = window.grab();
-    if (options.isSet("preferences"))
+    if (options.isSet("preferences") || options.isSet("new"))
     {
-        PreferencesDialog* dialog = window.createPreferences();
+        QDialog* dialog = options.isSet("new")
+                              ? static_cast<QDialog*>(makeOwned<NewCaseDialog>("Documents/LG-Flow", &window))
+                              : window.createPreferences();
         dialog->setAttribute(Qt::WA_DontShowOnScreen);
         dialog->show();
         QCoreApplication::processEvents();
@@ -235,6 +239,7 @@ int main(int argc, char* argv[])
     options.addOption({"report", "With --screenshot: also write the report of the run.", "html"});
     options.addOption({"compare", "With --screenshot: overlay a run.", "number"});
     options.addOption({"search", "With --screenshot: show the search box.", "text"});
+    options.addOption({"new", "With --screenshot: show the dialog for a new case."});
     options.addOption({"preferences", "With --screenshot: show the preferences dialog."});
     options.process(app);
 

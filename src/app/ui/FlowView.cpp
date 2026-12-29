@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <utility>
 
 namespace
 {
@@ -521,6 +522,18 @@ void FlowView::paintEvent(QPaintEvent*)
     painter.save();
     if (m_zoom > 1.0)
         painter.setClipRect(plotArea().adjusted(-MARGIN, -MARGIN, 6.0, MARGIN));
+    const std::vector<QRectF> boxes = nameBoxes();
+    painter.setFont(Style::uiFont(14, true));
+    for (std::size_t k = 0; k < boxes.size(); ++k)
+    {
+        if (boxes[k].isEmpty())
+            continue;
+        painter.setPen(QPen(theme.line, 1));
+        painter.setBrush(theme.panel);
+        painter.drawRect(boxes[k]);
+        painter.setPen(theme.ink);
+        painter.drawText(boxes[k], Qt::AlignCenter, m_names[k].second);
+    }
     drawSelection(painter, view.rect());
     painter.restore();
     if (m_grid)
@@ -626,40 +639,77 @@ void FlowView::drawSelection(QPainter& painter, const QRectF& r) const
                 for (const QLineF& edge : patch.edges)
                     painter.drawLine(view.toPixel(edge.p1()), view.toPixel(edge.p2()));
             });
-            // Beside the middle of the patch, on the side where there is more room.
-            const QPointF at = view.toPixel(patch.edges[patch.edges.size() / 2].center());
-            painter.setFont(Style::uiFont(14, true));
-            const double w = painter.fontMetrics().horizontalAdvance(m_label) + 14;
-            QRectF       box(0, 0, w, 22);
-            box.moveTopLeft({at.x() < r.center().x() ? at.x() + 10 : at.x() - 10 - w,
-                             at.y() < r.center().y() ? at.y() + 8 : at.y() - 30});
-            painter.fillRect(box, theme.dye);
-            painter.setPen(theme.onDye);
-            painter.drawText(box, Qt::AlignCenter, m_label);
         }
-        return;
     }
-
-    const QLineF edge = m_side == "top"      ? QLineF(r.topLeft(), r.topRight())
-                        : m_side == "bottom" ? QLineF(r.bottomLeft(), r.bottomRight())
-                        : m_side == "left"   ? QLineF(r.topLeft(), r.bottomLeft())
-                                             : QLineF(r.topRight(), r.bottomRight());
-    stroke(11, 6, [&] { painter.drawLine(edge); });
-
-    painter.setFont(Style::uiFont(14, true));
-    const double w = painter.fontMetrics().horizontalAdvance(m_label) + 14;
-    QRectF box(0, 0, w, 22);
-    if (m_side == "top")
-        box.moveCenter({r.center().x(), r.top() - 16});
-    else if (m_side == "bottom")
-        box.moveCenter({r.center().x(), r.bottom() + 17});
-    else if (m_side == "left")
-        box.moveTopLeft({r.left() + 8, r.center().y() - 11});
     else
+    {
+        const QLineF edge = m_side == "top"      ? QLineF(r.topLeft(), r.topRight())
+                            : m_side == "bottom" ? QLineF(r.bottomLeft(), r.bottomRight())
+                            : m_side == "left"   ? QLineF(r.topLeft(), r.bottomLeft())
+                                                 : QLineF(r.topRight(), r.bottomRight());
+        stroke(11, 6, [&] { painter.drawLine(edge); });
+    }
+    if (const QRectF box = labelBox(m_side, m_label); !box.isEmpty())
+    {
+        painter.setFont(Style::uiFont(14, true));
+        painter.fillRect(box, theme.dye);
+        painter.setPen(theme.onDye);
+        painter.drawText(box, Qt::AlignCenter, m_label);
+    }
+}
+
+QRectF FlowView::domainRect() const { return transform().rect(); }
+
+QRectF FlowView::labelBox(const QString& side, const QString& text) const
+{
+    const QRectF r = transform().rect();
+    const double w = QFontMetricsF(Style::uiFont(14, true)).horizontalAdvance(text) + 14;
+    QRectF       box(0, 0, w, 22);
+    if (m_plane)
+    {
+        const auto& patches = m_plane->patches();
+        const auto  patch   = std::ranges::find_if(patches, [&](const auto& p) { return p.name == side; });
+        if (patch == patches.end() || patch->edges.empty())
+            return {};
+        // Beside the middle of the patch, on the side where there is more room.
+        const QPointF at = transform().toPixel(patch->edges[patch->edges.size() / 2].center());
+        box.moveTopLeft({at.x() < r.center().x() ? at.x() + 10 : at.x() - 10 - w,
+                         at.y() < r.center().y() ? at.y() + 8 : at.y() - 30});
+        return box;
+    }
+    if (side == "top")
+        box.moveCenter({r.center().x(), r.top() - 16});
+    else if (side == "bottom")
+        box.moveCenter({r.center().x(), r.bottom() + 17});
+    else if (side == "left")
+        box.moveTopLeft({r.left() + 8, r.center().y() - 11});
+    else if (side == "right")
         box.moveTopLeft({r.right() - 8 - w, r.center().y() - 11});
-    painter.fillRect(box, theme.dye);
-    painter.setPen(theme.onDye);
-    painter.drawText(box, Qt::AlignCenter, m_label);
+    else
+        return {};
+    return box;
+}
+
+std::vector<QRectF> FlowView::nameBoxes() const
+{
+    std::vector<QRectF> boxes;
+    const QRectF        chosen = m_side.isEmpty() ? QRectF() : labelBox(m_side, m_label);
+    for (const auto& [side, text] : m_names)
+    {
+        const QRectF box  = side == m_side ? QRectF() : labelBox(side, text);
+        const bool   room = !box.intersects(chosen)
+                          && std::ranges::none_of(boxes, [&](const QRectF& b) { return b.intersects(box); });
+        boxes.push_back(room ? box : QRectF());
+    }
+    return boxes;
+}
+
+void FlowView::setSideNames(std::vector<std::pair<QString, QString>> names)
+{
+    if (m_names == names)
+        return;
+    m_names = std::move(names);
+    update();
 }
 
 void FlowView::drawColourBar(QPainter& painter, const QRectF& r) const
@@ -700,6 +750,10 @@ void FlowView::drawColourBar(QPainter& painter, const QRectF& r) const
 
 QString FlowView::sideAt(const QPointF& p) const
 {
+    const std::vector<QRectF> boxes = nameBoxes();
+    for (std::size_t k = 0; k < boxes.size(); ++k)
+        if (boxes[k].contains(p))
+            return m_names[k].first;
     if (!plotArea().adjusted(-EDGE_GRAB, -EDGE_GRAB, EDGE_GRAB, EDGE_GRAB).contains(p))
         return {};
     if (m_plane)

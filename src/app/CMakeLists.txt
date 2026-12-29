@@ -31,6 +31,8 @@ add_library(lgflow_app_core STATIC
     core/SettingsTable.cpp
     core/SettingsTable.hpp
     core/SolverWorker.cpp
+    core/NewCase.cpp
+    core/NewCase.hpp
     core/SketchEditor.cpp
     core/SketchEditor.hpp
     core/Stage.cpp
@@ -75,6 +77,8 @@ add_library(lgflow_app_ui STATIC
     ui/MainWindow.hpp
     ui/OpenGLSupport.cpp
     ui/OpenGLSupport.hpp
+    ui/NewCaseDialog.cpp
+    ui/NewCaseDialog.hpp
     ui/PreferencesDialog.cpp
     ui/ProgramFolder.cpp
     ui/ProgramFolder.hpp
