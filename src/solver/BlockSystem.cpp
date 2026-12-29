@@ -1,0 +1,209 @@
+#include "solver/BlockSystem.hpp"
+
+#include "utils/Parallel.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <stdexcept>
+
+namespace
+{
+using Unknown = BlockSystem::Unknown;
+
+std::size_t at(int i) { return static_cast<std::size_t>(i); }
+
+double dot(std::span<const Unknown> a, std::span<const Unknown> b)
+{
+    double sum = 0.0;
+    for (std::size_t i = 0; i < a.size(); ++i)
+        sum += a[i].dot(b[i]);
+    return sum;
+}
+
+/// Numbers the cells from one end to the other, each after the cells it touches (Cuthill-McKee).
+std::vector<int> frontToBack(const std::vector<std::vector<int>>& others)
+{
+    const int        cells = static_cast<int>(others.size());
+    std::vector<int> order, row(others.size(), -1);
+    order.reserve(others.size());
+    const auto visit = [&](int cell) {
+        row[at(cell)] = static_cast<int>(order.size());
+        order.push_back(cell);
+    };
+    for (int first = 0; first < cells; ++first)
+    {
+        if (row[at(first)] >= 0)
+            continue;
+        std::size_t next = order.size();
+        visit(first);
+        for (; next < order.size(); ++next)
+        {
+            std::vector<int> fresh;
+            for (int other : others[at(order[next])])
+                if (row[at(other)] < 0)
+                    fresh.push_back(other);
+            std::ranges::sort(fresh, {}, [&](int c) { return others[at(c)].size(); });
+            for (int other : fresh)
+                visit(other);
+        }
+    }
+    return row;
+}
+}  // namespace
+
+BlockSystem::BlockSystem(int cells, std::span<const std::array<int, 2>> links)
+{
+    std::vector<std::vector<int>> others(at(cells));
+    for (const auto& [owner, neighbour] : links)
+    {
+        if (owner < 0 || owner >= cells || neighbour >= cells)
+            throw std::invalid_argument("BlockSystem: a face belongs to a cell that does not exist");
+        if (neighbour < 0)
+            continue;
+        others[at(owner)].push_back(neighbour);
+        others[at(neighbour)].push_back(owner);
+    }
+    m_row = frontToBack(others);
+
+    std::vector<std::vector<int>> columns(at(cells));
+    for (int c = 0; c < cells; ++c)
+    {
+        std::vector<int>& row = columns[at(m_row[at(c)])];
+        row.push_back(m_row[at(c)]);
+        for (int other : others[at(c)])
+            row.push_back(m_row[at(other)]);
+        std::ranges::sort(row);
+        row.erase(std::unique(row.begin(), row.end()), row.end());
+    }
+    m_start.assign(1, 0);
+    for (int r = 0; r < cells; ++r)
+    {
+        const std::vector<int>& row = columns[at(r)];
+        m_diagonal.push_back(m_start.back()
+                             + static_cast<int>(std::ranges::lower_bound(row, r) - row.begin()));
+        m_column.insert(m_column.end(), row.begin(), row.end());
+        m_start.push_back(static_cast<int>(m_column.size()));
+    }
+    const auto place = [&](int row, int column) {
+        const auto first = m_column.begin() + m_start[at(row)];
+        const auto last  = m_column.begin() + m_start[at(row) + 1];
+        return static_cast<int>(std::lower_bound(first, last, column) - m_column.begin());
+    };
+    for (const auto& [owner, neighbour] : links)
+    {
+        const bool inside = neighbour >= 0;
+        m_upper.push_back(inside ? place(m_row[at(owner)], m_row[at(neighbour)]) : -1);
+        m_lower.push_back(inside ? place(m_row[at(neighbour)], m_row[at(owner)]) : -1);
+    }
+    m_value.assign(m_column.size(), Block::Zero());
+}
+
+void BlockSystem::clear() { std::ranges::fill(m_value, Block::Zero()); }
+
+BlockSystem::Block& BlockSystem::diagonal(int cell) { return m_value[at(m_diagonal[at(m_row[at(cell)])])]; }
+BlockSystem::Block& BlockSystem::ofNeighbour(int face) { return m_value[at(m_upper[at(face)])]; }
+BlockSystem::Block& BlockSystem::ofOwner(int face) { return m_value[at(m_lower[at(face)])]; }
+
+void BlockSystem::factorise()
+{
+    m_factor       = m_value;
+    const int rows = static_cast<int>(m_diagonal.size());
+    for (int r = 0; r < rows; ++r)
+    {
+        const int end = m_start[at(r) + 1];
+        for (int k = m_start[at(r)]; k < m_diagonal[at(r)]; ++k)
+        {
+            const int   pivot = m_column[at(k)];
+            const Block share = m_factor[at(k)] * m_factor[at(m_diagonal[at(pivot)])];
+            m_factor[at(k)]   = share;
+            // Both rows are sorted, so one pass finds the blocks they share.
+            int mine = k + 1;
+            for (int j = m_diagonal[at(pivot)] + 1; j < m_start[at(pivot) + 1]; ++j)
+            {
+                while (mine < end && m_column[at(mine)] < m_column[at(j)])
+                    ++mine;
+                if (mine < end && m_column[at(mine)] == m_column[at(j)])
+                    m_factor[at(mine)] -= share * m_factor[at(j)];
+            }
+        }
+        const Block inverse = m_factor[at(m_diagonal[at(r)])].inverse();
+        m_factor[at(m_diagonal[at(r)])] = inverse;
+    }
+}
+
+void BlockSystem::precondition(std::span<const Unknown> in, std::vector<Unknown>& out) const
+{
+    const int rows = static_cast<int>(m_diagonal.size());
+    for (int r = 0; r < rows; ++r)
+    {
+        Unknown sum = in[at(r)];
+        for (int k = m_start[at(r)]; k < m_diagonal[at(r)]; ++k)
+            sum -= m_factor[at(k)] * out[at(m_column[at(k)])];
+        out[at(r)] = sum;
+    }
+    for (int r = rows - 1; r >= 0; --r)
+    {
+        Unknown sum = out[at(r)];
+        for (int k = m_diagonal[at(r)] + 1; k < m_start[at(r) + 1]; ++k)
+            sum -= m_factor[at(k)] * out[at(m_column[at(k)])];
+        out[at(r)] = m_factor[at(m_diagonal[at(r)])] * sum;
+    }
+}
+
+void BlockSystem::multiply(std::span<const Unknown> in, std::vector<Unknown>& out) const
+{
+    Parallel::forRange(static_cast<int>(m_diagonal.size()), [&](int first, int last) {
+        for (int r = first; r < last; ++r)
+        {
+            Unknown sum = Unknown::Zero();
+            for (int k = m_start[at(r)]; k < m_start[at(r) + 1]; ++k)
+                sum += m_value[at(k)] * in[at(m_column[at(k)])];
+            out[at(r)] = sum;
+        }
+    });
+}
+
+std::vector<BlockSystem::Unknown> BlockSystem::solve(std::span<const Unknown> rhs, double reduction,
+                                                     int maxSteps)
+{
+    factorise();
+    const std::size_t    size = rhs.size();
+    std::vector<Unknown> x(size, Unknown::Zero()), r(size), p(size, Unknown::Zero()), v = p, s = p,
+                         t = p, pHat = p, sHat = p;
+    for (std::size_t c = 0; c < size; ++c)
+        r[at(m_row[c])] = rhs[c];
+    const std::vector<Unknown> shadow = r;
+    const double target = reduction * std::sqrt(dot(r, r));
+    double       rho = 1.0, alpha = 1.0, omega = 1.0;
+    for (int step = 0; step < maxSteps && std::sqrt(dot(r, r)) > target; ++step)
+    {
+        const double next = dot(shadow, r);
+        const double beta = next / rho * (alpha / omega);
+        rho               = next;
+        for (std::size_t i = 0; i < size; ++i)
+            p[i] = r[i] + beta * (p[i] - omega * v[i]);
+        precondition(p, pHat);
+        multiply(pHat, v);
+        alpha = rho / dot(shadow, v);
+        if (!std::isfinite(alpha))
+            break;
+        for (std::size_t i = 0; i < size; ++i)
+            s[i] = r[i] - alpha * v[i];
+        precondition(s, sHat);
+        multiply(sHat, t);
+        const double length = dot(t, t);
+        omega               = length > 0.0 ? dot(t, s) / length : 0.0;
+        for (std::size_t i = 0; i < size; ++i)
+        {
+            x[i] += alpha * pHat[i] + omega * sHat[i];
+            r[i] = s[i] - omega * t[i];
+        }
+        if (!(std::abs(omega) > 0.0) || !(std::abs(rho) > 0.0))
+            break;
+    }
+    std::vector<Unknown> result(size);
+    for (std::size_t c = 0; c < size; ++c)
+        result[c] = x[at(m_row[c])];
+    return result;
+}

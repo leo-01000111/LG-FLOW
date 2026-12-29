@@ -161,6 +161,9 @@ set_tests_properties(AxisymmetricSphere PROPERTIES TIMEOUT 1200 LABELS "slow;val
 add_test(NAME Expansion COMMAND lgflow_unstructured_validation --gtest_filter=Expansion.*
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(Expansion PROPERTIES TIMEOUT 3600 LABELS "slow;validation")
+add_test(NAME CompressibleFlatPlate
+    COMMAND lgflow_unstructured_validation --gtest_filter=CompressibleFlatPlate.*)
+set_tests_properties(CompressibleFlatPlate PROPERTIES TIMEOUT 1800 LABELS "slow;validation")
 add_test(NAME DeltaWing COMMAND lgflow_unstructured_validation --gtest_filter=DeltaWing.*:FanDisc.*
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(DeltaWing PROPERTIES TIMEOUT 3600 LABELS "slow;validation")

@@ -87,6 +87,10 @@ set(FLOWCORE_SOURCES
     src/solver/EddyViscosity.cpp
     src/solver/AlgebraicMultigrid.cpp
     src/solver/BlockAlgebra.cpp
+    src/solver/BlockSystem.cpp
+    src/solver/CompressibleSolver.cpp
+    src/solver/Gas.cpp
+    src/mesh/CaseMesh.cpp
     src/solver/FaceSystem.cpp
     src/solver/InletProfile.cpp
     src/solver/KEpsilon.cpp

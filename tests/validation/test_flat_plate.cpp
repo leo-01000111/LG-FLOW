@@ -7,6 +7,7 @@
  * CFL3D and 0.0027054 with FUN3D, at Mach 0.2.
  */
 #include "../TestMeshes.hpp"
+#include "solver/CompressibleSolver.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include <gtest/gtest.h>
@@ -144,4 +145,63 @@ TEST(FlatPlate, Sst_SkinFriction)
     const double     fine      = skinFriction("SST", 16, 2e-6);
     EXPECT_NEAR(coarse / REFERENCE, 1.0, 0.03);
     EXPECT_NEAR(fine / REFERENCE, 1.0, 0.03);
+}
+
+namespace
+{
+/// The plate of NASA with the density-based solver, at its Mach number of 0.2.
+double compressibleSkinFriction(int n, double firstCell)
+{
+    constexpr double PRESSURE = 1e5, TEMPERATURE = 300.0, MACH = 0.2;
+    const Gas        gas;
+    const double     speed   = MACH * std::sqrt(gas.gamma * gas.constant * TEMPERATURE);
+    const double     density = PRESSURE / (gas.constant * TEMPERATURE);
+    const Gas::State stream{PRESSURE, {speed, 0.0}, TEMPERATURE};
+    Config           c;
+    c.set("solver.compressible", std::string("true"));
+    c.set("gas.viscosity", density * speed / 5e6);
+    c.set("solver.turbulence", std::string("SST"));
+    c.set("turbulence.intensity", 3.9e-4);
+    c.set("turbulence.inlet_ratio", 0.009);
+    c.set("solver.tolerance", 1e-5);
+    c.set("solver.cfl", 1000.0);
+    c.set("bc.inlet.type", std::string("PRESSURE_INLET"));
+    c.set("bc.inlet.pressure", gas.totalPressure(stream));
+    c.set("bc.inlet.temperature", gas.totalTemperature(stream));
+    c.set("bc.outlet.type", std::string("OUTLET"));
+    c.set("bc.outlet.pressure", PRESSURE);
+    c.set("bc.far.type", std::string("OUTLET"));
+    c.set("bc.far.pressure", PRESSURE);
+    c.set("bc.upstream.type", std::string("SYMMETRY"));
+    c.set("bc.plate.type", std::string("WALL"));
+    CompressibleSolver solver(c);
+    solver.initialize(plate(n, firstCell));
+    int k = 0;
+    for (; k < 3000 && !solver.isConverged(); ++k)
+        solver.iterate();
+    EXPECT_TRUE(solver.isConverged());
+
+    double x0 = -1.0, x1 = 3.0, cf0 = 0.0, cf1 = 0.0;
+    for (FaceId f : solver.mesh().patchFaces("plate"))
+    {
+        const double x  = solver.mesh().face(f).centre.x();
+        const double cf = 2.0 * solver.wallFriction(f).x() / (density * speed * speed);
+        if (x <= 0.97 && x > x0)
+            x0 = x, cf0 = cf;
+        if (x > 0.97 && x < x1)
+            x1 = x, cf1 = cf;
+    }
+    const double cf = cf0 + (cf1 - cf0) * (0.97 - x0) / (x1 - x0);
+    std::printf("compressible, %d cells: cf %.6f at x = 0.97, y+ up to %.2f, %d steps, residual %.1e\n",
+                solver.mesh().numCells(), cf, solver.largestYPlus(), k, solver.residual());
+    return cf;
+}
+}  // namespace
+
+TEST(CompressibleFlatPlate, Sst_SkinFriction)
+{
+    constexpr double REFERENCE = 0.0026907;
+    // Measured: 3.6 % and 1.7 % below the reference.
+    EXPECT_NEAR(compressibleSkinFriction(8, 4e-6) / REFERENCE, 1.0, 0.045);
+    EXPECT_NEAR(compressibleSkinFriction(16, 2e-6) / REFERENCE, 1.0, 0.025);
 }

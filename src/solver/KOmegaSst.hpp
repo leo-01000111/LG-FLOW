@@ -36,6 +36,9 @@ public:
     [[nodiscard]] const CellField<double>* energy() const override { return m_k ? &*m_k : nullptr; }
 
 private:
+    /// omega on walls, which follows the viscosity next to them.
+    void updateWalls();
+
     using TurbulenceModelIn<Dim>::m_nu;
     using TurbulenceModelIn<Dim>::m_inletEddy;
     using TurbulenceModelIn<Dim>::m_residual;

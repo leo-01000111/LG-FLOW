@@ -103,8 +103,9 @@ double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const doubl
             if (f < m_mesh->numInteriorFaces())
             {
                 const double w         = g.weight;
-                const double viscosity = (1.0 - w) * e.diffusivity[at(toInt(face.owner))]
-                                         + w * e.diffusivity[at(toInt(face.neighbour))];
+                const int    p = toInt(face.owner), q = toInt(face.neighbour);
+                const double viscosity = (1.0 - w) * density(p) * e.diffusivity[at(p)]
+                                         + w * density(q) * e.diffusivity[at(q)];
                 const double direct    = viscosity * g.diffusion;
                 const double diffusive =
                     direct * (v[face.neighbour] - v[face.owner])
@@ -160,9 +161,9 @@ double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const doubl
             continue;
         }
         const double volume = m_mesh->cell(CellId{c}).volume;
-        residual[c] += volume * e.source[at(c)];
+        residual[c] += volume * density(c) * e.source[at(c)];
         double& diagonal = m_system.diagonal(c);
-        diagonal         = (diagonal + volume * e.damping[at(c)]) / m_alpha;
+        diagonal         = (diagonal + volume * density(c) * e.damping[at(c)]) / m_alpha;
     }
 
     const Eigen::VectorXd change =

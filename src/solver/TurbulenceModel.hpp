@@ -8,6 +8,7 @@
 #include "utils/Config.hpp"
 
 #include <Eigen/Dense>
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <span>
@@ -69,6 +70,13 @@ public:
      */
     void setHoopRate(std::vector<double> rate) { m_hoop = std::move(rate); }
 
+    /**
+     * @brief Gives the density of the gas per cell over a reference, for the next solve(). The fluxes
+     *        are then those of the mass over that reference, and `solver.nu` holds at it. Empty for
+     *        a fluid of one density. Only the k-ω SST model takes it.
+     */
+    void setDensity(std::vector<double> relative) { m_density = std::move(relative); }
+
     /** @brief Eddy viscosity of a cell [m²/s]. */
     [[nodiscard]] virtual double inCell(CellId cell) const = 0;
     /** @brief True if solve() needs the stress on the walls. */
@@ -111,8 +119,20 @@ protected:
     [[nodiscard]] double strainSquared(int cell, const Tensor& gradient) const
     {
         const double hoop = m_hoop.empty() ? 0.0 : m_hoop[static_cast<std::size_t>(cell)];
-        return 0.5 * (gradient + gradient.transpose()).squaredNorm() + 2.0 * hoop * hoop;
+        const double all  = 0.5 * (gradient + gradient.transpose()).squaredNorm() + 2.0 * hoop * hoop;
+        if (m_density.empty())
+            return all;
+        // A gas that only expands or is compressed evenly makes no turbulence.
+        const double divergence = gradient.trace() + hoop;
+        return std::max(all - 2.0 / 3.0 * divergence * divergence, 0.0);
     }
+    /** @brief Density of a cell over the reference; 1 without setDensity(). */
+    [[nodiscard]] double density(int cell) const
+    {
+        return m_density.empty() ? 1.0 : m_density[static_cast<std::size_t>(cell)];
+    }
+    /** @brief Molecular viscosity in a cell [m²/s]. */
+    [[nodiscard]] double molecularIn(int cell) const { return m_nu / density(cell); }
 
     /** @brief One relaxed solve, central diffusion. @return Relative change of q. */
     [[nodiscard]] double advance(const Transport& equation, std::span<const double> flux);
@@ -129,6 +149,7 @@ protected:
     std::vector<BoundaryType>                  m_faceType;
     std::vector<double>                        m_distance;
     std::vector<double>                        m_hoop;  ///< v/r per cell, or empty.
+    std::vector<double>                        m_density;  ///< Per cell, relative, or empty.
     std::vector<double>                        m_wallStress;  ///< Per face, for wall functions.
     FaceSystem                                 m_system;
     std::optional<LeastSquaresGradientIn<Dim>> m_gradientOf;  ///< Known at walls and inlets.

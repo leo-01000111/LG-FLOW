@@ -36,6 +36,7 @@ add_executable(lgflow_tests
     test_drawing_mesher.cpp
     test_sheet_mesher.cpp
     test_fans.cpp
+    test_compressible.cpp
     test_sketch.cpp
     test_sketch_expression.cpp
     test_shape_mesher.cpp

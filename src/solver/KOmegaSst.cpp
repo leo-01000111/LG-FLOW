@@ -58,13 +58,24 @@ void KOmegaSstIn<Dim>::initialize(const Mesh& mesh, std::span<const FaceGeometry
     for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
         if (m_faceType[at(f)] == BoundaryType::WALL)
         {
-            const double d     = this->wallDistance(mesh.face(FaceId{f}).owner);
-            m_faceK[at(f)]     = 0.0;
-            m_faceOmega[at(f)] = 60.0 * m_nu / (BETA1 * d * d);
+            m_faceK[at(f)] = 0.0;
         }
+    updateWalls();
     m_k.emplace(mesh, k);
     m_omega.emplace(mesh, m_inletOmega);
     m_eddy.assign(at(mesh.numCells()), m_inletEddy);
+}
+
+template <int Dim>
+void KOmegaSstIn<Dim>::updateWalls()
+{
+    for (int f = m_mesh->numInteriorFaces(); f < m_mesh->numFaces(); ++f)
+        if (m_faceType[at(f)] == BoundaryType::WALL)
+        {
+            const CellId owner = m_mesh->face(FaceId{f}).owner;
+            const double d     = this->wallDistance(owner);
+            m_faceOmega[at(f)] = 60.0 * this->molecularIn(toInt(owner)) / (BETA1 * d * d);
+        }
 }
 
 template <int Dim>
@@ -73,6 +84,7 @@ void KOmegaSstIn<Dim>::solve(std::span<const double> flux, const CellField<Tenso
     const int  N         = m_mesh->numCells();
     auto&      k         = *m_k;
     auto&      omega     = *m_omega;
+    updateWalls();
     const auto gradK     = m_gradientOf->compute(k, m_faceK);
     const auto gradOmega = m_gradientOf->compute(omega, m_faceOmega);
 
@@ -85,11 +97,12 @@ void KOmegaSstIn<Dim>::solve(std::span<const double> flux, const CellField<Tenso
         const Tensor& G      = gradient[id];
         const double  d      = m_distance[at(c)];
         const double  w      = omega[id];
+        const double  nu     = this->molecularIn(c);
         const double  strain = std::sqrt(this->strainSquared(c, G));
 
         const double cross    = 2.0 * SIGMA_W2 / w * gradK[id].dot(gradOmega[id]);
         const double length   = std::sqrt(k[id]) / (BETA_STAR * w * d);
-        const double viscous  = 500.0 * m_nu / (d * d * w);
+        const double viscous  = 500.0 * nu / (d * d * w);
         const double argument = std::min(
             std::max(length, viscous),
             4.0 * SIGMA_W2 * k[id] / (std::max(cross, CROSS_MIN) * d * d));
@@ -104,13 +117,13 @@ void KOmegaSstIn<Dim>::solve(std::span<const double> flux, const CellField<Tenso
         const double perEddy =
             std::min(strain * strain, LIMIT * BETA_STAR * w * std::max(A1 * w, strainF2[at(c)]) / A1);
 
-        diffusivityK[at(c)] = m_nu + blend(SIGMA_K1, SIGMA_K2) * eddy;
+        diffusivityK[at(c)] = nu + blend(SIGMA_K1, SIGMA_K2) * eddy;
         sourceK[at(c)]      = production - BETA_STAR * w * k[id];
         dampingK[at(c)]     = BETA_STAR * w;
 
         const double beta   = blend(BETA1, BETA2);
         const double mixed  = (1.0 - F1) * cross;
-        diffusivityW[at(c)] = m_nu + blend(SIGMA_W1, SIGMA_W2) * eddy;
+        diffusivityW[at(c)] = nu + blend(SIGMA_W1, SIGMA_W2) * eddy;
         sourceW[at(c)]      = blend(GAMMA1, GAMMA2) * perEddy - beta * w * w + mixed;
         dampingW[at(c)]     = 2.0 * beta * w + std::max(-mixed, 0.0) / w;
     }
