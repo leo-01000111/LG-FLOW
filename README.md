@@ -987,6 +987,7 @@ unstructured solver or the turbulence cases.
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |
 | `cases/step/case.cfg` | unstructured | Water over a step of 1 cm in a channel, Re = 230 on the step height. [Tutorial](docs/tutorials/step.md) |
+| `cases/fan/case.cfg` | unstructured, needs Gmsh | A radial fan with 11 blades at 300 rad/s, 12.0 to 12.5 m²/s per metre of depth. [Tutorial](docs/tutorials/fan.md) |
 | `cases/heated_cavity/case_ra1e5.cfg` | unstructured | Air in a box with a warm and a cold side wall, Ra = 1e5. 1.179 W/m on 60 x 60 cells, reference 1.169 W/m |
 | `cases/heated_block/case.cfg` | unstructured | Air cooling an aluminium block that makes 5 W per metre of depth, Re = 100 |
 | `cases/channel_unstruct/case.cfg` | unstructured | Channel on the Gmsh mesh `cases/channel_unstruct/channel.msh`, patches `inlet`, `outlet`, `wall_bottom`, `wall_top` |

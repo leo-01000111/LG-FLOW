@@ -282,9 +282,9 @@ and a tutorial.
 | 3. Turbulent pipe expansion | Re = 200 000, k-epsilon, with wall functions and without | Pipes (axisymmetric flow), k-epsilon, wall functions, inlet profiles from a file | L |
 | 4. Delta wing with a fan | 3D, half a wing at 30 degrees in a wind tunnel, fan as a pressure jump | Surfaces without thickness, a face with a pressure jump, finer cells inside a sphere or a box | L |
 | 5. Nozzle | Air at up to supersonic speed, k-omega SST, mesh that refines itself | Compressible flow, refining where the solution needs it | L+ |
-| 6. Radial fan | 2D, 11 blades, 300 rad/s, steady | Done: `cases/fan`, drawings with any number of holes, a rotating frame, pressures at inlets and outlets. The slip factor of the wheel matches Stanitz and Wiesner. Still open: a tutorial | L |
+| 6. Radial fan | 2D, 11 blades, 300 rad/s, steady | Done: `cases/fan`, drawings with any number of holes, a rotating frame, pressures at inlets and outlets. The slip factor of the wheel matches Stanitz and Wiesner. [Tutorial](docs/tutorials/fan.md) | L |
 
-- [ ] **Tutorial for the radial fan.** `#lab-6-tutorial` From the drawing to the flow rate. **S**
+- [x] **Tutorial for the radial fan.** `#lab-6-tutorial` From the drawing to the flow rate. **S**
 - [ ] **Turbulent pipe expansion.** `#lab-3` Axisymmetric flow, k-epsilon, wall functions, inlet
       profiles from a file. **L**
 - [ ] **Delta wing with a fan.** `#lab-4` Surfaces without thickness, a pressure jump, finer cells

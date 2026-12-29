@@ -1831,3 +1831,20 @@ Rules:
 - Validation:
   - Unit tests with a block at every side and corner, turned blocks, and the shipped cases. Window
     tests of the colour range over two runs and of the place of the plots.
+
+## 2026-12-29 (Europe/Warsaw) - Tutorial for the radial fan
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `docs/tutorials/fan.md` goes from an empty sketch to the flow rate and torque of `cases/fan`.
+  - Arcs in the sketch editor go on smoothly from another arc, as they did from a line. The grid no
+    longer pulls the cursor away from there, which had made it a matter of luck.
+  - What is drawn is always a wall at first. Before, it took the name last given to a side, so a
+    housing drawn after the blade became a part of the blade.
+  - The step tutorial uses the names of the four stages.
+- Validation:
+  - `SketchTutorial` follows the drawing steps with clicks and keys in the app window. The outline and
+    the blades have the areas of the shipped sketch to 1e-9 m2, and the case runs.
+  - The sketch drawn this way gives 12.1 m2/s and 180 N, one of the two results of `cases/fan`. At half
+    the speed the flow is 0.49 times and the torque 0.24 times as large (fan laws: 0.5 and 0.25). Cells
+    of 5 mm along the blades change the flow by 1 % and the torque by 1 %.

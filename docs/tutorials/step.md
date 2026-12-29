@@ -25,15 +25,15 @@ height is 0.023 x 0.01 / 1e-6 = 230.
 
 ## The first run
 
-1. Click Mesh and set the cells to 233 in x and 10 in y. They are now 3 mm large.
-2. Click Schemes and set the convection scheme to Upwind, which is first order.
+1. In Geometry, open Mesh and set the cells to 233 across and 10 up. They are now 3 mm large.
+2. In Solve, open Accuracy and set the velocity to Upwind, which is first order.
 3. Press Run. It takes a few seconds.
 4. Turn the wheel over the flow to zoom in behind the step, and drag to move the view. A
    double-click shows the whole channel again.
 
 ## Where the flow comes back
 
-1. Click Section. Set the direction to Horizontal, the position to y = 0 and the plot to Wall
+1. In Results, open Section line. Set the direction to Horizontal, "At y" to 0 and the plot to Wall
    friction.
 2. The plot shows the friction on the top of the step, then on the floor. It is negative where the
    water near the floor flows backwards.
@@ -42,9 +42,9 @@ height is 0.023 x 0.01 / 1e-6 = 230.
 
 ## Better cells, better scheme
 
-Repeat the run with Linear upwind, which is second order, and with 466 x 20 and 932 x 40 cells. The
-finest mesh takes about a minute. The Runs tab keeps every run, and ticking one draws its curve over the
-current one.
+Repeat the run with the velocity on Linear upwind, which is second order, and with 466 x 20 and
+932 x 40 cells. The finest mesh takes about a minute. The Runs tab keeps every run, and ticking one
+draws its curve over the current one.
 
 | Cells | Upwind | Linear upwind |
 |---|---|---|
