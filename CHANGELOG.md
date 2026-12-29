@@ -16,9 +16,14 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.9.0.
 - Drawings (`.draw`) as `mesh.file`, with any number of holes.
 - A rotating zone in 2D (`rotor.*`), and the example `cases/fan`, a radial fan with 11 blades, with a
   tutorial that draws it from nothing.
+- Flow around an axis (`mesh.axis = x`), for pipes and other round things.
+- The k-epsilon model, with wall functions or two layers at walls, and k in the result file.
+- Inlet profiles from a file (`bc.NAME.profile`), also those of Fluent.
+- `cases/expansion`, a pipe that widens suddenly, with a tutorial.
 - Pressure inlets, and a given pressure at outlets.
 - `cases/step`, water over a step, with a tutorial. A rectangle may touch the sides of the domain.
-- Friction along a wall and measured points from a file on the section plot.
+- Friction along a wall and measured points from a file on the section plot, k and the velocity along
+  the line, and values divided by a speed.
 - Zooming and dragging in the flow view.
 - The names of the sides on the picture.
 - A colour range set by hand for each quantity, which stays for the next runs.

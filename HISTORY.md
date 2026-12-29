@@ -1881,3 +1881,28 @@ Rules:
     times the area. The file reads back the same.
   - NACA 0012 at 4 degrees, Re = 1e6: lift 0.2234 N/m from the sketch and 0.2237 N/m from the case
     without one, drag 0.00657 and 0.00649 N/m.
+
+## 2026-12-29 (Europe/Warsaw) - Pipes, k-epsilon and inlet profiles
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `mesh.axis = x` makes a 2D case the cross-section of something round. Areas and volumes count
+    times the distance from y = 0, and the momentum across gets the pressure and the stress on the
+    sides of the ring. Forces and flow rates are those all the way around.
+  - The standard k-epsilon model, `solver.turbulence = KE`, with wall functions (Launder and
+    Spalding) or two layers at walls (Wolfshtein).
+  - `bc.NAME.profile` reads the velocity, k and epsilon along an inlet from a table or a Fluent profile.
+  - `cases/expansion`, a pipe that widens suddenly, with and without wall functions, and a tutorial.
+  - The section plot shows k and the velocity along the line, and can divide values by a speed.
+    Points from a file count from the origin of the drawing. The result files have k.
+- Notes:
+  - k and epsilon are carried along with upwind differences. With linear upwind for k the expansion
+    diverged.
+  - With two layers a cell only changes sides 10 % past the end of the layer; without that, runs
+    flickered between the two and did not settle.
+  - No swirl, no rotor and no solid that conducts heat around an axis.
+- Validation:
+  - Laminar pipe: second order. Sphere at Re = 100: drag 1.093 (reference 1.09), eddy 0.865 diameters
+    (0.87).
+  - Turbulent pipe at Re = 100 000: friction factor within 5 % of Prandtl's 0.0180.
+  - Expansion: eddy of 0.344 m with wall functions and 0.342 m with two layers, measured 0.331 m.

@@ -340,6 +340,28 @@ then solved in a frame that turns with it, while the mesh stands still (a frozen
 Walls in the zone turn with it. `lgflow` prints the torque and the flow rate at the end; the app
 shows them under Forces. `rotor.inner_radius` [m] leaves the middle of the circle standing still.
 
+### Around an axis
+
+With `mesh.axis = x` a 2D case is the cross-section of something round, such as a pipe. The flow is the
+same all around the line y = 0, and y is the distance from it. The side on that line has to be of the
+type `SYMMETRY`, and nothing may lie below it. Forces [N] and flow rates [m³/s] are those all the way
+around. There is no swirl, and it does not work together with a rotor or a solid that conducts heat.
+
+### Inlet profiles
+
+`bc.NAME.profile` names a file with the velocity along an inlet, for 2D cases of this solver:
+
+```
+# y [m], speed [m/s], k [m2/s2], epsilon [m2/s3]
+y, speed, k, epsilon
+0, 5.6, 0.05, 0.25
+0.02, 5.4, 0.08, 0.75
+```
+
+The columns are `y` or `x`, then `speed` (straight into the domain) or `u` and `v`, and for the
+k-epsilon model `k` and `epsilon` if they are known. Between the points the values are linear. Fluent
+profile files (`.prof`) with one profile work too. `cases/expansion` is an example.
+
 ### Drawings
 
 `mesh.file` also takes a drawing, a text file that ends in `.draw`, and meshes it with triangles
@@ -449,16 +471,27 @@ then. The same case gives a slightly different mesh every time, by less than 1 %
 `cases/doughnut` is an example. The desktop app runs these cases too; it draws the result on a
 uniform grid, and Export results writes that grid.
 
-A steady run can use the Spalart-Allmaras model (`solver.turbulence = SA`) or Menter's k-omega
-SST model of 2003 (`SST`). The first cells at
-the walls have to be thin, with y+ of about 1 or less; `lgflow` logs the largest y+, and the app
-shows it in the status bar. It does not work together with heat yet.
+A steady run can use the Spalart-Allmaras model (`solver.turbulence = SA`), Menter's k-omega
+SST model of 2003 (`SST`) or the standard k-epsilon model (`KE`). For the first two, the first cells
+at the walls have to be thin, with y+ of about 1 or less; `lgflow` logs the largest y+, and the app
+shows it in the status bar. Turbulence does not work together with heat yet.
+
+With k-epsilon there is a choice of what happens at walls:
+
+- `wall_functions`: the law of the wall bridges the first cell, whose y+ should lie between 30 and
+  300 (Launder and Spalding, 1974). No thin cells are needed.
+- `two_layer`: near walls epsilon and the eddy viscosity follow from k and the distance to the wall
+  (Wolfshtein, 1969). This needs thin cells, with y+ of about 1.
+
+k, epsilon and omega are carried along with upwind differences for every `solver.convection_scheme`.
 
 | Key | Default | Description |
 |---|---|---|
-| `solver.turbulence` | `laminar` | `laminar`, `SA` or `SST` |
-| `turbulence.inlet_ratio` | `3` | At inlets, relative to `solver.nu`: the Spalart-Allmaras variable, or with SST the eddy viscosity |
-| `turbulence.intensity` | `0.01` | Turbulence intensity at inlets, for SST only |
+| `solver.turbulence` | `laminar` | `laminar`, `SA`, `SST` or `KE` |
+| `turbulence.inlet_ratio` | `3` | At inlets, relative to `solver.nu`: the Spalart-Allmaras variable, or with the other models the eddy viscosity |
+| `turbulence.intensity` | `0.01` | Turbulence intensity at inlets, for SST and k-epsilon |
+| `turbulence.hydraulic_diameter` | `0` | Of the inlet [m], for k-epsilon. The eddies there are 7 % of it in size; 0 takes `turbulence.inlet_ratio` instead |
+| `turbulence.wall_treatment` | `wall_functions` | For k-epsilon: `wall_functions` or `two_layer` |
 | `turbulence.alpha` | `0.7` | Under-relaxation of the model, in (0, 1] |
 | `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]. The cells grow by 20 % each until they have the normal size; 0 leaves the mesh uniform. For rectangles and boxes, without a mesh file; with a shape in 2D, not at walls on the left or right; with a solid in 3D, only on the solid |
 
@@ -767,6 +800,36 @@ distances behind the step in channel heights. CTest `Step`, slow.
 | Extrapolated | 6.130 | 4.888 | 10.514 |
 | Reference | 6.10 | 4.85 | 10.48 |
 
+### Pipe and sphere, around an axis
+
+With `mesh.axis = x`. Laminar flow in a pipe has an analytical solution (Hagen-Poiseuille); the
+velocity is second order in the cell size (unit test `Axisymmetric.Pipe_DevelopedFlow_IsSecondOrder`).
+A sphere at Re = 100 is half a circle on the axis. CTest `AxisymmetricSphere`, slow.
+
+| | 4 449 cells | Reference |
+|---|---|---|
+| Drag coefficient | 1.093 | 1.09, Clift, Grace and Weber (1978) |
+| Length of the eddy behind it, in diameters | 0.865 | 0.87, Johnson and Patel (1999) |
+
+### Pipe that widens suddenly, turbulent
+
+Water in a pipe that widens from 0.0788 m to 0.1524 m, Re = 200 000 on the wide pipe, with the k-epsilon
+model. The measurements come with an [exercise](https://ccfd.github.io/courses/momp_lab03.html) of a
+university course. The eddy ends where the flow at r = 0.0727 m, 3.5 mm from the wall, turns forward, read
+from the cells within 1 mm of that line.
+The backflow is the largest speed towards the inlet there, over the speed on the axis before the step.
+CTest `Expansion`, slow.
+
+| | Cells | Largest y+ | Length of the eddy | Backflow |
+|---|---|---|---|---|
+| Wall functions, `case.cfg` | 17 122 | 243 | 0.344 m | 0.161 |
+| Two layers, `case_walls.cfg` | about 23 000 | 5 | 0.342 m | 0.143 |
+| Measured | | | 0.331 m | 0.131 |
+
+Close to the edge the computed k is about half of the measured one. In a straight pipe at
+Re = 100 000 the friction factor is within 5 % of Prandtl's 0.0180 with either wall treatment (unit tests
+`KEpsilon.*`).
+
 ### Flat plate, turbulent
 
 Boundary layer at 5 million per unit length, compared with
@@ -1006,6 +1069,7 @@ unstructured solver or the turbulence cases.
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |
 | `cases/step/case.cfg` | unstructured | Water over a step of 1 cm in a channel, Re = 230 on the step height. [Tutorial](docs/tutorials/step.md) |
+| `cases/expansion/case.cfg`, `case_walls.cfg` | unstructured, needs Gmsh | Turbulent water flow through a pipe that widens suddenly, with wall functions or resolved walls. [Tutorial](docs/tutorials/expansion.md) |
 | `cases/fan/case.cfg` | unstructured, needs Gmsh | A radial fan with 11 blades at 300 rad/s, 12.0 to 12.5 m²/s per metre of depth. [Tutorial](docs/tutorials/fan.md) |
 | `cases/heated_cavity/case_ra1e5.cfg` | unstructured | Air in a box with a warm and a cold side wall, Ra = 1e5. 1.179 W/m on 60 x 60 cells, reference 1.169 W/m |
 | `cases/heated_block/case.cfg` | unstructured | Air cooling an aluminium block that makes 5 W per metre of depth, Re = 100 |
