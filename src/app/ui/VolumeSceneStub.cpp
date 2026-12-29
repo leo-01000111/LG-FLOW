@@ -15,6 +15,7 @@ bool VolumeScene::isAvailable() { return false; }
 void VolumeScene::setDomain(std::shared_ptr<const VolumeSurface>) {}
 void VolumeScene::setResult(std::shared_ptr<const VolumeResult>) {}
 void VolumeScene::setField(FieldKind) {}
+void VolumeScene::setColourRanges(const ColourRanges&) {}
 void VolumeScene::setSlice(int, double) {}
 void VolumeScene::setStreamlines(bool) {}
 void VolumeScene::setMesh(bool) {}

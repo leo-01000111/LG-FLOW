@@ -42,6 +42,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include <tuple>
 #include <algorithm>
 #include <cmath>
 #include <exception>
@@ -286,6 +287,21 @@ QWidget* MainWindow::buildWork()
     m_tablesAction->setShortcut(Qt::CTRL | Qt::Key_J);
     addAction(m_tablesAction);  // so that the keys work without the menu
     connect(m_tablesAction, &QAction::triggered, this, &MainWindow::showTables);
+    QMenu* places = m_centre->showMenu()->addMenu("Place of the plots");
+    auto*  group  = makeOwned<QActionGroup>(places);
+    for (const auto& [place, text, id] :
+         {std::tuple{PlotPlace::AUTOMATIC, "Automatic", "plots:auto"},
+          std::tuple{PlotPlace::BESIDE, "Beside the picture", "plots:beside"},
+          std::tuple{PlotPlace::BELOW, "Below the picture", "plots:below"}})
+    {
+        QAction* action = places->addAction(text);
+        action->setObjectName(id);
+        action->setCheckable(true);
+        action->setChecked(place == m_plotPlace);
+        group->addAction(action);
+        m_placeActions[static_cast<std::size_t>(place)] = action;
+        connect(action, &QAction::triggered, this, [this, place = place] { setPlotPlace(place); });
+    }
 
     m_dock = makeOwned<BottomPane>();
     connect(m_dock, &BottomPane::commandEntered, this, &MainWindow::command);
@@ -307,6 +323,11 @@ QWidget* MainWindow::buildWork()
     m_work->addWidget(m_middle);
     connect(m_centre, &CentrePane::sketchRequested, this, &MainWindow::editSketch);
     connect(m_centre, &CentrePane::meshRequested, this, &MainWindow::makeMesh);
+    connect(m_centre, &CentrePane::rangeRequested, this, [this] { selectObject("colours"); });
+    connect(m_centre, &CentrePane::fieldShown, this, [this](FieldKind field) {
+        m_document.showField(field);
+        m_form->refresh();
+    });
     m_work->addWidget(m_plots);
     m_work->setStretchFactor(0, 1);
     m_middle->setMinimumSize(300, 220);
@@ -573,6 +594,9 @@ void MainWindow::documentChanged()
     m_centre->setShape(outline);
     m_centre->setHeat(m_document.hasHeat());
     m_centre->setTurbulent(m_document.isTurbulent());
+    m_document.showField(m_centre->field());
+    m_centre->setColourRanges(m_document.colourRanges());
+    m_form->refresh();
     m_dock->residuals()->setTolerances(m_document.value("solver.tolerance").toDouble(),
                           m_document.value("solver.tolerance_continuity").toDouble());
     arrangePlots();
@@ -823,7 +847,16 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* event)
 
 bool MainWindow::plotsBelow() const
 {
+    if (m_plotPlace != PlotPlace::AUTOMATIC)
+        return m_plotPlace == PlotPlace::BELOW;
     return !m_document.is3D() && m_document.width() > LONG_CASE * m_document.height();
+}
+
+void MainWindow::setPlotPlace(PlotPlace place)
+{
+    m_plotPlace = place;
+    m_placeActions[static_cast<std::size_t>(place)]->setChecked(true);
+    arrangePlots();
 }
 
 void MainWindow::arrangePlots()
@@ -1135,6 +1168,8 @@ void MainWindow::restoreLayout()
     // Another name than before 0.10, whose window had three columns.
     m_columns->restoreState(settings.value("window/panelWidth").toByteArray());
     m_panelToggle->setChecked(settings.value("window/panel", true).toBool());
+    setPlotPlace(static_cast<PlotPlace>(
+        std::clamp(settings.value("window/plots/place", 0).toInt(), 0, 2)));
     for (const char* place : {"beside", "below"})
     {
         double& share = m_plotShare[place == std::string_view("below") ? 1 : 0];
@@ -1149,6 +1184,7 @@ void MainWindow::saveLayout() const
     settings.setValue("window/placement", m_frame.saveState());
     settings.setValue("window/panelWidth", m_columns->saveState());
     settings.setValue("window/panel", m_panelToggle->isChecked() || m_onlyPicture);
+    settings.setValue("window/plots/place", static_cast<int>(m_plotPlace));
     settings.setValue("window/plots/beside", m_plotShare[0]);
     settings.setValue("window/plots/below", m_plotShare[1]);
     settings.setValue("case", m_document.path());

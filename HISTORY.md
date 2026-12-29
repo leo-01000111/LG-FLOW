@@ -1813,3 +1813,21 @@ Rules:
 - Validation:
   - Unit tests of the sizes along a side, the expected number of cells and the smallest angle.
     Window tests that click a side and that make the mesh.
+
+## 2026-12-29 (Europe/Warsaw) - Rest of the layout, and shipped cases in the sketch editor
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `sketchOf()` turns the rectangle and shape of a case into a sketch in which nothing can move by
+    accident. A block at a side or in a corner of the domain is cut out of the outline; before, its
+    sides crossed those of the domain and the sketch could not be used (`cases/step`).
+  - Results has a Colours entry: the scale of each quantity is automatic or set by hand. By hand
+    starts with the scale on show and stays for later runs, in 2D, in 3D and in reports.
+  - Show > Place of the plots puts them beside or below the picture for all cases.
+  - Names, keys and units of the quantities are in one table (`FieldNames.hpp`).
+- Notes:
+  - Like the section line, colour scales belong to the view and are not saved in the case.
+  - The shipped cases keep their regular grids. `cases/airfoil` has too many points for the editor.
+- Validation:
+  - Unit tests with a block at every side and corner, turned blocks, and the shipped cases. Window
+    tests of the colour range over two runs and of the place of the plots.

@@ -27,14 +27,7 @@ bool isSigned(FieldKind field)
     return field == FieldKind::U || field == FieldKind::V || field == FieldKind::VORTICITY;
 }
 
-QString unitOf(FieldKind field)
-{
-    return field == FieldKind::PRESSURE    ? "Pa"
-           : field == FieldKind::VORTICITY ? "1/s"
-           : field == FieldKind::TEMPERATURE ? "K"
-           : field == FieldKind::EDDY_VISCOSITY ? ""
-                                           : "m/s";
-}
+QString unitOf(FieldKind field) { return nameOf(field).unit; }
 
 QString number(double v, int digits = 3)
 {
@@ -271,8 +264,18 @@ void FlowView::fit()
     invalidate();
 }
 
+void FlowView::setColourRanges(const ColourRanges& ranges)
+{
+    if (ranges == m_ranges)
+        return;
+    m_ranges = ranges;
+    invalidate();
+}
+
 std::pair<double, double> FlowView::colourRange() const
 {
+    if (const auto fixed = m_ranges.find(m_field); fixed != m_ranges.end())
+        return fixed->second;
     if (!m_grid)
         return {0.0, 1.0};
     auto [lo, hi] = m_grid->range(m_field);

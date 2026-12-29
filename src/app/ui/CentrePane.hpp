@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/FieldNames.hpp"
 #include "core/Section.hpp"
 #include "core/SolverWorker.hpp"
 #include "core/Stage.hpp"
@@ -60,6 +61,12 @@ public:
         MAKING,
         MADE
     };
+    /** @brief The quantity that the colours show. */
+    [[nodiscard]] FieldKind field() const { return m_field; }
+    /** @brief Fixes the ends of the colour bar for some quantities. */
+    void setColourRanges(const ColourRanges& ranges);
+    /** @brief Values at the ends of the colour bar. */
+    [[nodiscard]] std::pair<double, double> colourRange() const;
     /** @brief Words the button that makes the mesh of a drawing. */
     void setMeshState(MeshState state);
     /** @brief Offers the temperature only for cases that have one. */
@@ -113,6 +120,10 @@ signals:
     void sketchRequested();
     /** @brief The user wants the mesh of the run without running. */
     void meshRequested();
+    /** @brief The picture shows another quantity. */
+    void fieldShown(FieldKind field);
+    /** @brief The user wants to set the colour range. */
+    void rangeRequested();
     /** @brief The user wants the present settings computed. */
     void runRequested();
     void sideClicked(const QString& side);
@@ -176,6 +187,8 @@ private:
     QMenu*       m_showMenu{nullptr};
     QAction*     m_noField{nullptr};
     std::vector<QAction*> m_fields;
+    QAction*     m_rangeAction{nullptr};
+    ColourRanges m_ranges;
     QAction*     m_streamlines{nullptr};
     QAction*     m_mesh{nullptr};
     QAction*     m_worst{nullptr};

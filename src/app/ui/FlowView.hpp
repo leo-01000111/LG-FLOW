@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/FieldNames.hpp"
 #include "core/PlaneMesh.hpp"
 #include "core/Section.hpp"
 
@@ -61,6 +62,10 @@ public:
 
     /** @brief Chooses the quantity shown. */
     void setField(FieldKind field);
+    /** @brief Fixes the ends of the colour bar for some quantities; the others follow the result. */
+    void setColourRanges(const ColourRanges& ranges);
+    /** @brief Values at the ends of the colour bar. */
+    [[nodiscard]] std::pair<double, double> colourRange() const;
     /** @brief Shows or hides streamlines. */
     void setStreamlines(bool on);
     /** @brief Shows or hides the cell lines. */
@@ -125,7 +130,6 @@ private:
     /** @brief Moves the point in the middle of the view, without leaving the domain. */
     void centreOn(QPointF physical);
     [[nodiscard]] QString sideAt(const QPointF& pixel) const;
-    [[nodiscard]] std::pair<double, double> colourRange() const;
     [[nodiscard]] bool onSectionLine(const QPointF& pixel) const;
     /** @brief Position rounded to a hundredth of the domain and kept inside it. */
     [[nodiscard]] double snapped(double position) const;
@@ -164,6 +168,7 @@ private:
     int       m_nx{1};
     int       m_ny{1};
     FieldKind m_field{FieldKind::SPEED};
+    ColourRanges m_ranges;
     bool      m_showStreams{true};
     bool      m_showWorst{false};
     bool      m_showMesh{false};

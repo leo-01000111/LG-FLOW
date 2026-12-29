@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/FieldNames.hpp"
 #include "core/FlowGrid.hpp"
 #include "core/Palette.hpp"
 #include "core/VolumeSurface.hpp"
@@ -36,6 +37,8 @@ public:
     /** @brief Fields to show; nullptr leaves the empty domain. */
     void setResult(std::shared_ptr<const VolumeResult> result);
     void setField(FieldKind field);
+    /** @brief Fixes the ends of the colour bar for some quantities. */
+    void setColourRanges(const ColourRanges& ranges);
     /** @brief Places the slice. @param axis 0 to 2, across the slice. @param position [m]. */
     void setSlice(int axis, double position);
     void setStreamlines(bool on);

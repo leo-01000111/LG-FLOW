@@ -15,6 +15,16 @@ void MainWindow::change(const QString& key, const QString& value)
     m_document.setValue(key, value);
     if (const auto closed = m_history.record(key, before, m_document.value(key)))
         recorded(*closed);
+    // A scale set by hand starts as the one on show, so that it can be kept for the next run.
+    if (key.startsWith("colours.") && key.endsWith(".range") && value == "hand" && m_snapshot)
+    {
+        const auto [low, high] = m_centre->colourRange();
+        const QString prefix   = key.chopped(5);
+        for (const auto& [end, now] : {std::pair{"low", low}, std::pair{"high", high}})
+            if (!m_document.isEdited(prefix + end))
+                change(prefix + end, QString::number(now, 'g', 3));
+        return;
+    }
     documentChanged();
 }
 

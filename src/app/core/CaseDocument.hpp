@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/FieldNames.hpp"
 #include "core/FlowGrid.hpp"
 #include "core/PlaneMesh.hpp"
 #include "core/Section.hpp"
@@ -169,6 +170,10 @@ public:
      * @param mesh The mesh.
      */
     void takeRunMesh(const QString& key, std::shared_ptr<const PlaneMesh> mesh);
+    /** @brief Tells which quantity the picture shows, whose colours the settings are about. */
+    void showField(FieldKind field) { m_shownField = field; }
+    /** @brief The colour scales set by hand. */
+    [[nodiscard]] ColourRanges colourRanges() const;
     /** @brief True if planeMesh() is the mesh that a run would use. */
     [[nodiscard]] bool hasRunMesh() const;
 
@@ -248,6 +253,7 @@ private:
     /// that takes too long while typing. The run makes its own mesh.
     [[nodiscard]] UnstructuredMesh previewMesh(const std::string& file);
     MeshFile m_mesh;
+    FieldKind                        m_shownField{FieldKind::SPEED};
     QString                          m_runMeshKey;  ///< meshKey() of m_runMesh.
     std::shared_ptr<const PlaneMesh> m_runMesh;     ///< From takeRunMesh().
 

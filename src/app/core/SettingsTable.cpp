@@ -1,5 +1,7 @@
 #include "core/SettingsTable.hpp"
 
+#include "core/FieldNames.hpp"
+
 #include <cmath>
 #include <limits>
 #include <map>
@@ -319,6 +321,19 @@ std::vector<Setting> buildSettings()
                              "Text file with two columns in the order of the plot: the value "
                              "across, then the one upwards. Lines that do not start with two "
                              "numbers are skipped.")));
+    for (const FieldName& field : FIELD_NAMES)
+    {
+        const QString prefix = QString("colours.") + field.id + ".";
+        rows.push_back(view(choice(prefix + "range", "colours", field.title, "Range", "auto",
+                                   {{"auto", "Automatic"}, {"hand", "By hand"}},
+                                   "Automatic goes from the lowest to the highest value of each "
+                                   "result. By hand stays the same, to compare runs. What lies "
+                                   "outside has the colour at the end.")));
+        rows.push_back(view(real(prefix + "low", "colours", field.title, "Lowest", field.unit, "0",
+                                 -UNBOUNDED, UNBOUNDED, false, "Value at the lower end.")));
+        rows.push_back(view(real(prefix + "high", "colours", field.title, "Highest", field.unit, "1",
+                                 -UNBOUNDED, UNBOUNDED, false, "Value at the upper end.")));
+    }
     for (Setting& setting : rows)
         setting.more = setting.key == "solver.pressure_corrections_per_step"
                        || setting.key.startsWith("solver.max_cfl")
@@ -357,6 +372,8 @@ const std::vector<SettingObject>& SettingsTable::objects()
          "stopping"},
         {"section", "Results", "Section line", "Drag the line in the flow view to move it.", "",
          "section"},
+        {"colours", "Results", "Colours", "The scale of the quantity shown. Each has its own.", "",
+         "colours"},
         {"export", "Results", "Export and report", "Files with the results. lgflow writes them when a run ends; here, use the buttons.", "",
          "table"},
     };

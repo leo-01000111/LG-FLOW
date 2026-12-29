@@ -172,6 +172,15 @@ void VolumeView::setField(FieldKind field)
     redraw();
 }
 
+void VolumeView::setColourRanges(const ColourRanges& ranges)
+{
+    if (ranges == m_ranges)
+        return;
+    m_ranges = ranges;
+    m_scene.setColourRanges(ranges);
+    redraw();
+}
+
 void VolumeView::setStreamlines(bool on)
 {
     m_scene.setStreamlines(on);

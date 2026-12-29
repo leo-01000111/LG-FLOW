@@ -33,6 +33,7 @@
 #include <vtkUnstructuredGrid.h>
 
 #include <algorithm>
+#include <tuple>
 #include <cmath>
 #include <numbers>
 #include <optional>
@@ -119,6 +120,7 @@ struct VolumeScene::Parts
     vtkNew<vtkDoubleArray>      pressure;
     vtkNew<vtkDoubleArray>      temperature;  // 0 without heat
     vtkNew<vtkDoubleArray>      eddy;         // 0 in laminar flow
+    ColourRanges                ranges;    // set by hand
     vtkNew<vtkDoubleArray>      values;    // the field on show
 
     vtkNew<vtkLookupTable>    colours;
@@ -275,6 +277,8 @@ void VolumeScene::Parts::loadValues()
     }
     if (!(high > low))
         high = low + 1.0;
+    if (const auto fixed = ranges.find(field); fixed != ranges.end())
+        std::tie(low, high) = fixed->second;
 }
 
 void VolumeScene::Parts::placeSeeds()
@@ -429,6 +433,13 @@ void VolumeScene::setResult(std::shared_ptr<const VolumeResult> result)
 void VolumeScene::setField(FieldKind field)
 {
     m_parts->field = field;
+    if (m_parts->result)
+        m_parts->loadValues();
+}
+
+void VolumeScene::setColourRanges(const ColourRanges& ranges)
+{
+    m_parts->ranges = ranges;
     if (m_parts->result)
         m_parts->loadValues();
 }

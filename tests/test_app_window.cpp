@@ -1028,3 +1028,42 @@ int main(int argc, char** argv)
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
 }
+
+TEST(AppWindow, ColourRange_ByHand_StaysForTheNextRun)
+{
+    const auto window = openWindow();
+    runSteps(*window, 3);
+    window->setStage(Stage::RESULTS);
+    menuEntry(*window, "colourRange")->trigger();
+    auto* view = window->findChild<FlowView*>();
+    const double before = view->colourRange().second;
+    window->setSetting("colours.speed.range", "hand");
+    EXPECT_NEAR(view->colourRange().second, before, 0.01 * before);
+    window->setSetting("colours.speed.high", "0.5");
+    EXPECT_EQ(view->colourRange(), (std::pair{0.0, 0.5}));
+    auto* high = window->findChild<QLineEdit*>("colours.speed.high");
+    ASSERT_NE(high, nullptr);
+    EXPECT_TRUE(high->isVisible());
+    // Another quantity has a scale of its own.
+    menuEntry(*window, "field:pressure")->trigger();
+    EXPECT_NE(view->colourRange(), (std::pair{0.0, 0.5}));
+    EXPECT_NE(window->findChild<QWidget*>("colours.pressure.range"), nullptr);
+    menuEntry(*window, "field:speed")->trigger();
+    runSteps(*window, 3);
+    EXPECT_EQ(view->colourRange(), (std::pair{0.0, 0.5}));
+}
+
+TEST(AppWindow, PlotPlace_Chosen_WinsOverTheShapeOfTheCase)
+{
+    const auto window = openWindow();
+    window->setStage(Stage::RESULTS);
+    auto* plot = window->findChild<SectionPlot*>();
+    auto* view = window->findChild<FlowView*>();
+    const auto top = [&](QWidget* w) { return w->mapTo(window.get(), QPoint(0, 0)).y(); };
+    menuEntry(*window, "plots:below")->trigger();
+    QCoreApplication::processEvents();
+    EXPECT_GT(top(plot), top(view) + view->height());
+    menuEntry(*window, "plots:beside")->trigger();
+    QCoreApplication::processEvents();
+    EXPECT_LT(top(plot), top(view) + view->height());
+}

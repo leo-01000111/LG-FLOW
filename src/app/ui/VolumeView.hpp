@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/FieldNames.hpp"
 #include "ui/VolumeScene.hpp"
 
 #include <QWidget>
@@ -21,6 +22,10 @@ public:
     /** @brief Fields to show; nullptr returns to the empty box. */
     void setResult(std::shared_ptr<const VolumeResult> result);
     void setField(FieldKind field);
+    /** @brief Fixes the ends of the colour bar for some quantities. */
+    void setColourRanges(const ColourRanges& ranges);
+    /** @brief Values at the ends of the colour bar. */
+    [[nodiscard]] std::pair<double, double> colourRange() const { return m_scene.range(); }
     void setStreamlines(bool on);
     void setMesh(bool on);
     /** @brief Marks the selected side. */
@@ -60,6 +65,7 @@ private:
     bool                  m_stale{true};
     std::shared_ptr<const VolumeResult> m_result;
     QWidget*              m_sliceBar{nullptr};
+    ColourRanges          m_ranges;
     std::array<double, 3> m_low{0.0, 0.0, 0.0};
     std::array<double, 3> m_size{1.0, 1.0, 1.0};
     std::shared_ptr<const VolumeSurface> m_surface;

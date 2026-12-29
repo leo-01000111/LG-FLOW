@@ -164,24 +164,10 @@ void CentrePane::buildColourMenu()
         apply();
     });
     m_colourMenu->addSeparator();
-    struct Option
+    for (const FieldName& option : FIELD_NAMES)
     {
-        FieldKind   kind;
-        const char* text;
-        const char* id;
-    };
-    for (const Option& option :
-         {Option{FieldKind::SPEED, "Speed", "field:speed"},
-          Option{FieldKind::U, "Horizontal velocity, u", "field:u"},
-          Option{FieldKind::V, "Vertical velocity, v", "field:v"},
-          Option{FieldKind::W, "Velocity to the front, w", "field:w"},
-          Option{FieldKind::PRESSURE, "Pressure", "field:pressure"},
-          Option{FieldKind::VORTICITY, "Vorticity", "field:vorticity"},
-          Option{FieldKind::TEMPERATURE, "Temperature", "field:temperature"},
-          Option{FieldKind::EDDY_VISCOSITY, "Eddy viscosity", "field:eddy"}})
-    {
-        QAction* action = m_colourMenu->addAction(option.text);
-        action->setObjectName(option.id);
+        QAction* action = m_colourMenu->addAction(option.title);
+        action->setObjectName(QString("field:") + option.id);
         action->setCheckable(true);
         action->setData(static_cast<int>(option.kind));
         action->setVisible(option.kind != FieldKind::W && option.kind != FieldKind::TEMPERATURE
@@ -194,6 +180,22 @@ void CentrePane::buildColourMenu()
             apply();
         });
     }
+    m_colourMenu->addSeparator();
+    m_rangeAction = m_colourMenu->addAction("Colour range…");
+    m_rangeAction->setObjectName("colourRange");
+    connect(m_rangeAction, &QAction::triggered, this, &CentrePane::rangeRequested);
+}
+
+void CentrePane::setColourRanges(const ColourRanges& ranges)
+{
+    m_ranges = ranges;
+    m_flow->setColourRanges(ranges);
+    m_volume->setColourRanges(ranges);
+}
+
+std::pair<double, double> CentrePane::colourRange() const
+{
+    return m_volume->isHidden() ? m_flow->colourRange() : m_volume->colourRange();
 }
 
 void CentrePane::buildShowMenu()
@@ -223,6 +225,7 @@ void CentrePane::setField(FieldKind field)
     m_field = field;
     m_flow->setField(field);
     m_volume->setField(field);
+    emit fieldShown(field);
 }
 
 void CentrePane::setStage(Stage stage)
@@ -335,6 +338,7 @@ std::vector<std::pair<QString, QImage>> CentrePane::pictures()
     view.setShape(m_shape);
     view.setPlaneMesh(m_plane);
     view.setSection(m_spec, false);
+    view.setColourRanges(m_ranges);
     if (m_snapshot->volume)
     {
         // Also when the stage shows the geometry only.

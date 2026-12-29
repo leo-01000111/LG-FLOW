@@ -122,8 +122,8 @@ a sketch editor that works like the ones in Ansys and CAD programs.
 - [x] **Four stages in the title bar:** done 2026-12-29. Geometry, Physics, Solve and Results, one
       settings panel with a line on what each thing is set to, colours and layers remembered per
       stage, plots beside or below the picture.
-- [ ] **Rest of the layout.** `#layout-rest` A colour range that can be set, and a choice of where
-      the plots go. The names of the sides are on the picture in Physics since 2026-12-29. **S**
+- [x] **Rest of the layout.** `#layout-rest` Done 2026-12-29. A colour range set by hand for each
+      quantity, a choice of where the plots go, and the names of the sides on the picture in Physics.
 - [x] **The sketch editor** in the Geometry stage: done 2026-12-29. Drawing with snapping and typed
       sizes, constraints and sizes on the drawing, colours for what can still move, marks where an
       outline is open, fillet, trim, mirror, copies around a point, construction lines, undo, and
@@ -135,8 +135,11 @@ a sketch editor that works like the ones in Ansys and CAD programs.
       mesh of the run to look at before running, its smallest angle and its worst cells.
 - [ ] **Finer cells in a region.** `#mesh-regions` A box or circle on the drawing with cells of its
       own, for a wake for example. So far only the rotor zone has them. **S**
-- [ ] **The shipped cases as sketches.** `#cases-as-sketches` So that each can be changed and
-      learned from. The fan is one since 2026-12-29. **S**
+- [x] **The shipped cases as sketches.** `#cases-as-sketches` Done 2026-12-29 without converting
+      their files: **Draw** opens the 2D cases as closed sketches with constraints and sizes, also
+      with a block at a side. Until then they keep their regular grids, which suit them better.
+- [ ] **Long outlines in sketches.** `#sketch-outlines` An outline of many points, such as an airfoil,
+      as one piece that can be moved, turned and scaled. Those above 80 points are refused now. **M**
 - [ ] **3D shapes.** `#shapes-3d` *Needs Leon.* Sketches pulled into a solid or turned around an
       axis. Joining and cutting solids needs a geometry kernel such as Open CASCADE. **L+**
 

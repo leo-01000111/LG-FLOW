@@ -403,7 +403,8 @@ Under **Mesh** each side has a cell size of its own; a click on a side in the pi
 picture shows a quick mesh while sizes are changed. **Make the mesh** makes the one a run would use,
 with the thin cells at walls, and **Show > Worst cells** marks the ten cells with the sharpest corners.
 
-A case without a drawing starts with its own rectangle and shape. A `.draw` file opens as a sketch, and
+A case without a drawing starts with its own rectangle and shape, with constraints and sizes. A block
+that reaches a side is cut out of the outline. A `.draw` file opens as a sketch, and
 is kept. Mesh files from Gmsh cannot be opened this way.
 
 | Key | Default | Description |

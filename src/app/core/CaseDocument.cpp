@@ -485,6 +485,23 @@ std::shared_ptr<const PlaneMesh> CaseDocument::planeMesh() const
     return hasRunMesh() ? m_runMesh : m_mesh.plane;
 }
 
+ColourRanges CaseDocument::colourRanges() const
+{
+    ColourRanges ranges;
+    for (const FieldName& field : FIELD_NAMES)
+    {
+        const QString prefix = QString("colours.") + field.id + ".";
+        if (value(prefix + "range") != "hand")
+            continue;
+        bool         lowOk = false, highOk = false;
+        const double low = value(prefix + "low").toDouble(&lowOk);
+        const double high = value(prefix + "high").toDouble(&highOk);
+        if (lowOk && highOk && std::isfinite(low) && std::isfinite(high) && high > low)
+            ranges[field.kind] = {low, high};
+    }
+    return ranges;
+}
+
 QString CaseDocument::meshKey() const
 {
     // Walls get thin cells, other sides do not.
@@ -569,6 +586,12 @@ bool CaseDocument::isVisible(const Setting& setting) const
         return usesMeshFile() && m_mesh.drawing;
     if (setting.key == "=angle")
         return m_mesh.plane != nullptr;
+    if (setting.objectId == "colours")
+    {
+        const QString shown = QString("colours.") + nameOf(m_shownField).id + ".range";
+        return setting.key == shown
+               || (setting.key.startsWith(shown.chopped(5)) && value(shown) == "hand");
+    }
     if (setting.key.startsWith("rotor.") && setting.key != "rotor.speed")
         return hasRotor() && (setting.key != "rotor.cell" || m_mesh.drawing);
     const QString side = sideOf(setting.key);
@@ -668,6 +691,9 @@ QString CaseDocument::problem(const Setting& setting) const
         if (length > 0.0 && (at < 0.0 || at > length))
             return QString("Must lie inside the domain, 0 to %1 m.").arg(length);
     }
+    if (setting.objectId == "colours" && setting.key.endsWith(".high")
+        && !(current.toDouble() > value(setting.key.chopped(4) + "low").toDouble()))
+        return "Must be above the lowest value.";
     if (setting.key == "section.file")
     {
         const SectionSpec spec = section();
@@ -943,6 +969,14 @@ QString CaseDocument::summary(const SettingObject& object) const
     if (id == "stopping")
         return "After " + value("solver.max_iter") + " steps or below "
                + value("solver.tolerance");
+    if (id == "colours")
+    {
+        const FieldName& field  = nameOf(m_shownField);
+        const QString    prefix = QString("colours.") + field.id + ".";
+        return value(prefix + "range") == "hand"
+                   ? QString("%1 to %2").arg(value(prefix + "low"), with(prefix + "high", field.unit))
+                   : QString("Automatic");
+    }
     if (id == "section")
     {
         const bool across = value("section.axis") == "horizontal";

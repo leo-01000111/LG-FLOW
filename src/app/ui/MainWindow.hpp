@@ -175,6 +175,14 @@ private:
     void toggleOnlyPicture();
     /** @brief Puts the plots of the stage beside a square picture and below a long one. */
     void arrangePlots();
+    /** @brief Where the plots go, for all cases. */
+    enum class PlotPlace
+    {
+        AUTOMATIC,  ///< Below long, flat cases and beside others.
+        BESIDE,
+        BELOW
+    };
+    void setPlotPlace(PlotPlace place);
     /** @brief True if the plots go below the picture. */
     [[nodiscard]] bool plotsBelow() const;
     void updateStages(bool stale);
@@ -260,6 +268,8 @@ private:
         int  tab{0};
     };
     std::array<Tables, STAGES.size()> m_tables{{{false, 0}, {false, 0}, {true, 0}, {true, 2}}};
+    PlotPlace m_plotPlace{PlotPlace::AUTOMATIC};
+    std::array<QAction*, 3> m_placeActions{};
     std::array<double, 2> m_plotShare{0.33, 0.36};  ///< Beside and below.
     bool         m_onlyPicture{false};
 

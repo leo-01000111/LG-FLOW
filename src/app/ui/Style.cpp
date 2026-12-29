@@ -372,6 +372,17 @@ void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& squa
         path.moveTo(2.5, 13.5);
         path.cubicTo(6.5, 12.5, 9.5, 9.5, 13.5, 2.5);
     }
+    else if (name == "colours")
+    {
+        for (int k = 0; k < 4; ++k)
+        {
+            painter.setOpacity(1.0 - 0.25 * k);
+            painter.fillRect(QRectF(3.5, 2.0 + 3.0 * k, 5.0, 3.0), currentTheme.ink);
+            painter.setOpacity(1.0);
+            line(11, 3.5 + 3.0 * k, 13, 3.5 + 3.0 * k);
+        }
+        painter.drawRect(QRectF(3.5, 2.0, 5.0, 12.0));
+    }
     else if (name == "undo" || name == "redo")
     {
         if (name == "redo")
