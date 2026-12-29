@@ -260,7 +260,6 @@ void SketchPanel::fillSelection(QVBoxLayout& layout)
                     sketch.setSide(id, name);
                 return SketchChange::DONE;
             });
-            m_view.setSide(QString::fromStdString(name));
         };
         connect(side, &QComboBox::activated, this, take);
         connect(side->lineEdit(), &QLineEdit::editingFinished, this, take);
@@ -367,7 +366,6 @@ void SketchPanel::fillSides(QVBoxLayout& layout)
             for (const auto& [id, c] : m_editor.sketch().curves())
                 if (!c.construction && c.side == name.toStdString())
                     chosen.curves.push_back(id);
-            m_view.setSide(name);
             m_editor.select(chosen);
         });
         row->addWidget(edit, 1);

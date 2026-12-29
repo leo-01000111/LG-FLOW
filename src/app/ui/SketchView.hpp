@@ -42,10 +42,6 @@ public:
     void setTool(SketchTool tool);
     [[nodiscard]] SketchTool tool() const { return m_tool; }
 
-    /** @brief Side that newly drawn curves belong to. */
-    void setSide(const QString& side);
-    [[nodiscard]] const QString& side() const { return m_side; }
-
     /** @brief Shows or hides the marks of the constraints. */
     void setRulesShown(bool on);
 
@@ -89,6 +85,7 @@ private:
     struct Snap
     {
         Eigen::Vector2d        place{0.0, 0.0};
+        Eigen::Vector2d        cursor{0.0, 0.0};   ///< Where it would be without snapping.
         std::optional<PointId> point{};
         std::optional<CurveId> curve{};
         bool                   middle{false};
@@ -160,7 +157,6 @@ private:
 
     SketchEditor& m_editor;
     SketchTool    m_tool{SketchTool::SELECT};
-    QString       m_side{"wall"};
     bool          m_rulesShown{true};
     double        m_scale{500.0};         ///< [px/m]
     Eigen::Vector2d m_centre{0.0, 0.0};   ///< In the middle of the view [m].

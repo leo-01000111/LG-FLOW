@@ -14,10 +14,12 @@
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QWheelEvent>
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <memory>
 #include <numbers>
 
@@ -200,6 +202,25 @@ TEST(SketchEditing, Arc_FromALineNearlySmooth_IsTangent)
     ASSERT_EQ(d.sketch().curves().size(), 2U);
     EXPECT_EQ(d.rules(SketchRule::Kind::TANGENT), 1);
     EXPECT_NEAR(d.sketch().radius(d.sketch().curves().rbegin()->first), 0.2, 1e-6);
+}
+
+TEST(SketchEditing, Arc_FromAnArcNearlySmooth_IsTangent)
+{
+    Drawing2D d;
+    QTest::keyClick(d.view, Qt::Key_L);
+    d.click(0.0, 0.0);
+    d.click(0.5, 0.0);
+    QTest::keyClick(d.view, Qt::Key_A);
+    d.click(0.5, 0.0);
+    d.click(0.5, 0.4);
+    d.click(0.7, 0.2);
+    // On from the top of the first arc with half its radius. The place is on no grid line.
+    d.click(0.5, 0.4);
+    d.click(0.5, 0.2);
+    d.click(0.403, 0.303);
+    EXPECT_EQ(d.sketch().curves().size(), 3U);
+    EXPECT_EQ(d.rules(SketchRule::Kind::TANGENT), 2);
+    EXPECT_NEAR(d.sketch().radius(d.sketch().curves().rbegin()->first), 0.1, 1e-6);
 }
 
 TEST(SketchEditing, Panel_SelectedLines_OffersRulesAndRenames)
@@ -394,4 +415,177 @@ TEST(MeshOnTheDrawing, MakeTheMesh_Pressed_ShowsThinCellsUntilAChange)
     QTest::keyClick(first, Qt::Key_Return);
     EXPECT_TRUE(make->isEnabled());
     EXPECT_NEAR(count(), quick, 0.02 * quick);
+}
+
+// Follows docs/tutorials/fan.md, so that its steps are known to work.
+TEST(SketchTutorial, Fan_DrawnFromNothing_IsTheShippedOne)
+{
+    const QTemporaryDir folder;
+    Drawing2D           d(false);
+    NewCase             wanted;
+    wanted.name      = "My fan";
+    wanted.width     = 0.7;
+    wanted.height    = 0.7;
+    wanted.turbulent = true;
+    ASSERT_TRUE(d.window->createCase(wanted, folder.path()));
+    const auto key  = [&](Qt::Key k) { QTest::keyClick(d.view, k); };
+    const auto pick = [&](const Vector2d& a, const Vector2d& b) {
+        key(Qt::Key_S);
+        key(Qt::Key_Escape);
+        d.click(a.x(), a.y());
+        d.click(b.x(), b.y(), Qt::ShiftModifier);
+    };
+    const auto press = [&](const char* name) {
+        auto* b = d.window->findChild<QPushButton*>(name);
+        ASSERT_NE(b, nullptr) << name;
+        b->click();
+    };
+    // Clicks one or two things, then the place of the text, and types.
+    const auto size = [&](const std::vector<Vector2d>& things, const Vector2d& text, const char* typed) {
+        key(Qt::Key_D);
+        for (const Vector2d& p : things)
+            d.click(p.x(), p.y());
+        d.click(text.x(), text.y());
+        auto* box = d.window->findChild<QLineEdit*>("sketchSize");
+        ASSERT_TRUE(box->isVisible()) << typed;
+        box->selectAll();
+        QTest::keyClicks(box, typed);
+        QTest::keyClick(box, Qt::Key_Return);
+        EXPECT_FALSE(box->isVisible()) << typed << ": "
+            << d.window->findChild<QLabel*>("sketchMessage")->text().toStdString();
+        key(Qt::Key_Escape);
+    };
+    const auto name = [&](const char* side) {  // of what is selected
+        auto* box = d.window->findChild<QComboBox*>("sketchSide");
+        ASSERT_NE(box, nullptr) << side;
+        box->setFocus();
+        box->lineEdit()->selectAll();
+        QTest::keyClicks(box->lineEdit(), side);
+        QTest::keyClick(box->lineEdit(), Qt::Key_Return);
+    };
+    const auto side = [&](const Vector2d& on, const char* called) {
+        key(Qt::Key_S);
+        key(Qt::Key_Escape);
+        d.click(on.x(), on.y());
+        name(called);
+    };
+
+    // The inlet around the origin, and room around it.
+    key(Qt::Key_C);
+    d.click(0.0, 0.0);
+    QTest::mouseMove(d.view, d.at(0.1, 0.05));
+    QTest::keyClicks(d.view, "0.14");
+    key(Qt::Key_Return);
+    key(Qt::Key_Home);
+    for (int k = 0; k < 40 && d.at(0.0, -0.5).y() > d.view->height(); ++k)
+    {
+        const QPointF middle(0.5 * d.view->width(), 0.5 * d.view->height());
+        QWheelEvent   turn(middle, d.view->mapToGlobal(middle), {}, {0, -120}, Qt::NoButton, {},
+                           Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(d.view, &turn);
+    }
+    side({0.07, 0.0}, "inlet");
+
+    // One blade, even about a line through the axis, and its copies.
+    key(Qt::Key_L);
+    d.click(0.0, 0.0);
+    d.click(0.0, 0.3);
+    key(Qt::Key_Escape);
+    key(Qt::Key_S);
+    d.click(0.0, 0.25);
+    press("sketch:construction:do");
+    key(Qt::Key_R);
+    d.click(-0.05, 0.1);
+    d.click(0.05, 0.2);
+    pick({-0.05, 0.1}, {0.05, 0.1});
+    d.click(0.0, 0.28, Qt::ShiftModifier);
+    press("rule:symmetric");
+    const auto axle = [&](CurveId id) { return d.sketch().point(d.sketch().curve(id).centre); };
+    pick({0.05, 0.13}, {-0.05, 0.13});
+    d.click(-0.028, 0.1, Qt::ShiftModifier);
+    d.click(0.028, 0.2, Qt::ShiftModifier);
+    EXPECT_EQ(d.window->sketch().selection().curves.size(), 4U);
+    name("blade");
+    size({{0.0, 0.0}, {0.03, 0.1}}, {0.15, 0.05}, "blade_in = 0.1");
+    size({{0.05, 0.15}}, {0.12, 0.15}, "blade_length = 0.1");
+    size({{0.03, 0.2}}, {0.03, 0.23}, "thickness = 0.01");
+
+    // The housing, roughly.
+    key(Qt::Key_L);
+    d.click(0.2, -0.15);
+    d.click(0.3, -0.15);
+    d.click(0.3, -0.4);
+    d.click(-0.05, -0.4);
+    key(Qt::Key_Escape);
+    const auto arc = [&](const Vector2d& a, const Vector2d& b, const Vector2d& through) {
+        key(Qt::Key_A);
+        for (const Vector2d& p : {a, b, through})
+            d.click(p.x(), p.y());
+        key(Qt::Key_Escape);
+        return d.sketch().curves().rbegin()->first;
+    };
+    const CurveId large  = arc({-0.05, -0.4}, {-0.05, 0.35}, {-0.425, -0.025});
+    const CurveId middle = arc({-0.05, 0.35}, {0.3, 0.0}, {0.1975, 0.2475});
+    const CurveId small  = arc({0.3, 0.0}, {0.2, -0.15}, {0.278, -0.081});
+    const auto on = [&](CurveId id, double degrees) {
+        const double angle = degrees * std::numbers::pi / 180.0;
+        return Vector2d(axle(id) + d.sketch().radius(id) * Vector2d(std::cos(angle), std::sin(angle)));
+    };
+    size({on(large, 180.0)}, {-0.5, 0.1}, "0.35");
+    size({on(middle, 60.0)}, {0.3, 0.3}, "0.33");
+    size({on(small, -15.0)}, {0.4, -0.05}, "0.25");
+    // The centres of the arcs lie level with each other and with the axis.
+    pick(axle(small), axle(middle));
+    press("rule:horizontal");
+    pick(axle(middle), axle(large));
+    press("rule:vertical");
+    pick(axle(middle), {0.0, 0.0});
+    press("rule:horizontal");
+    const auto corner = [&](double x, double y) {  // the nearest corner of the housing
+        Vector2d best(1e3, 1e3);
+        for (const auto& [id, c] : d.sketch().curves())
+            if (c.side == "wall" && !c.construction && c.kind == SketchCurve::Kind::LINE)
+                for (const PointId end : {c.start, c.end})
+                    if ((d.sketch().point(end) - Vector2d(x, y)).norm() < (best - Vector2d(x, y)).norm())
+                        best = d.sketch().point(end);
+        return best;
+    };
+    size({axle(middle), {0.0, 0.0}}, {-0.02, 0.05}, "offset = 0.05");
+    const auto half = [](const Vector2d& p, const Vector2d& q) { return Vector2d(0.5 * (p + q)); };
+    size({half(corner(0.3, -0.15), corner(0.3, -0.4)) + Vector2d(0.0, 0.03)}, {0.4, -0.3}, "outlet = 0.23");
+    size({{0.0, 0.0}, corner(0.3, -0.4)}, {0.15, -0.45}, "reach = 0.25");
+    side(half(corner(0.3, -0.15), corner(0.3, -0.4)) + Vector2d(0.0, 0.03), "outlet");
+
+    // Eleven blades.
+    pick({-0.005, 0.17}, {0.0, 0.0});
+    press("sketch:copies:do");
+    auto* count = d.window->findChild<QLineEdit*>("copies:0");
+    ASSERT_NE(count, nullptr);
+    count->selectAll();
+    QTest::keyClicks(count, "11");
+    QTest::keyClick(count, Qt::Key_Return);
+    const ::Drawing drawn   = d.sketch().drawing();
+    const ::Drawing shipped = Sketch::read(std::filesystem::path(casesRoot().toStdString() + "/fan/fan.sketch")).drawing();
+    ASSERT_EQ(drawn.holes().size(), shipped.holes().size());
+    const auto areaOf = [](const auto& outline) { return std::abs(::Drawing::area(outline)); };
+    const auto holes  = [&](const ::Drawing& drawing) {
+        double all = 0.0;
+        for (const auto& hole : drawing.holes())
+            all += areaOf(hole);
+        return all;
+    };
+    EXPECT_NEAR(areaOf(drawn.outline()), areaOf(shipped.outline()), 1e-9);
+    EXPECT_NEAR(holes(drawn), holes(shipped), 1e-9);
+    EXPECT_EQ(d.window->sketch().freedom(), 1) << "the length of the line through the axis";
+    ASSERT_TRUE(d.window->sketch().renameSide("wall", "housing"));
+    ASSERT_TRUE(d.window->finishSketch());
+    for (const auto& [setting, value] : std::initializer_list<std::pair<const char*, const char*>>{
+             {"bc.inlet.type", "PRESSURE_INLET"}, {"bc.housing.type", "WALL"},
+             {"bc.blade.type", "WALL"}, {"rotor.speed", "300"}, {"rotor.radius", "0.21"},
+             {"rotor.inner_radius", "0.09"}, {"rotor.cell", "0.01"}, {"mesh.cell", "0.018"},
+             {"mesh.wall_cell", "4e-6"}, {"solver.alpha_u", "0.5"}, {"solver.alpha_p", "0.2"}})
+        d.window->setSetting(setting, value);
+    runSteps(*d.window, 2);
+    EXPECT_FALSE(d.window->isRunning());
+    EXPECT_EQ(d.window->stage(), Stage::SOLVE);
 }

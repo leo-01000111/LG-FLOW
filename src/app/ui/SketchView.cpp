@@ -32,6 +32,7 @@ constexpr double MIN_GRID    = 14.0;  ///< Between grid lines [px].
 constexpr double MARGIN      = 90.0;  ///< Around the sketch when all of it is shown [px].
 constexpr double DEGREES     = 180.0 / std::numbers::pi;
 constexpr double WHOLE       = 1e-12;
+constexpr const char* NEW_SIDE = "wall";  ///< Of everything drawn, until it gets a name.
 
 double cross(const Vector2d& a, const Vector2d& b) { return a.x() * b.y() - a.y() * b.x(); }
 
@@ -104,8 +105,6 @@ void SketchView::setTool(SketchTool tool)
     say();
     update();
 }
-
-void SketchView::setSide(const QString& side) { m_side = side; }
 
 void SketchView::setRulesShown(bool on)
 {
@@ -344,7 +343,7 @@ std::optional<RuleId> SketchView::ruleAt(const QPointF& pixel) const
 SketchView::Snap SketchView::snapAt(const QPointF& pixel, const Snap* from) const
 {
     const Sketch& s = m_editor.sketch();
-    Snap          snap{.place = placeOf(pixel)};
+    Snap          snap{.place = placeOf(pixel), .cursor = placeOf(pixel)};
     if (QGuiApplication::keyboardModifiers() & Qt::ControlModifier)
         return snap;
     if (const auto point = pointAt(pixel))
@@ -359,7 +358,7 @@ SketchView::Snap SketchView::snapAt(const QPointF& pixel, const Snap* from) cons
             const Vector2d half = 0.5 * (s.point(c.start) + s.point(c.end));
             if (length(pixelOf(half) - pixel) < POINT_REACH
                 && pixels((s.point(c.end) - s.point(c.start)).norm()) > 4.0 * POINT_REACH)
-                return {.place = half, .curve = id, .middle = true};
+                return {.place = half, .cursor = snap.cursor, .curve = id, .middle = true};
         }
     if (const auto curve = curveAt(pixel))
     {
@@ -484,7 +483,7 @@ void SketchView::clickLine(const Snap& snap)
     const bool drawn = m_editor.change([&](Sketch& s) {
         const PointId start = pointFor(s, from);
         end                 = pointFor(s, snap);
-        const CurveId line  = s.addLine(start, end, m_side.toStdString());
+        const CurveId line  = s.addLine(start, end, NEW_SIDE);
         if (snap.horizontal || snap.vertical)
             static_cast<void>(s.add({.kind   = snap.horizontal ? Kind::HORIZONTAL : Kind::VERTICAL,
                                      .curves = {line}}));
@@ -520,31 +519,44 @@ std::optional<DrawnCurve> SketchView::pendingArc(const Snap& through, CurveId* t
             angle += 2.0 * std::numbers::pi;
         if (left && angle > 0.0)
             angle -= 2.0 * std::numbers::pi;
-        return DrawnCurve{a, b, centre, angle, m_side.toStdString()};
+        return DrawnCurve{a, b, centre, angle, NEW_SIDE};
     };
     const bool left = cross(chord, p - a) > 0.0;
-    // An arc that goes on smoothly from a line, if the cursor is near it.
-    for (const PointId joint : {m_places[0].point.value_or(Sketch::ORIGIN),
-                                m_places[1].point.value_or(Sketch::ORIGIN)})
+    // An arc that goes on smoothly from a line or an arc, if the cursor is near it. The grid must not
+    // pull the cursor away from there.
+    const Vector2d            near  = through.point || through.curve ? p : through.cursor;
+    double                    least = POINT_REACH;
+    std::optional<DrawnCurve> smooth;
+    for (const std::size_t k : {std::size_t{0}, std::size_t{1}})
+    {
+        const std::optional<PointId> joint = m_places[k].point;
+        if (!joint)
+            continue;
         for (const auto& [id, c] : s.curves())
         {
-            if (joint == Sketch::ORIGIN || c.kind != Curve::LINE || c.construction || !uses(c, joint))
+            if (c.construction || c.kind == Curve::CIRCLE || (c.start != *joint && c.end != *joint))
                 continue;
-            const Vector2d at = s.point(joint), other = joint == m_places[0].point ? b : a;
-            const Vector2d d  = (s.point(c.end) - s.point(c.start)).normalized();
-            const Vector2d n(-d.y(), d.x());
+            const Vector2d at = s.point(*joint), other = k == 0 ? b : a;
+            const Vector2d d  = c.kind == Curve::LINE ? Vector2d(s.point(c.end) - s.point(c.start))
+                                                      : Vector2d(at - s.point(c.centre));
+            // Towards the centre: across a line, along the radius of an arc.
+            const Vector2d n  = (c.kind == Curve::LINE ? Vector2d(-d.y(), d.x()) : d).normalized();
             const double   up = 2.0 * n.dot(other - at);
             if (std::abs(up) < 1e-9 * chord.norm())
                 continue;
             const Vector2d centre = at + (other - at).squaredNorm() / up * n;
-            const double   r      = (at - centre).norm();
-            if (pixels(std::abs((p - centre).norm() - r)) < POINT_REACH)
+            const double   away   = pixels(std::abs((near - centre).norm() - (at - centre).norm()));
+            if (away < least)
             {
+                least  = away;
+                smooth = arc(centre, cross(chord, near - a) > 0.0);
                 if (tangent)
                     *tangent = id;
-                return arc(centre, left);
             }
         }
+    }
+    if (smooth)
+        return smooth;
     const double twice = 2.0 * cross(chord, p - a);
     if (std::abs(twice) < 1e-4 * chord.squaredNorm())
         return std::nullopt;
@@ -572,7 +584,7 @@ void SketchView::clickArc(const Snap& snap)
         PointId start = pointFor(s, places[0]), end = pointFor(s, places[1]);
         if (arc->angle < 0.0)
             std::swap(start, end);
-        const CurveId id = s.addArc(s.addPoint(arc->centre), start, end, m_side.toStdString());
+        const CurveId id = s.addArc(s.addPoint(arc->centre), start, end, NEW_SIDE);
         if (tangent != CurveId{})
             static_cast<void>(s.add({.kind = Kind::TANGENT, .curves = {tangent, id}}));
         return SketchChange::DONE;
@@ -593,7 +605,7 @@ void SketchView::clickCircle(const Snap& snap, const QString& size)
         return;
     m_editor.change([&](Sketch& s) {
         const CurveId id = s.addCircle(pointFor(s, centre), std::max(r, 1.0 / m_scale),
-                                       m_side.toStdString());
+                                       NEW_SIDE);
         if (!size.isEmpty())
             return s.add({.kind = Kind::DIAMETER, .curves = {id}, .size = size.toStdString()});
         if (snap.point || snap.curve)
@@ -625,7 +637,7 @@ void SketchView::clickRectangle(const Snap& snap, const QString& width, const QS
                 to.place[k] = from.place[k] + tiny;
     }
     m_editor.change([&](Sketch& s) {
-        const std::vector<CurveId> lines = s.addRectangle(from.place, to.place, m_side.toStdString());
+        const std::vector<CurveId> lines = s.addRectangle(from.place, to.place, NEW_SIDE);
         for (const Snap& corner : {from, to})
         {
             if (!corner.point && !corner.curve)
