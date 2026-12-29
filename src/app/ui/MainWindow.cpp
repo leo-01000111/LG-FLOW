@@ -652,6 +652,7 @@ void MainWindow::updateSelection()
         }
         else
             m_centre->setSelection(object.id == "shape" ? object.id
+                                   : object.id.startsWith("sheet:") ? m_document.objectName(object)
                                    : object.id == "mesh" ? m_cellSide : QString(),
                                    object.id == "mesh" ? m_cellSide : QString());
     }
@@ -694,7 +695,7 @@ void MainWindow::updateStatus()
                                    .arg(seconds % 60, 2, 10, QChar('0')));
     const bool meshOk = m_document.value("=cells") != "–";
     QString mesh = m_document.value("mesh.Nx") + " × " + m_document.value("mesh.Ny");
-    if (m_document.usesMeshFile())
+    if (m_document.hasFreeMesh())
         mesh = m_document.value("=cells");
     else if (m_document.is3D())
         mesh += " × " + m_document.value("mesh.Nz");
@@ -756,7 +757,7 @@ void MainWindow::updateStages(bool stale)
     if (m_snapshot && m_snapshot->meshCells > 0 && !stale
         && (m_snapshot->meshEdges || m_document.hasShape()))
         mesh = QLocale(QLocale::English).toString(m_snapshot->meshCells) + " cells";
-    else if (m_document.usesMeshFile())
+    else if (m_document.hasFreeMesh())
         mesh = m_document.value("=cells") + " cells";
     std::array<int, STAGES.size()> toFix{};
     for (const Problem& problem : m_document.problems())

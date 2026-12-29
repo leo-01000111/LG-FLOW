@@ -84,7 +84,7 @@ void MainWindow::startRun()
         if (!s.view && m_document.isEdited(s.key))
             m_pending.changes << s.key + " = " + m_document.value(s.key);
     m_pending.mesh = QString("%1 × %2").arg(request.nx).arg(request.ny);
-    if (m_document.usesMeshFile())
+    if (m_document.hasFreeMesh())
         m_pending.mesh = m_document.value("=cells") + " cells";
     else if (m_document.is3D())
         m_pending.mesh += " × " + m_document.value("mesh.Nz");

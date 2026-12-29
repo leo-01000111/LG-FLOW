@@ -28,7 +28,8 @@ bool only3D(const Setting& s)
 /// Keys read by the NavierStokesSolver constructor or initialize().
 bool readBySolver(const Setting& s)
 {
-    return !s.view && !s.key.startsWith("mesh.region.") && s.type != SettingType::DERIVED && s.key != "case.title"
+    return !s.view && !s.key.startsWith("mesh.region.") && !s.key.startsWith("sheet.")
+           && s.type != SettingType::DERIVED && s.key != "case.title"
            && s.key != "output.dir" && s.key != "solver.max_iter" && !onlyUnstructured(s) && !only3D(s);
 }
 

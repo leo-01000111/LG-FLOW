@@ -214,6 +214,9 @@ public:
     /** @brief True if the case solves for the temperature. */
     [[nodiscard]] bool hasHeat() const;
 
+    /** @brief True for a mesh whose cells do not lie in a grid: from a file, or around thin surfaces. */
+    [[nodiscard]] bool hasFreeMesh() const;
+
 private:
     [[nodiscard]] double number(const QString& key) const;
     /// The value of a choice as shown.
@@ -234,8 +237,11 @@ private:
     [[nodiscard]] std::vector<QString> sides() const;
     /// Path of a file named in the case, which may lie beside it.
     [[nodiscard]] QString resolved(const QString& file) const;
-    /// Reads the STL file of a 3D case if anything about the solid has changed.
+    /// True for the side that a thin surface becomes.
+    [[nodiscard]] bool isSheet(const QString& side) const;
+    /// Reads the STL file or the thin surfaces of a 3D case if anything about them has changed.
     void refreshSolid();
+    void refreshSheets(const Config& config);
     /// True if a key changes the mesh file or the solid.
     [[nodiscard]] static bool movesSurface(const QString& key);
 
@@ -278,6 +284,8 @@ private:
         QString                              stamp;    ///< File and settings; empty if none.
         QString                              problem;  ///< Why it cannot be used.
         std::shared_ptr<const VolumeSurface> surface;  ///< With the box around it.
+        std::vector<QString>                 sheets;   ///< Names of the thin surfaces.
+        std::map<QString, double>            lengths;  ///< Of the thin surfaces [m].
     };
     Solid m_solid;
 };

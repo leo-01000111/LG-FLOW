@@ -4,6 +4,8 @@
 #include "io/GmshReader.hpp"
 #include "mesh/FineRegion.hpp"
 #include "mesh/ShapeMesher.hpp"
+#include "mesh/Sheet.hpp"
+#include "mesh/SheetMesher.hpp"
 #include "mesh/SolidMesher.hpp"
 #include "mesh/VolumeMesh.hpp"
 #include "sketch/Sketch.hpp"
@@ -13,6 +15,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QLocale>
 #include <QSaveFile>
 
 #include <algorithm>
@@ -27,6 +30,7 @@ namespace
 /// Cell size along a side; its name follows.
 const QString SIDE_CELL = "mesh.cell.";
 const QString REGION    = "mesh.region.";
+const QString SHEET     = "sheet.";
 
 /// "inlet" for "bc.inlet.type"; empty for other keys.
 QString sideOf(const QString& key)
@@ -155,7 +159,7 @@ std::vector<std::reference_wrapper<const SettingObject>> CaseDocument::objects()
 {
     std::vector<std::reference_wrapper<const SettingObject>> all;
     const auto addPatches = [&] {
-        for (const QString& name : m_mesh.patches)
+        for (const QString& name : usesMeshFile() ? m_mesh.patches : m_solid.sheets)
             if (std::ranges::none_of(SettingsTable::objects(), [&](const SettingObject& object) {
                     return object.side == name;
                 }))
@@ -214,19 +218,49 @@ QString CaseDocument::defaultValue(const Setting& setting) const
                    : QString("0.025");
     if (setting.key == "rotor.cell" || setting.key.startsWith(SIDE_CELL))
         return value("mesh.cell");
+    // The normal size of the cells in 3D, as in SolidMesher.
+    const auto coarse = [this] {
+        return std::min({number("mesh.Lx") / std::max(number("mesh.Nx"), 1.0),
+                         number("mesh.Ly") / std::max(number("mesh.Ny"), 1.0),
+                         number("mesh.Lz") / std::max(number("mesh.Nz"), 1.0)});
+    };
+    if (setting.key.startsWith(SHEET) && setting.key.endsWith(".cell"))
+    {
+        const auto length = m_solid.lengths.find(value(setting.key.chopped(4) + "name").trimmed());
+        return QString::number(length == m_solid.lengths.end()
+                                   ? coarse()
+                                   : std::min(coarse(), length->second / Sheet::DEFAULT_CELLS),
+                               'g', 4);
+    }
+    if (isSheet(sideOf(setting.key)) && setting.key.endsWith(".type"))
+        return "WALL";
     if (setting.key.startsWith(REGION) && setting.type == SettingType::REAL)
     {
         // As in FineRegion.
-        const PlaneMesh*      mesh = m_mesh.plane.get();
-        const Eigen::Vector2d size = mesh ? Eigen::Vector2d(mesh->lx(), mesh->ly()) : Eigen::Vector2d(1.0, 1.0);
-        const Eigen::Vector2d middle = 0.5 * size + (mesh ? mesh->origin() : Eigen::Vector2d(0.0, 0.0));
+        const PlaneMesh* mesh = m_mesh.plane.get();
+        Eigen::Vector3d  size = Eigen::Vector3d::Ones(), middle = 0.5 * size;
+        double           cell = value("mesh.cell").toDouble();
+        if (mesh)
+        {
+            size.head<2>()   = Eigen::Vector2d(mesh->lx(), mesh->ly());
+            middle.head<2>() = 0.5 * size.head<2>() + mesh->origin();
+        }
+        else if (is3D())
+        {
+            size   = {number("mesh.Lx"), number("mesh.Ly"), number("mesh.Lz")};
+            middle = 0.5 * size;
+            cell   = coarse();
+        }
+        const double smallest = is3D() ? size.minCoeff() : size.head<2>().minCoeff();
         const QString         name   = setting.key.section('.', 3);
         const double          number = name == "x"        ? middle.x()
                                        : name == "y"      ? middle.y()
+                                       : name == "z"      ? middle.z()
                                        : name == "width"  ? 0.5 * size.x()
                                        : name == "height" ? 0.5 * size.y()
-                                       : name == "radius" ? 0.25 * size.minCoeff()
-                                                          : 0.5 * value("mesh.cell").toDouble();
+                                       : name == "depth"  ? 0.5 * size.z()
+                                       : name == "radius" ? 0.25 * smallest
+                                                          : 0.5 * cell;
         return QString::number(std::abs(number) < 1e-9 * size.maxCoeff() ? 0.0 : number, 'g', 4);
     }
     if (setting.key.endsWith(".thermal"))
@@ -307,6 +341,8 @@ bool CaseDocument::usesMeshFile() const
 {
     return !value("mesh.file").trimmed().isEmpty() && (is3D() || !namesShape());
 }
+
+bool CaseDocument::hasFreeMesh() const { return usesMeshFile() || !m_solid.sheets.empty(); }
 
 QString CaseDocument::resolved(const QString& file) const
 {
@@ -451,22 +487,43 @@ bool CaseDocument::movesSurface(const QString& key)
 {
     return key == "mesh.cell" || key.startsWith(SIDE_CELL) || key.startsWith(REGION)
            || key.startsWith("rotor.") || key == "mesh.file" || key == "mesh.dimensions"
-           || key.startsWith("mesh.L") || key.startsWith("shape.");
+           || key.startsWith("mesh.L") || key.startsWith("shape.") || key.startsWith(SHEET);
 }
 
 bool CaseDocument::offers(const Setting& setting, const QString& choice) const
 {
     if (setting.key == "shape.type" && choice != "none")
         return is3D() == (choice == "stl");
+    if (setting.key.startsWith(REGION) && (choice == "circle" || choice == "sphere"))
+        return is3D() == (choice == "sphere");
+    if (setting.key.startsWith("bc.") && setting.key.endsWith(".type"))
+    {
+        const bool fan = choice.compare("fan", Qt::CaseInsensitive) == 0;
+        return isSheet(sideOf(setting.key)) ? fan || choice.compare("wall", Qt::CaseInsensitive) == 0
+                                            : !fan;
+    }
     return !is3D() || setting.key != "bc.shape.thermal" || choice != "solid";
 }
 
 void CaseDocument::refreshSolid()
 {
+    m_solid.sheets.clear();
+    if (is3D() && !usesMeshFile())
+        for (int k = 1; k <= Sheet::MAX_COUNT; ++k)
+            if (const QString prefix = SHEET + QString::number(k) + ".",
+                name = value(prefix + "name").trimmed();
+                !value(prefix + "file").trimmed().isEmpty() && !name.isEmpty()
+                && std::ranges::find(m_solid.sheets, name) == m_solid.sheets.end())
+                m_solid.sheets.push_back(name);
     const Config config = toConfig();
-    if (!is3D() || usesMeshFile() || !ShapeMesher::hasShape(config))
+    if (!is3D() || usesMeshFile() || (!ShapeMesher::hasShape(config) && !Sheet::any(config)))
     {
         m_solid = {};
+        return;
+    }
+    if (Sheet::any(config))
+    {
+        refreshSheets(config);
         return;
     }
     const QFileInfo file(resolved(value("shape.file").trimmed()));
@@ -496,6 +553,55 @@ void CaseDocument::refreshSolid()
                                     ? message.mid(13, 1).toUpper() + message.mid(14) + "."
                                     : message;
     }
+}
+
+void CaseDocument::refreshSheets(const Config& config)
+{
+    QString stamp;
+    for (const auto& [key, text] : keysFrom({SHEET, "mesh.L"}))
+        stamp += key + "=" + text + "|";
+    for (int k = 1; k <= Sheet::MAX_COUNT; ++k)
+        if (const QFileInfo file(fileOf(SHEET + QString::number(k) + ".file")); file.isFile())
+            stamp += QString("%1|%2|").arg(file.size()).arg(file.lastModified().toMSecsSinceEpoch());
+    if (stamp == m_solid.stamp)
+        return;
+    m_solid.stamp = stamp;
+    m_solid.problem.clear();
+    m_solid.surface.reset();
+    m_solid.lengths.clear();
+    try
+    {
+        auto surface = std::make_shared<VolumeSurface>(VolumeSurface::box(
+            {number("mesh.Lx"), number("mesh.Ly"), number("mesh.Lz")}));
+        for (const Sheet& sheet : Sheet::read(config, number("mesh.Lx")))
+        {
+            // Any triangles will do to show it.
+            const UnstructuredMesh          flat = drawingMesh(sheet.drawing, Config{});
+            std::vector<Eigen::Vector3d>    points;
+            std::vector<std::array<int, 3>> triangles;
+            for (int n = 0; n < flat.numNodes(); ++n)
+                points.push_back(sheet.place(flat.position(NodeId{n})));
+            for (int c = 0; c < flat.numCells(); ++c)
+            {
+                const std::vector<NodeId>& nodes = flat.cell(CellId{c}).nodes;
+                for (std::size_t k = 2; k < nodes.size(); ++k)
+                    triangles.push_back({toInt(nodes[0]), toInt(nodes[k - 1]), toInt(nodes[k])});
+            }
+            surface->addBody(sheet.name, points, triangles);
+            m_solid.lengths[QString::fromStdString(sheet.name)] = sheet.length;
+        }
+        m_solid.surface = std::move(surface);
+    }
+    catch (const std::exception& e)
+    {
+        const QString message = QString::fromStdString(e.what()).section(": ", 1);
+        m_solid.problem       = message.left(1).toUpper() + message.mid(1) + ".";
+    }
+}
+
+bool CaseDocument::isSheet(const QString& side) const
+{
+    return !side.isEmpty() && std::ranges::find(m_solid.sheets, side) != m_solid.sheets.end();
 }
 
 int CaseDocument::meshFileCells() const
@@ -604,6 +710,7 @@ std::vector<QString> CaseDocument::sides() const
     std::vector<QString> names{"left", "right", "bottom", "top"};
     if (is3D())
         names.insert(names.end(), {"back", "front"});
+    names.insert(names.end(), m_solid.sheets.begin(), m_solid.sheets.end());
     return names;
 }
 
@@ -615,6 +722,15 @@ bool CaseDocument::isShown(const SettingObject& object) const
         return is3D();
     if (object.id == "shape")
         return !usesMeshFile();
+    if (object.id.startsWith("sheet:"))
+    {
+        // One more than there are.
+        const int  k     = object.id.mid(6).toInt();
+        const auto given = [this](int n) {
+            return !value(SHEET + QString::number(n) + ".file").trimmed().isEmpty();
+        };
+        return is3D() && !usesMeshFile() && (k == 1 || given(k) || given(k - 1));
+    }
     if (object.id == "rotor")
         return !is3D() && (usesMeshFile() || hasRotor());
     return !is3D() || object.id != "section";  // a line in a plane
@@ -635,17 +751,23 @@ bool CaseDocument::isVisible(const Setting& setting) const
         return false;
     if (setting.key == "mesh.cell" || setting.key.startsWith(SIDE_CELL))
         return usesMeshFile() && m_mesh.drawing;
+    if (setting.key.startsWith(SHEET))
+        return setting.key.endsWith(".file")
+               || !value(setting.key.section('.', 0, 1) + ".file").trimmed().isEmpty();
     if (setting.key.startsWith(REGION))
     {
-        if (!usesDrawing())
+        if (!usesDrawing() && m_solid.sheets.empty())
             return false;
         const auto shapeOf = [this](int k) { return value(REGION + QString::number(k) + ".shape"); };
         const int     k     = setting.key.section('.', 2, 2).toInt();
         const QString shape = shapeOf(k), name = setting.key.section('.', 3);
         if (name == "shape")  // one more than there are
             return k == 1 || shape != "none" || shapeOf(k - 1) != "none";
-        return shape != "none" && (shape == "circle" || name != "radius")
-               && (shape == "box" || (name != "width" && name != "height"));
+        if ((name == "z" || name == "depth") && !is3D())
+            return false;
+        const bool round = shape == "circle" || shape == "sphere";
+        return shape != "none" && (round || name != "radius")
+               && (shape == "box" || (name != "width" && name != "height" && name != "depth"));
     }
     if (setting.key == "=angle")
         return m_mesh.plane != nullptr;
@@ -702,7 +824,7 @@ bool CaseDocument::isVisible(const Setting& setting) const
     if (setting.key.startsWith("turbulence."))
         return isTurbulent();
     if (setting.key == "mesh.wall_cell")
-        return usesUnstructured();
+        return usesUnstructured() && m_solid.sheets.empty();
     if (setting.key.startsWith("solid."))
     {
         const bool transient =
@@ -736,6 +858,10 @@ bool CaseDocument::isVisible(const Setting& setting) const
     if (setting.key.startsWith("solver.max_cfl")
         || setting.key == "solver.pressure_corrections_per_step")
         return !unstructured;
+    const bool isFan =
+        isSheet(side) && value("bc." + side + ".type").compare("fan", Qt::CaseInsensitive) == 0;
+    if (setting.key.endsWith(".pressure_jump"))
+        return isFan;
     const bool pressure = setting.key.startsWith("bc.") && setting.key.endsWith(".pressure");
     if (!vx && !vy && !vz && !pressure)
         return true;
@@ -833,6 +959,19 @@ QString CaseDocument::problem(const Setting& setting) const
             return "Give at least one wall or inlet a temperature. Otherwise a steady run has "
                    "no answer.";
     }
+    if (setting.key.startsWith(SHEET) && setting.key.endsWith(".file"))
+    {
+        const bool last = QString("%1%2.file").arg(SHEET).arg(m_solid.sheets.size()) == setting.key;
+        if (current.trimmed().isEmpty())
+            return {};
+        if (!QFileInfo(fileOf(setting.key)).isFile())
+            return "There is no such file, here or beside the case.";
+        if (!ShapeMesher::isAvailable())
+            return "This build has no mesh generator, so it cannot run cases with thin surfaces.";
+        return last ? m_solid.problem : QString();
+    }
+    if (setting.key == "shape.type" && hasShape && !m_solid.sheets.empty())
+        return "A solid does not work together with thin surfaces yet.";
     if (setting.key == "shape.type" && hasShape)
     {
         if (!ShapeMesher::isAvailable())
@@ -852,7 +991,7 @@ QString CaseDocument::problem(const Setting& setting) const
         }
     }
     if ((is3D() || usesMeshFile()) && setting.key.startsWith("bc.")
-        && setting.key.endsWith(".type"))
+        && setting.key.endsWith(".type") && !isSheet(sideOf(setting.key)))
     {
         if (!parseType(current) && (is3D() || setting.key != "bc.shape.type"))
             return is3D() ? "Choose what this side is. In 3D every side needs a type."
@@ -894,7 +1033,8 @@ bool CaseDocument::isDriven() const
         if (s.key.endsWith(".profile") && isVisible(s) && !value(s.key).trimmed().isEmpty())
             return true;
     for (const Setting& s : settings())
-        if (s.key.startsWith("bc.") && (s.key.contains(".value_") || s.key.endsWith(".pressure"))
+        if (s.key.startsWith("bc.") && (s.key.contains(".value_") || s.key.endsWith(".pressure")
+                                        || s.key.endsWith(".pressure_jump"))
             && isVisible(s) && std::abs(value(s.key).toDouble()) > 0.0)
             return true;
     return false;
@@ -954,6 +1094,11 @@ QString CaseDocument::label(const Setting& setting) const
 
 QString CaseDocument::objectName(const SettingObject& object) const
 {
+    if (object.id.startsWith("sheet:"))
+    {
+        const QString prefix = SHEET + object.id.mid(6) + ".";
+        return value(prefix + "file").trimmed().isEmpty() ? object.name : value(prefix + "name");
+    }
     if (object.side.isEmpty())
         return object.name;
     if (object.id.startsWith("patch:"))
@@ -1001,7 +1146,9 @@ QString CaseDocument::sideSummary(const QString& side) const
     const double  speed  = std::hypot(number(prefix + "value_x"), number(prefix + "value_y"),
                                       is3D() ? number(prefix + "value_z") : 0.0);
     QString text = choiceLabel(prefix + "type");
-    if (type == BoundaryType::WALL && speed > 0.0)
+    if (isSheet(side) && !type)
+        text += ", " + value(prefix + "pressure_jump") + " Pa";
+    else if (type == BoundaryType::WALL && speed > 0.0)
         text = QString("Moving wall, %1 m/s").arg(speed, 0, 'g', 4);
     else if (const QString file = value(prefix + "profile").trimmed();
              type == BoundaryType::INLET && !is3D() && !file.isEmpty())
@@ -1041,8 +1188,15 @@ QString CaseDocument::summary(const SettingObject& object) const
     {
         if (usesMeshFile())
             return QFileInfo(value("mesh.file")).fileName() + ", " + value("=cells") + " cells";
+        if (hasFreeMesh())
+            return value("=cells") + " cells";
         return value("mesh.Nx") + " by " + value("mesh.Ny")
                + (is3D() ? " by " + value("mesh.Nz") : QString()) + " cells";
+    }
+    if (id.startsWith("sheet:"))
+    {
+        const QString file = value(SHEET + id.mid(6) + ".file").trimmed();
+        return file.isEmpty() ? QString("None") : QFileInfo(file).fileName();
     }
     if (id == "shape")
     {
@@ -1173,6 +1327,17 @@ QString CaseDocument::derived(const QString& key) const
         return "–";
     if (key == "=cells" && usesMeshFile())
         return QString::number(meshFileCells());
+    if (key == "=cells" && !m_solid.sheets.empty())
+    {
+        try
+        {
+            return "about " + QLocale::c().toString(expectedSheetCells(toConfig()), 'g', 2);
+        }
+        catch (const std::exception&)
+        {
+            return "–";
+        }
+    }
     if (key == "=cells")
         return QString::number(static_cast<qint64>(nx * ny * (is3D() ? number("mesh.Nz") : 1.0)));
     if (key == "=angle")
@@ -1298,6 +1463,8 @@ std::vector<QString> CaseDocument::fileKeys() const
     std::vector<QString> keys{"shape.file", "mesh.file"};
     for (const QString& side : sides())
         keys.push_back("bc." + side + ".profile");
+    for (int k = 1; k <= Sheet::MAX_COUNT; ++k)
+        keys.push_back(SHEET + QString::number(k) + ".file");
     return keys;
 }
 

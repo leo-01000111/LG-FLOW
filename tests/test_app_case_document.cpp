@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace
 {
@@ -643,4 +644,45 @@ TEST(CaseDocument, Section_DividedBySpeed_KnowsTheUnitOfEachQuantity)
     EXPECT_NEAR(document.section().divisor, 0.5 * 998.2 * 4.0, 1e-9);
     document.setValue("section.axis", "horizontal");
     EXPECT_NEAR(document.section().fileStart, -0.05, 1e-9);
+}
+
+TEST(CaseDocument, Sheets_DeltaWing_AreSidesThatCanBeFans)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/delta_wing/case.cfg");
+    const auto shown = [&](const char* key) {
+        const Setting* setting = document.find(key);
+        return setting && document.isVisible(*setting);
+    };
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_TRUE(document.hasFreeMesh());
+    EXPECT_TRUE(document.value("=cells").startsWith("about "));
+    EXPECT_TRUE(shown("bc.fan.pressure_jump"));
+    EXPECT_FALSE(shown("bc.fan.value_x"));
+    EXPECT_FALSE(shown("bc.wing.pressure_jump"));
+    EXPECT_TRUE(shown("sheet.3.file"));  // for one more
+    EXPECT_FALSE(shown("sheet.3.name"));
+    EXPECT_FALSE(shown("sheet.4.file"));
+    EXPECT_TRUE(shown("mesh.region.1.z"));
+    const Setting& fan = *document.find("bc.fan.type");
+    EXPECT_TRUE(document.offers(fan, "FAN"));
+    EXPECT_FALSE(document.offers(fan, "INLET"));
+    EXPECT_FALSE(document.offers(*document.find("bc.left.type"), "FAN"));
+    EXPECT_TRUE(document.toConfig().get<std::string>("sheet.1.file").ends_with(
+        "delta_wing/wing.draw"));
+
+    // Both are in the picture, where the wing is as long as it is tilted.
+    const auto surface = document.surface();
+    ASSERT_TRUE(surface);
+    ASSERT_TRUE(surface->find("wing"));
+    ASSERT_TRUE(surface->find("fan"));
+    EXPECT_NEAR(surface->characteristicSize(), 0.5 * std::cos(std::numbers::pi / 6.0), 1e-6);
+
+    document.setValue("bc.fan.type", "WALL");
+    EXPECT_FALSE(shown("bc.fan.pressure_jump"));
+    document.setValue("sheet.2.file", "missing.draw");
+    EXPECT_FALSE(document.problem(*document.find("sheet.2.file")).isEmpty());
+    document.setValue("sheet.2.file", "");
+    EXPECT_FALSE(shown("bc.fan.type"));
+    EXPECT_TRUE(document.problems().empty());
 }

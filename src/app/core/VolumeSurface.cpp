@@ -96,7 +96,9 @@ VolumeSurface::VolumeSurface(const VolumeMesh& mesh)
                 const VolumeFace& face = mesh.face(id);
                 outwards += face.area * face.normal.dot(face.centre - centre);
             }
-            side.kind = outwards < 0.0 ? Kind::BODY : Kind::SHELL;
+            // A flat wall without thickness faces both ways, and the two cancel.
+            const double sheet = FLAT_TOLERANCE * area * (m_high - m_low).norm();
+            side.kind          = outwards < sheet ? Kind::BODY : Kind::SHELL;
         }
         m_sides.push_back(std::move(side));
     }

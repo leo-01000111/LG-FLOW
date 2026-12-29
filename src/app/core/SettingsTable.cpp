@@ -2,10 +2,13 @@
 
 #include "core/FieldNames.hpp"
 #include "mesh/FineRegion.hpp"
+#include "mesh/Sheet.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <map>
+#include <tuple>
 
 namespace
 {
@@ -83,16 +86,19 @@ void addThermal(std::vector<Setting>& rows, const QString& side, const QString& 
                         "Heat into the fluid. Negative cools it."));
 }
 
-/// The condition of a side and what it has to do with heat.
-void addSide(std::vector<Setting>& rows, const QString& side, const QString& object)
+/// The condition of a side and what it has to do with heat. Only a surface in the domain, which has a
+/// name of its own, can be a fan.
+void addSide(std::vector<Setting>& rows, const QString& side, const QString& object, bool named = false)
 {
-    const std::vector<Choice> types{{"WALL", "Wall"},
+    std::vector<Choice> types{{"WALL", "Wall"},
                                     {"INLET", "Inlet"},
                                     {"PARABOLIC_INLET", "Parabolic inlet"},
                                     {"PRESSURE_INLET", "Pressure inlet"},
                                     {"OUTLET", "Outlet"},
                                     {"SYMMETRY", "Symmetry"},
                                     {"", "Not set"}};
+    if (named)
+        types.push_back({"FAN", "Fan"});
     const QString prefix = "bc." + side + ".";
     rows.push_back(choice(prefix + "type", object, "Condition", "Type", "", types,
                           "A wall holds the fluid at the wall speed. An inlet prescribes "
@@ -102,6 +108,12 @@ void addSide(std::vector<Setting>& rows, const QString& side, const QString& obj
                         -UNBOUNDED, UNBOUNDED, false,
                         "At a pressure inlet the total pressure: that of the fluid at rest, before "
                         "it comes in. At an outlet the static pressure."));
+    if (named)
+        rows.push_back(real(prefix + "pressure_jump", object, "Condition", "Pressure rise", "Pa", "0",
+                        -UNBOUNDED, UNBOUNDED, false,
+                        "By how much the pressure behind the fan is above that in front of it. Before "
+                        "the surface is turned, the fan blows to the right, up or to the front, "
+                        "whichever is across it. A negative rise blows the other way."));
     rows.push_back(text(prefix + "profile", object, "Condition", "Profile", "",
                         "A file with the speed at points along this inlet, in place of the speeds "
                         "below. Its first line names the columns: y (or x), speed, and if you have "
@@ -363,18 +375,47 @@ std::vector<Setting> buildSettings()
         rows.push_back(view(real(prefix + "high", "colours", field.title, "Highest", field.unit, "1",
                                  -UNBOUNDED, UNBOUNDED, false, "Value at the upper end.")));
     }
+    for (int k = 1; k <= Sheet::MAX_COUNT; ++k)
+    {
+        const QString prefix = QString("sheet.%1.").arg(k), object = QString("sheet:%1").arg(k);
+        rows.push_back(text(prefix + "file", object, "Surface", "Shape", "",
+                            "A drawing (.draw) or a sketch (.sketch) of the surface as seen from "
+                            "straight ahead. Clear it to remove the surface."));
+        rows.push_back(text(prefix + "name", object, "Surface", "Name", QString("sheet%1").arg(k),
+                            "Its side in the list of boundaries, where you choose whether it is a "
+                            "wall or a fan."));
+        rows.push_back(choice(prefix + "plane", object, "Position", "Drawn in", "xy",
+                              {{"xy", "x and y"}, {"xz", "x and z"}, {"yz", "y and z"}},
+                              "The directions in the domain in which the two axes of the drawing "
+                              "point, before it is turned."));
+        for (const char* axis : {"x", "y", "z"})
+            rows.push_back(real(prefix + axis, object, "Position", QString("Origin ") + axis, "m",
+                                "0", -UNBOUNDED, UNBOUNDED, false,
+                                "Where the origin of the drawing goes."));
+        for (const auto& [name, label, hint] :
+             {std::tuple{"angle_x", "Angle about x", "Before the other two."},
+              std::tuple{"angle_y", "Angle about y", "After the one about x."},
+              std::tuple{"angle", "Angle about z", "After the other two."}})
+            rows.push_back(real(prefix + name, object, "Position", label, "°", "0", -360.0, 360.0,
+                                false, QString("Turns it around the origin of the drawing. ") + hint));
+        rows.push_back(positive(prefix + "cell", object, "Mesh", "Cell size", "m", "",
+                                "Size of the cells on it. Away from it they grow back to the normal "
+                                "size."));
+    }
     for (int k = 1; k <= FineRegion::MAX_COUNT; ++k)
     {
         const QString prefix = QString("mesh.region.%1.").arg(k), title = QString("Fine region %1").arg(k);
         rows.push_back(choice(prefix + "shape", "mesh", title, "Shape", "none",
-                              {{"none", "None"}, {"box", "Box"}, {"circle", "Circle"}},
+                              {{"none", "None"}, {"box", "Box"}, {"circle", "Circle"},
+                               {"sphere", "Sphere"}},
                               "Smaller cells in a part of the domain, for example behind a body. Around it "
                               "the cells grow back to the normal size."));
-        for (const auto& [name, label] : {std::pair{"x", "Centre x"}, std::pair{"y", "Centre y"}})
+        for (const auto& [name, label] : {std::pair{"x", "Centre x"}, std::pair{"y", "Centre y"},
+                                          std::pair{"z", "Centre z"}})
             rows.push_back(real(prefix + name, "mesh", title, label, "m", "0", -UNBOUNDED, UNBOUNDED,
-                                false, "In the coordinates of the drawing."));
+                                false, "In the coordinates of the drawing, in 3D from the lower left back corner."));
         for (const auto& [name, label] : {std::pair{"width", "Width"}, std::pair{"height", "Height"},
-                                          std::pair{"radius", "Radius"}})
+                                          std::pair{"depth", "Depth"}, std::pair{"radius", "Radius"}})
             rows.push_back(positive(prefix + name, "mesh", title, label, "m", "",
                                     "It may reach out of the domain."));
         rows.push_back(positive(prefix + "cell", "mesh", title, "Cell size", "m", "",
@@ -389,9 +430,11 @@ std::vector<Setting> buildSettings()
 }
 }  // namespace
 
-const std::vector<SettingObject>& SettingsTable::objects()
+namespace
 {
-    static const std::vector<SettingObject> table{
+std::vector<SettingObject> buildObjects()
+{
+    std::vector<SettingObject> table{
         {"domain", "Geometry and mesh", "Domain", "The space filled with fluid.", "", "domain"},
         {"mesh", "Geometry and mesh", "Mesh", "The cells the flow is computed on.", "", "mesh"},
         {"shape", "Geometry and mesh", "Shape", "A solid body in the domain.", "", "shape"},
@@ -423,6 +466,18 @@ const std::vector<SettingObject>& SettingsTable::objects()
         {"export", "Results", "Export and report", "Files with the results. lgflow writes them when a run ends; here, use the buttons.", "",
          "table"},
     };
+    std::vector<SettingObject> sheets;
+    for (int k = 1; k <= Sheet::MAX_COUNT; ++k)
+        sheets.push_back({QString("sheet:%1").arg(k), "Geometry and mesh", "Thin surface",
+                          "A wall without thickness, such as a wing, or a fan.", "", "shape"});
+    table.insert(std::ranges::find(table, "fluid", &SettingObject::id), sheets.begin(), sheets.end());
+    return table;
+}
+}  // namespace
+
+const std::vector<SettingObject>& SettingsTable::objects()
+{
+    static const std::vector<SettingObject> table = buildObjects();
     return table;
 }
 
@@ -441,7 +496,7 @@ const SettingsTable::Patch& SettingsTable::patch(const QString& name)
         // A patch may be called like another tree entry, for example "shape".
         const QString id     = "patch:" + name;
         entry->second.object = {id, "Boundaries", name, "A side of the mesh file.", name, "shape"};
-        addSide(entry->second.settings, name, id);
+        addSide(entry->second.settings, name, id, true);
         entry->second.settings.push_back(
             real("mesh.cell." + name, "mesh", "Along sides", name, "m", "", 0.0, UNBOUNDED, true,
                  "Size of the cells along this side. Only a size below the one above makes a "

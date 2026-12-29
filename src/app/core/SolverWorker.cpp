@@ -171,6 +171,8 @@ void SolverWorker::run(const RunRequest& request)
                             result->eddy.push_back(model->inCell(CellId{c}) / model->molecular());
                     }
                     result->forces  = solver.wallForces();
+                    for (const FanResult& fan : solver.fans())
+                        snapshot.inflow.emplace_back(fan.name, fan.flow);
                     if (solver.heat())
                         snapshot.heat = solver.heat()->wallHeat();
                     if (solver.turbulence())
