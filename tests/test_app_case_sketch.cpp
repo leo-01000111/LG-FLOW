@@ -103,13 +103,17 @@ TEST(CaseSketch, SketchOf_Airfoil_HasAChordAndAnAngle)
     const double area   = definedArea(sketch);
     EXPECT_NEAR(area, 18.0 - 0.0817, 1e-3);  // the section of a NACA 0012 is 0.0817 c^2
     for (const auto& [id, rule] : std::map(sketch.rules()))
+    {
         if (rule.name == "angle")
         {
             EXPECT_NEAR(sketch.sizeOf(id), 0.0, 1e-9);
             EXPECT_EQ(sketch.setSize(id, "10"), SketchChange::DONE);
         }
         else if (rule.name == "chord")
+        {
             EXPECT_EQ(sketch.setSize(id, "2"), SketchChange::DONE);
+        }
+    }
     EXPECT_NEAR(definedArea(sketch), 18.0 - 4.0 * 0.0817, 4e-3);
     // The nose is higher than the tail, so the lift points up.
     const SketchCurve& wing = sketch.curves().rbegin()->second;
