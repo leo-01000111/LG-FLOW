@@ -1,0 +1,9 @@
+# Upper half of a pipe that widens suddenly at x = 0, from a radius of 0.0394 m to 0.0762 m.
+outline
+from -0.05 0
+line 1.5 0 axis
+line 1.5 0.0762 outlet
+line 0 0.0762 pipe
+line 0 0.0394 step
+line -0.05 0.0394 entry
+line -0.05 0 inlet

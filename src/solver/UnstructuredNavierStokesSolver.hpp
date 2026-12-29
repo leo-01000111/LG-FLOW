@@ -204,6 +204,8 @@ private:
     void initializeRotor();
     /// What carries momentum and turbulence through the faces: m_flux less that of the frame.
     [[nodiscard]] std::vector<double> relativeFlux() const;
+    /** @brief The velocity, and k and ε, of an inlet from `bc.NAME.profile`. */
+    void setProfile(int patch, const std::string& file);
     void setParabola(int patch, const Vector& mean);
     void updateBoundaryValues();
     void solveMomentum();
@@ -249,6 +251,7 @@ private:
     std::vector<Vector>        m_faceVelocity;   ///< At boundary faces.
     std::vector<double>                 m_facePressure;   ///< Static, at outlets and pressure inlets.
     std::vector<double>                 m_givenPressure;  ///< As in the case: static or total.
+    std::vector<double> m_inletK, m_inletEpsilon;  ///< Per face from profiles, NaN elsewhere.
     std::vector<double>                 m_flux;
     std::optional<RotatingZone>         m_rotor;
     bool                                m_axisymmetric{false};  ///< Around y = 0; areas per radian.

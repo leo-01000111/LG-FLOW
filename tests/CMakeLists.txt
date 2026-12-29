@@ -22,6 +22,8 @@ add_executable(lgflow_tests
     test_unstructured_field.cpp
     test_unstructured_solver.cpp
     test_eddy_viscosity.cpp
+    test_inlet_profile.cpp
+    test_k_epsilon.cpp
     test_k_omega_sst.cpp
     test_wall_distance.cpp
     test_parallel.cpp

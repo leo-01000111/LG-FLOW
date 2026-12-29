@@ -6,6 +6,7 @@
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "sketch/Sketch.hpp"
+#include "solver/InletProfile.hpp"
 #include "solver/TransportSolver.hpp"
 #include "solver/Turbulence.hpp"
 #include "utils/Parallel.hpp"
@@ -175,16 +176,19 @@ bool SimpleSolver<Dim>::isNeeded(const Config& config)
         return is3D;
     else
     {
+        bool profile       = false;
         bool pressureGiven = false;
         for (const char* side : {"left", "right", "bottom", "top"})
         {
             const std::string key = std::string("bc.") + side;
+            profile = profile || !config.get<std::string>(key + ".profile", std::string()).empty();
             pressureGiven = pressureGiven || std::abs(config.get<double>(key + ".pressure", 0.0)) > 0.0
                             || toUpper(config.get<std::string>(key + ".type", std::string()))
                                    == "PRESSURE_INLET";
         }
         return !is3D
-               && (pressureGiven || isAxisymmetric(config) || config.has("mesh.file") || ShapeMesher::hasShape(config)
+               && (pressureGiven || profile || isAxisymmetric(config) || config.has("mesh.file")
+                   || ShapeMesher::hasShape(config)
                    || HeatTransfer::isEnabled(config) || RotatingZone::read(config).has_value()
                    || turbulenceKind(config) != TurbulenceKind::LAMINAR);
     }
@@ -287,6 +291,8 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
         double speed = 0.0;
         for (const Vector& u : m_faceVelocity)
             speed = std::max(speed, u.norm());
+        if (!m_inletK.empty())
+            m_turbulence->setInlet(m_inletK, m_inletEpsilon);
         m_turbulence->initialize(m_mesh, m_geometry, m_faceType, speed);
     }
 
@@ -373,6 +379,8 @@ void SimpleSolver<Dim>::readBoundaries()
     m_faceVelocity.assign(at(m_mesh.numFaces()), Vector::Zero());
     m_facePressure.assign(at(m_mesh.numFaces()), 0.0);
     m_givenPressure.assign(at(m_mesh.numFaces()), 0.0);
+    m_inletK.clear();
+    m_inletEpsilon.clear();
 
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
         require(m_mesh.face(FaceId{f}).patchId >= 0, "a boundary edge belongs to no patch");
@@ -413,6 +421,9 @@ void SimpleSolver<Dim>::readBoundaries()
         }
         if (type == BoundaryType::PARABOLIC_INLET)
             setParabola(p, value);
+        const std::string profile = m_config.get<std::string>(key + ".profile", std::string());
+        if (type == BoundaryType::INLET && !profile.empty())
+            setProfile(p, profile);
     }
 }
 
@@ -466,6 +477,33 @@ std::vector<double> SimpleSolver<Dim>::relativeFlux() const
     for (std::size_t f = 0; f < m_frameFlux.size(); ++f)
         flux[f] -= m_frameFlux[f];
     return flux;
+}
+
+template <int Dim>
+void SimpleSolver<Dim>::setProfile(int patch, const std::string& file)
+{
+    if constexpr (Dim == 3)
+        throw std::invalid_argument(
+            "UnstructuredNavierStokesSolver: an inlet profile only works in 2D");
+    else
+    {
+        const InletProfile profile = InletProfile::read(std::filesystem::path(file));
+        for (FaceId id : m_mesh.patchFaces(patch))
+        {
+            const Face&                face   = m_mesh.face(id);
+            const InletProfile::Values values = profile.at(face.centre, -face.normal);
+            m_faceVelocity[at(toInt(id))]     = values.velocity;
+            if (!values.k)
+                continue;
+            if (m_inletK.empty())
+            {
+                m_inletK.assign(at(m_mesh.numFaces()), std::numeric_limits<double>::quiet_NaN());
+                m_inletEpsilon = m_inletK;
+            }
+            m_inletK[at(toInt(id))]       = *values.k;
+            m_inletEpsilon[at(toInt(id))] = *values.epsilon;
+        }
+    }
 }
 
 template <int Dim>
@@ -923,6 +961,14 @@ void SimpleSolver<Dim>::iterate()
             hoop[at(c)] = (*m_velocity)[CellId{c}][1] / m_mesh.cell(CellId{c}).centre[1];
         m_turbulence->setHoopRate(std::move(hoop));
     }
+    if (m_turbulence && m_turbulence->hasWallFunctions())
+    {
+        std::vector<double> stress(at(m_mesh.numFaces()), 0.0);
+        for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+            if (m_faceType[at(f)] == BoundaryType::WALL)
+                stress[at(f)] = wallFriction(FaceId{f}).norm() / m_rho;
+        m_turbulence->setWallStress(std::move(stress));
+    }
     if (m_turbulence)
         m_turbulence->solve(relativeFlux(), m_velocityGradient->compute(*m_velocity, m_faceVelocity));
     ++m_iteration;
@@ -1014,7 +1060,8 @@ void SimpleSolver<Dim>::run(int maxIter)
         {
             const std::string file = m_outputDir + "/iter_" + std::to_string(k) + ".vtk";
             m_vtkWriter.write(file, m_mesh, *m_pressure, *m_velocity,
-                              m_heat ? &m_heat->temperature() : nullptr);
+                              m_heat ? &m_heat->temperature() : nullptr,
+                              m_turbulence ? m_turbulence->energy() : nullptr);
         }
         if (steady && isConverged())
         {

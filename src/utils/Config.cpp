@@ -67,3 +67,12 @@ bool Config::has(const std::string& key) const
 {
     return m_entries.count(key) > 0;
 }
+
+std::vector<std::string> Config::keys() const
+{
+    std::vector<std::string> all;
+    all.reserve(m_entries.size());
+    for (const auto& [key, value] : m_entries)
+        all.push_back(key);
+    return all;
+}

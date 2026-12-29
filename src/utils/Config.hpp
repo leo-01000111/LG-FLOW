@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 /**
  * @brief Parses and stores key=value configuration files.
@@ -64,6 +65,9 @@ public:
      * @return true if the key is present.
      */
     [[nodiscard]] bool has(const std::string& key) const;
+
+    /** @brief All keys, in no particular order. */
+    [[nodiscard]] std::vector<std::string> keys() const;
 
     /**
      * @brief Inserts or overwrites a key with the string representation of value.

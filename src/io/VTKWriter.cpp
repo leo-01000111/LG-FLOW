@@ -279,7 +279,8 @@ void VTKWriter::write(const std::string&                        filename,
                       const UnstructuredMesh&                   mesh,
                       const UnstructuredField<double>&          pressureField,
                       const UnstructuredField<Eigen::Vector2d>& velocityField,
-                      const UnstructuredField<double>*          temperatureField)
+                      const UnstructuredField<double>*          temperatureField,
+                      const UnstructuredField<double>*          energyField)
 {
     static constexpr int VTK_TRIANGLE = 5;
     static constexpr int VTK_QUAD     = 9;
@@ -362,6 +363,12 @@ void VTKWriter::write(const std::string&                        filename,
         for (int ci = 0; ci < Nc; ++ci)
             out << (*temperatureField)[CellId{ci}] << "\n";
     }
+    if (energyField)
+    {
+        out << "SCALARS k float 1\nLOOKUP_TABLE default\n";
+        for (int ci = 0; ci < Nc; ++ci)
+            out << (*energyField)[CellId{ci}] << "\n";
+    }
 
     // Velocity vector field (3-component with z=0)
     out << "VECTORS velocity float\n";
@@ -375,7 +382,8 @@ void VTKWriter::write(const std::string&                        filename,
 void VTKWriter::write(const std::string& filename, const VolumeMesh& mesh,
                       const UnstructuredField<double, VolumeMesh>&          pressureField,
                       const UnstructuredField<Eigen::Vector3d, VolumeMesh>& velocityField,
-                      const UnstructuredField<double, VolumeMesh>* temperatureField)
+                      const UnstructuredField<double, VolumeMesh>* temperatureField,
+                      const UnstructuredField<double, VolumeMesh>* energyField)
 {
     const int cells = mesh.numCells();
     if (pressureField.size() != cells || velocityField.size() != cells
@@ -430,6 +438,12 @@ void VTKWriter::write(const std::string& filename, const VolumeMesh& mesh,
         out << "SCALARS temperature double 1\nLOOKUP_TABLE default\n";
         for (int c = 0; c < cells; ++c)
             out << (*temperatureField)[CellId{c}] << '\n';
+    }
+    if (energyField)
+    {
+        out << "SCALARS k double 1\nLOOKUP_TABLE default\n";
+        for (int c = 0; c < cells; ++c)
+            out << (*energyField)[CellId{c}] << '\n';
     }
     out.close();
     if (!out)

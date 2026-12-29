@@ -27,11 +27,16 @@ void reportForces(const std::string& outDir, const std::vector<WallForce>& force
     log.info("Wall forces written to " + outDir + "/forces.csv");
 }
 
-/** @brief Logs the largest y+, with a warning if the cells at the walls are too thick. */
-void reportYPlus(double yPlus)
+/** @brief Logs the largest y+, with a warning if the cells at the walls do not suit the model. */
+void reportYPlus(double yPlus, bool wallFunctions)
 {
     Logger::get().info(std::format("Largest y+ of the cells at the walls: {:.3g}", yPlus));
-    if (yPlus > 2.0)
+    if (wallFunctions)
+    {
+        if (yPlus < 30.0 || yPlus > 300.0)
+            Logger::get().warn("Wall functions need a y+ from 30 to 300");
+    }
+    else if (yPlus > 2.0)
         Logger::get().warn("y+ should be about 1 or less; make mesh.wall_cell smaller");
 }
 
@@ -58,12 +63,13 @@ void runUnstructured(const Config& config)
     const std::string   outDir = config.get<std::string>("output.dir", "output");
     const HeatTransfer* heat   = solver.heat();
     VTKWriter().write(outDir + "/result.vtk", solver.mesh(), solver.pressure(), solver.velocity(),
-                      heat ? &heat->temperature() : nullptr);
+                      heat ? &heat->temperature() : nullptr,
+                      solver.turbulence() ? solver.turbulence()->energy() : nullptr);
     Logger::get().info("VTK output written to " + outDir + "/result.vtk");
     reportForces(outDir, solver.wallForces(), solver.isAxisymmetric(config) ? "N" : "N/m");
     reportFlow(solver, config);
     if (solver.turbulence())
-        reportYPlus(solver.largestYPlus());
+        reportYPlus(solver.largestYPlus(), solver.turbulence()->hasWallFunctions());
     if (!heat)
         return;
     if (const UnstructuredMesh* solid = heat->solidMesh())
@@ -93,7 +99,7 @@ void runVolume(const Config& config)
                                        f.wall, f.total().x(), f.total().y(), f.total().z()));
     writeWallForces(outDir + "/forces.csv", forces);
     if (solver.turbulence())
-        reportYPlus(solver.largestYPlus());
+        reportYPlus(solver.largestYPlus(), solver.turbulence()->hasWallFunctions());
     if (heat)
     {
         for (const WallHeat& w : heat->wallHeat())
@@ -153,8 +159,12 @@ int main(int argc, char* argv[])
         Config config;
         config.load(configPath);
         log.info("Config loaded from: " + configPath);
-        // An outline or a mesh may lie beside its case file.
-        for (const char* key : {"shape.file", "mesh.file"})
+        // An outline, a mesh or a profile may lie beside its case file.
+        std::vector<std::string> keys{"shape.file", "mesh.file"};
+        for (const std::string& key : config.keys())
+            if (key.starts_with("bc.") && key.ends_with(".profile"))
+                keys.push_back(key);
+        for (const std::string& key : keys)
         {
             const std::filesystem::path file = config.get<std::string>(key, std::string());
             if (file.empty() || std::filesystem::exists(file))

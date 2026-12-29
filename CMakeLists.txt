@@ -86,6 +86,8 @@ set(FLOWCORE_SOURCES
     src/solver/AlgebraicMultigrid.cpp
     src/solver/BlockAlgebra.cpp
     src/solver/FaceSystem.cpp
+    src/solver/InletProfile.cpp
+    src/solver/KEpsilon.cpp
     src/solver/KOmegaSst.cpp
     src/solver/TransportSolver.cpp
     src/solver/TurbulenceModel.cpp

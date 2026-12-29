@@ -40,6 +40,12 @@ public:
                                                                    bool linearUpwind);
 
     /**
+     * @brief Gives k [m²/s²] and ε [m²/s³] per face where a profile has them, else NaN. Before
+     *        initialize(). Only the k-ε model takes them.
+     */
+    virtual void setInlet(std::vector<double> k, std::vector<double> epsilon);
+
+    /**
      * @brief Starts from the inlet values everywhere.
      * @param mesh      Must outlive this object, like @p geometry.
      * @param faceTypes Boundary type per face.
@@ -65,7 +71,14 @@ public:
 
     /** @brief Eddy viscosity of a cell [m²/s]. */
     [[nodiscard]] virtual double inCell(CellId cell) const = 0;
-    /** @brief Eddy viscosity at a face, 0 on walls [m²/s]. */
+    /** @brief True if solve() needs the stress on the walls. */
+    [[nodiscard]] virtual bool hasWallFunctions() const { return false; }
+    /** @brief Gives the friction on every face of a wall over the density [m²/s²]. */
+    void setWallStress(std::vector<double> stress) { m_wallStress = std::move(stress); }
+
+    /** @brief Energy k of the turbulence per cell [m²/s²]; null for a model without it. */
+    [[nodiscard]] virtual const CellField<double>* energy() const { return nullptr; }
+    /** @brief Eddy viscosity at a face [m²/s]. 0 on walls, apart from wall functions. */
     [[nodiscard]] double atFace(int face) const;
     /** @brief Molecular viscosity of the fluid [m²/s]. */
     [[nodiscard]] double molecular() const { return m_nu; }
@@ -90,6 +103,8 @@ protected:
         std::span<const double>  damping;  ///< −∂source/∂q where positive [1/s].
         bool                     linearUpwind;
         double                   lowest{0.0};
+        /// q in cells where it does not follow from the equation, else NaN. q must have it already.
+        std::span<const double>  given{};
     };
 
     /** @brief 2 S:S of a cell [1/s²], with the strain around the axis if there is one. */
@@ -106,12 +121,15 @@ protected:
     double m_alpha{0.7};
     double m_inletEddy{0.0};  ///< Eddy viscosity at inlets [m²/s].
     double m_residual{1.0};
+    /// Eddy viscosity on walls and at inlets, where it is not 0 and m_inletEddy.
+    std::vector<double> m_faceEddy;
 
     const Mesh*                                m_mesh{nullptr};
     std::span<const FaceGeometryIn<Dim>>       m_geometry;
     std::vector<BoundaryType>                  m_faceType;
     std::vector<double>                        m_distance;
     std::vector<double>                        m_hoop;  ///< v/r per cell, or empty.
+    std::vector<double>                        m_wallStress;  ///< Per face, for wall functions.
     FaceSystem                                 m_system;
     std::optional<LeastSquaresGradientIn<Dim>> m_gradientOf;  ///< Known at walls and inlets.
 };

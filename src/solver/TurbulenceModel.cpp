@@ -1,8 +1,10 @@
 #include "solver/TurbulenceModel.hpp"
 
 #include "solver/EddyViscosity.hpp"
+#include "solver/KEpsilon.hpp"
 #include "solver/KOmegaSst.hpp"
 #include "solver/TransportSolver.hpp"
+#include "utils/Logger.hpp"
 #include "utils/Parallel.hpp"
 #include "solver/Turbulence.hpp"
 #include "solver/WallDistance.hpp"
@@ -45,6 +47,7 @@ std::unique_ptr<TurbulenceModelIn<Dim>> TurbulenceModelIn<Dim>::create(const Con
     case TurbulenceKind::SPALART_ALLMARAS:
         return std::make_unique<EddyViscosityIn<Dim>>(config, linearUpwind);
     case TurbulenceKind::SST: return std::make_unique<KOmegaSstIn<Dim>>(config);
+    case TurbulenceKind::K_EPSILON: return std::make_unique<KEpsilonIn<Dim>>(config);
     default: return nullptr;
     }
 }
@@ -85,6 +88,9 @@ double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const doubl
     const int   N    = m_mesh->numCells();
     auto&       v    = e.q;
     const auto& grad = e.gradient;
+    const auto  isGiven = [&e](CellId c) {
+        return !e.given.empty() && !std::isnan(e.given[at(toInt(c))]);
+    };
 
     std::vector<FaceSystem::Share<1>> shares(at(m_mesh->numFaces()));
     Parallel::forRange(m_mesh->numFaces(), [&](int first, int last) {
@@ -131,12 +137,28 @@ double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const doubl
                                  - F * (value - v[face.owner]);
                 share.ofOwner = viscosity * g.diffusion + std::max(-F, 0.0);
             }
+            if (isGiven(face.owner))
+            {
+                share.owner[0] = 0.0;
+                share.ofOwner  = 0.0;
+            }
+            if (f < m_mesh->numInteriorFaces() && isGiven(face.neighbour))
+            {
+                share.neighbour[0] = 0.0;
+                share.ofNeighbour  = 0.0;
+            }
         }
     });
     Eigen::VectorXd residual;
     m_system.assemble<1>(shares, residual);
     for (int c = 0; c < N; ++c)
     {
+        if (isGiven(CellId{c}))
+        {
+            residual[c]          = 0.0;
+            m_system.diagonal(c) = 1.0;
+            continue;
+        }
         const double volume = m_mesh->cell(CellId{c}).volume;
         residual[c] += volume * e.source[at(c)];
         double& diagonal = m_system.diagonal(c);
@@ -160,6 +182,12 @@ double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const doubl
 }
 
 template <int Dim>
+void TurbulenceModelIn<Dim>::setInlet(std::vector<double>, std::vector<double>)
+{
+    Logger::get().warn("The turbulence of the inlet profile is only used by the k-epsilon model");
+}
+
+template <int Dim>
 double TurbulenceModelIn<Dim>::atFace(int face) const
 {
     const Face& f = m_mesh->face(FaceId{face});
@@ -172,8 +200,8 @@ double TurbulenceModelIn<Dim>::atFace(int face) const
     {
     case BoundaryType::OUTLET:
     case BoundaryType::SYMMETRY: return inCell(f.owner);
-    case BoundaryType::WALL: return 0.0;
-    default: return m_inletEddy;
+    case BoundaryType::WALL: return m_faceEddy.empty() ? 0.0 : m_faceEddy[at(face)];
+    default: return m_faceEddy.empty() ? m_inletEddy : m_faceEddy[at(face)];
     }
 }
 

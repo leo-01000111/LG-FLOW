@@ -33,6 +33,7 @@ public:
                     std::span<const BoundaryType> faceTypes, double speed) override;
     void solve(std::span<const double> flux, const CellField<Tensor>& gradient) override;
     [[nodiscard]] double inCell(CellId cell) const override;
+    [[nodiscard]] const CellField<double>* energy() const override { return m_k ? &*m_k : nullptr; }
 
 private:
     using TurbulenceModelIn<Dim>::m_nu;

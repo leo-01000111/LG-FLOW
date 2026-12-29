@@ -81,19 +81,22 @@ public:
      * @param pressureField Scalar pressure field indexed by CellId.
      * @param velocityField Vector velocity field indexed by CellId.
      * @param temperatureField Optional temperature [K], written as "temperature".
+     * @param energyField Optional energy of the turbulence [m²/s²], written as "k".
      * @throws std::runtime_error if the file cannot be created.
      */
     void write(const std::string&                          filename,
                const UnstructuredMesh&                     mesh,
                const UnstructuredField<double>&            pressureField,
                const UnstructuredField<Eigen::Vector2d>&   velocityField,
-               const UnstructuredField<double>*            temperatureField = nullptr);
+               const UnstructuredField<double>*            temperatureField = nullptr,
+               const UnstructuredField<double>*            energyField = nullptr);
 
     /** @brief The same for a 3D mesh. */
     void write(const std::string& filename, const VolumeMesh& mesh,
                const UnstructuredField<double, VolumeMesh>&          pressureField,
                const UnstructuredField<Eigen::Vector3d, VolumeMesh>& velocityField,
-               const UnstructuredField<double, VolumeMesh>* temperatureField = nullptr);
+               const UnstructuredField<double, VolumeMesh>* temperatureField = nullptr,
+               const UnstructuredField<double, VolumeMesh>* energyField = nullptr);
 
 private:
     VtkFormat m_format{VtkFormat::ASCII};  ///< Structured-mesh encoding

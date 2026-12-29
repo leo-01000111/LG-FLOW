@@ -12,12 +12,13 @@ enum class TurbulenceKind
 {
     LAMINAR,
     SPALART_ALLMARAS,
-    SST
+    SST,
+    K_EPSILON
 };
 
 /**
- * @brief Reads `solver.turbulence`: "laminar", "SA" or "Spalart-Allmaras", or "SST", in any
- *        letter case.
+ * @brief Reads `solver.turbulence`: "laminar", "SA" or "Spalart-Allmaras", "SST", or
+ *        "KE" or "k-epsilon", in any letter case.
  * @throws std::invalid_argument for anything else, so that a typo does not run as laminar.
  */
 [[nodiscard]] inline TurbulenceKind turbulenceKind(const Config& config)
@@ -29,8 +30,10 @@ enum class TurbulenceKind
         return TurbulenceKind::SPALART_ALLMARAS;
     if (name == "SST")
         return TurbulenceKind::SST;
+    if (name == "KE" || name == "K-EPSILON")
+        return TurbulenceKind::K_EPSILON;
     if (name == "LAMINAR")
         return TurbulenceKind::LAMINAR;
-    throw std::invalid_argument("solver.turbulence must be 'laminar', 'SA' or 'SST' (got '"
+    throw std::invalid_argument("solver.turbulence must be 'laminar', 'SA', 'SST' or 'KE' (got '"
                                 + config.get<std::string>("solver.turbulence") + "')");
 }
