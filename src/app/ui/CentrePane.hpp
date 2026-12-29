@@ -71,8 +71,11 @@ public:
     void setMeshState(MeshState state);
     /** @brief Offers the temperature only for cases that have one. */
     void setHeat(bool heat);
-    /** @brief Offers the eddy viscosity only for turbulent cases. */
-    void setTurbulent(bool turbulent);
+    /**
+     * @brief Offers the eddy viscosity only for turbulent cases.
+     * @param hasEnergy Also offers k.
+     */
+    void setTurbulent(bool turbulent, bool hasEnergy);
 
     /** @brief Highlights the selected boundary or domain. */
     void setSelection(const QString& side, const QString& label);

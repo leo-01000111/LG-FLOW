@@ -195,6 +195,8 @@ QString FlowView::fieldTitle() const
         return "Temperature, K";
     case FieldKind::EDDY_VISCOSITY:
         return "Eddy viscosity over viscosity";
+    case FieldKind::TURBULENT_ENERGY:
+        return "Turbulent energy, m²/s²";
     case FieldKind::PRESSURE:
         break;
     }

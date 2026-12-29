@@ -64,6 +64,7 @@ struct FlowSnapshot
     std::vector<double> p;
     std::vector<double> t;  ///< Temperature [K]; empty without heat.
     std::vector<double> eddy;        ///< Eddy over molecular viscosity; empty in laminar flow.
+    std::vector<double> energy;      ///< k of the turbulence [m²/s²]; empty without it.
     double              yPlus{0.0};  ///< Largest at the walls; 0 in laminar flow.
     /** @brief (velocity, continuity, pressure) residuals since the previous snapshot. */
     std::vector<std::array<double, 3>> newResiduals;
@@ -72,7 +73,10 @@ struct FlowSnapshot
     double speed{0.0};  ///< Of the Reynolds number: the largest on a boundary [m/s].
     double size{1.0};  ///< Length of the Reynolds number [m].
     long long meshCells{0};  ///< The solver's cells; the fields of a 2D run may be on another grid.
-    std::vector<WallForce> forces;  ///< One entry per wall [N/m].
+    /// Distance of the lower edge from the axis [m], in a flow around one. Forces and flow rates
+    /// are then those all the way around.
+    std::optional<double> axisDistance;
+    std::vector<WallForce> forces;  ///< One entry per wall [N/m], around an axis [N].
     std::vector<WallPiece> walls;   ///< Every wall face of a 2D run.
     /** @brief What flows in through each open side [m²/s], where a pressure drives the flow. */
     std::vector<std::pair<std::string, double>> inflow;
@@ -106,7 +110,8 @@ enum class FieldKind
     PRESSURE,
     VORTICITY,  ///< dv/dx - du/dy [1/s].
     TEMPERATURE,  ///< [K], 0 everywhere without heat.
-    EDDY_VISCOSITY  ///< Over that of the fluid; 0 everywhere in laminar flow.
+    EDDY_VISCOSITY,  ///< Over that of the fluid; 0 everywhere in laminar flow.
+    TURBULENT_ENERGY  ///< k [m²/s²]; only in 2D, 0 everywhere for a model without it.
 };
 
 /**
@@ -122,6 +127,13 @@ class FlowGrid
 public:
     /** @brief Builds the node values. @param snapshot Cell data and boundary conditions. */
     explicit FlowGrid(const FlowSnapshot& snapshot);
+
+    /**
+     * @brief The velocity times the distance from an axis along x, whose stream function is that of
+     *        Stokes for a flow around the axis.
+     * @param start Distance of the lower edge from the axis [m].
+     */
+    [[nodiscard]] FlowGrid timesRadius(double start) const;
 
     /**
      * @brief Value at a physical point, clamped to the domain.
@@ -190,6 +202,7 @@ private:
     std::vector<double> m_w;  ///< Vorticity.
     std::vector<double> m_t;  ///< Temperature.
     std::vector<double> m_e;  ///< Eddy viscosity ratio.
+    std::vector<double> m_k;  ///< Energy of the turbulence.
     std::vector<WallPiece> m_walls;
 };
 

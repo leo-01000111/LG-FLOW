@@ -127,3 +127,19 @@ TEST(FlowGrid, Vorticity_CouetteFlow_IsMinusTheShearRate)
     EXPECT_NEAR(grid.raster(FieldKind::SPEED, 1, 1, QRectF(0.2, 0.6, 0.1, 0.2))[0],
                 grid.sample(FieldKind::SPEED, 0.25, 0.7), 1e-12);
 }
+
+TEST(FlowGrid, TimesRadius_UniformFlow_HasTheStreamFunctionOfStokes)
+{
+    FlowSnapshot s;
+    s.nx = 8;
+    s.ny = 8;
+    s.u.assign(64, 1.0);
+    s.v.assign(64, 0.0);
+    s.p.assign(64, 0.0);
+    for (SideCondition& side : s.boundaries)
+        side.type = BoundaryType::SYMMETRY;
+    const FlowGrid scaled = FlowGrid(s).timesRadius(0.5);
+    EXPECT_NEAR(scaled.sample(FieldKind::U, 0.5, 0.0), 0.5, 1e-12);
+    EXPECT_NEAR(scaled.sample(FieldKind::U, 0.5, 1.0), 1.5, 1e-12);
+    EXPECT_NEAR(scaled.sample(FieldKind::VORTICITY, 0.5, 0.5), -1.0, 1e-12);
+}

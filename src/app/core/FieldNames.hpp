@@ -16,7 +16,7 @@ struct FieldName
 };
 
 /** @brief All quantities, in the order of the menu. */
-inline constexpr std::array<FieldName, 8> FIELD_NAMES{{
+inline constexpr std::array<FieldName, 9> FIELD_NAMES{{
     {FieldKind::SPEED, "speed", "Speed", "m/s"},
     {FieldKind::U, "u", "Horizontal velocity, u", "m/s"},
     {FieldKind::V, "v", "Vertical velocity, v", "m/s"},
@@ -25,6 +25,7 @@ inline constexpr std::array<FieldName, 8> FIELD_NAMES{{
     {FieldKind::VORTICITY, "vorticity", "Vorticity", "1/s"},
     {FieldKind::TEMPERATURE, "temperature", "Temperature", "K"},
     {FieldKind::EDDY_VISCOSITY, "eddy", "Eddy viscosity", ""},
+    {FieldKind::TURBULENT_ENERGY, "k", "Turbulent energy, k", "m²/s²"},
 }};
 
 /** @brief The names of one quantity. */

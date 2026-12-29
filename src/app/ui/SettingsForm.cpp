@@ -392,7 +392,7 @@ void SettingsForm::addField(QVBoxLayout& layout, const Setting& setting)
         inside->addWidget(row.edit, 1);
         if (!setting.unit.isEmpty())
             inside->addWidget(makeOwned<QLabel>(setting.unit));
-        if (setting.key.endsWith(".file"))
+        if (setting.key.endsWith("file"))
         {
             auto* browse = makeOwned<QPushButton>("…");
             browse->setObjectName("browse:" + setting.key);
@@ -523,6 +523,7 @@ void SettingsForm::chooseFile(const QString& key)
     const QString   path = QFileDialog::getOpenFileName(
         this, "Choose a file", now.absolutePath(),
         key == "mesh.file"     ? "Meshes and drawings (*.msh *.draw *.sketch)"
+        : key.endsWith(".profile") ? "Profiles (*.txt *.csv *.prof);;All files (*)"
         : key == "section.file" ? "Text files (*.txt *.dat *.csv *.xy);;All files (*)"
         : m_document.is3D() ? "STL files (*.stl)"
                                : "Text files (*.txt *.dat *.csv);;All files (*)");

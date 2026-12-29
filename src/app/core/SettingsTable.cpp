@@ -102,6 +102,10 @@ void addSide(std::vector<Setting>& rows, const QString& side, const QString& obj
                         -UNBOUNDED, UNBOUNDED, false,
                         "At a pressure inlet the total pressure: that of the fluid at rest, before "
                         "it comes in. At an outlet the static pressure."));
+    rows.push_back(text(prefix + "profile", object, "Condition", "Profile", "",
+                        "A file with the speed at points along this inlet, in place of the speeds "
+                        "below. Its first line names the columns: y (or x), speed, and if you have "
+                        "them k and epsilon. Fluent profiles (.prof) work too."));
     rows.push_back(real(prefix + "value_x", object, "Condition", "Horizontal speed", "m/s", "0",
                         -UNBOUNDED, UNBOUNDED, false, "Velocity in x on this boundary."));
     rows.push_back(real(prefix + "value_y", object, "Condition", "Vertical speed", "m/s", "0",
@@ -122,6 +126,11 @@ std::vector<Setting> buildSettings()
              "for a rectangle or a box."),
         positive("mesh.Lx", "domain", "Size", "Width", "m", "1", "Length of the domain in x."),
         positive("mesh.Ly", "domain", "Size", "Height", "m", "1", "Length of the domain in y."),
+        choice("mesh.axis", "domain", "Size", "Around an axis", "none",
+               {{"none", "No"}, {"x", "Around y = 0"}},
+               "For pipes and other round things. The flow is the same all around the line y = 0, "
+               "and y is the distance from it. Give the side on the line the type Symmetry. Forces "
+               "and flow rates are those all the way around."),
         positive("mesh.Lz", "domain", "Size", "Depth", "m", "1", "Length of the domain in z."),
         text("case.title", "domain", "Case", "Title", "", "Name shown in the case list."),
 
@@ -199,14 +208,24 @@ std::vector<Setting> buildSettings()
                 "Largest boundary speed times the height of the domain, or of the shape if there "
                 "is one, over kinematic viscosity."),
         choice("solver.turbulence", "turbulence", "Turbulence", "Model", "laminar",
-               {{"laminar", "None, laminar"}, {"SA", "Spalart-Allmaras"}, {"SST", "k-omega SST"}},
+               {{"laminar", "None, laminar"}, {"SA", "Spalart-Allmaras"}, {"SST", "k-omega SST"},
+                {"KE", "k-epsilon"}},
                "For steady flow at high Reynolds numbers. It needs thin cells at the walls and "
                "does not work together with heat."),
         real("turbulence.inlet_ratio", "turbulence", "Turbulence", "At inlets", "", "3", 0.0, UNBOUNDED,
              false, "How turbulent the incoming flow is: with Spalart-Allmaras its variable over "
-             "kinematic viscosity, with SST the eddy viscosity over kinematic viscosity."),
+             "kinematic viscosity, with the other models the eddy viscosity over kinematic viscosity."),
         positive("turbulence.intensity", "turbulence", "Turbulence", "Intensity", "", "0.01",
                  "Speed fluctuations of the incoming flow over its speed; 0.01 is 1 %."),
+        real("turbulence.hydraulic_diameter", "turbulence", "Turbulence", "Inlet diameter", "m",
+             "0", 0.0, UNBOUNDED, false,
+             "Of a pipe the flow comes out of. The eddies are 7 % of it in size. With 0 the "
+             "viscosity at the inlets says how large they are."),
+        choice("turbulence.wall_treatment", "turbulence", "Turbulence", "At walls",
+               "wall_functions",
+               {{"wall_functions", "Wall functions"}, {"two_layer", "Resolved, two layers"}},
+               "Wall functions need a first cell with a y+ from 30 to 300. The other choice needs "
+               "thin cells, with a y+ of about 1. The status bar shows the largest y+."),
 
         choice("heat.enabled", "heat", "Heat", "Temperature", "false",
                {{"false", "Off"}, {"true", "On"}},
@@ -305,14 +324,22 @@ std::vector<Setting> buildSettings()
                              -UNBOUNDED, UNBOUNDED, false,
                              "Drag the line in the flow view, or use the arrow keys there.")));
     rows.push_back(view(choice("section.quantity", "section", "Line", "Plot", "velocity",
-                               {{"velocity", "Velocity"}, {"speed", "Speed"},
+                               {{"velocity", "Velocity"}, {"along", "Velocity along it"},
+                                {"speed", "Speed"},
                                 {"pressure", "Pressure"},
                                 {"temperature", "Temperature"},
+                                {"energy", "Turbulent energy, k"},
                                 {"friction", "Wall friction"}},
-                               "Velocity is u on a vertical line and v on a horizontal one. "
+                               "Velocity is u on a vertical line and v on a horizontal one, "
+                               "which cross the line. "
                                "Friction is that of the nearest wall along the line, positive to "
                                "the right or up. Where it changes sign the flow separates or comes "
                                "back.")));
+    rows.push_back(view(real("section.speed", "section", "Line", "Divide by speed", "m/s", "0", 0.0,
+                             UNBOUNDED, false,
+                             "Shows numbers without units: speeds over this one, k over its square, "
+                             "and pressure and friction over half the density times its square. 0 "
+                             "shows the values as they are.")));
     rows.push_back(view(choice("section.reference", "section", "Compare", "Reference", "auto",
                                {{"auto", "Automatic"}, {"file", "From a file"},
                                 {"none", "None"}},
@@ -321,7 +348,8 @@ std::vector<Setting> buildSettings()
     rows.push_back(view(text("section.file", "section", "Compare", "Points", "",
                              "Text file with two columns in the order of the plot: the value "
                              "across, then the one upwards. Lines that do not start with two "
-                             "numbers are skipped.")));
+                             "numbers are skipped. Lengths are those of the drawing or the mesh "
+                             "file.")));
     for (const FieldName& field : FIELD_NAMES)
     {
         const QString prefix = QString("colours.") + field.id + ".";

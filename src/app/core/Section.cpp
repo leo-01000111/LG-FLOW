@@ -94,12 +94,16 @@ FieldKind sectionField(const SectionSpec& spec)
 {
     switch (spec.quantity)
     {
+    case SectionQuantity::ALONG:
+        return spec.axis == SectionAxis::VERTICAL ? FieldKind::V : FieldKind::U;
     case SectionQuantity::SPEED:
         return FieldKind::SPEED;
     case SectionQuantity::PRESSURE:
         return FieldKind::PRESSURE;
     case SectionQuantity::TEMPERATURE:
         return FieldKind::TEMPERATURE;
+    case SectionQuantity::ENERGY:
+        return FieldKind::TURBULENT_ENERGY;
     case SectionQuantity::FRICTION:  // not a field
     case SectionQuantity::VELOCITY:
         break;

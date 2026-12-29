@@ -59,6 +59,7 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
     m_p.resize(count);
     m_t.assign(count, 0.0);
     m_e.assign(count, 0.0);
+    m_k.assign(count, 0.0);
     m_walls = s.walls;
 
     for (int i = 0; i <= m_nx + 1; ++i)
@@ -74,6 +75,8 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
                 m_t[node(i, j)] = s.t[cell];
             if (!s.eddy.empty())
                 m_e[node(i, j)] = s.eddy[cell];
+            if (!s.energy.empty())
+                m_k[node(i, j)] = s.energy[cell];
         }
     }
 
@@ -94,7 +97,7 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
         if (c.temperature && !s.t.empty())
             m_t[node(i, j)] = *c.temperature;
         if (c.type == BoundaryType::WALL)
-            m_e[node(i, j)] = 0.0;
+            m_e[node(i, j)] = m_k[node(i, j)] = 0.0;
     };
     for (int j = 1; j <= m_ny; ++j)
     {
@@ -107,6 +110,20 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
         apply(Side::TOP, i, m_ny + 1);
     }
     differentiate();
+}
+
+FlowGrid FlowGrid::timesRadius(double start) const
+{
+    FlowGrid scaled = *this;
+    for (int i = 0; i <= m_nx + 1; ++i)
+        for (int j = 0; j <= m_ny + 1; ++j)
+        {
+            const double radius = start + m_ys[static_cast<std::size_t>(j)];
+            scaled.m_u[node(i, j)] *= radius;
+            scaled.m_v[node(i, j)] *= radius;
+        }
+    scaled.differentiate();
+    return scaled;
 }
 
 void FlowGrid::differentiate()
@@ -143,6 +160,8 @@ const std::vector<double>& FlowGrid::values(FieldKind field) const
         return m_t;
     case FieldKind::EDDY_VISCOSITY:
         return m_e;
+    case FieldKind::TURBULENT_ENERGY:
+        return m_k;
     default:
         break;
     }

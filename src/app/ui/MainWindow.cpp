@@ -593,7 +593,7 @@ void MainWindow::documentChanged()
         outline << QPointF(p.x(), p.y());
     m_centre->setShape(outline);
     m_centre->setHeat(m_document.hasHeat());
-    m_centre->setTurbulent(m_document.isTurbulent());
+    m_centre->setTurbulent(m_document.isTurbulent(), m_document.hasTurbulentEnergy());
     m_document.showField(m_centre->field());
     m_centre->setColourRanges(m_document.colourRanges());
     m_form->refresh();
@@ -992,7 +992,9 @@ bool MainWindow::saveTo(const QString& path)
     try
     {
         // A mesh file that is named by its place beside the case would be lost in another folder.
-        for (const char* key : {"mesh.file", "shape.file", "section.file"})
+        std::vector<QString> keys = m_document.fileKeys();
+        keys.push_back("section.file");
+        for (const QString& key : keys)
             if (const QString file = m_document.fileOf(key);
                 !file.isEmpty() && file != m_document.value(key)
                 && QFileInfo(path).absolutePath() != QFileInfo(m_document.path()).absolutePath())

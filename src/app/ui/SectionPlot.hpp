@@ -46,6 +46,8 @@ protected:
     void paintEvent(QPaintEvent* event) override;
 
 private:
+    /** @brief What the numbers on the axis are divided by. */
+    [[nodiscard]] double unit() const;
     void refresh();
 
     std::shared_ptr<const FlowGrid> m_grid;

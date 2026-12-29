@@ -27,9 +27,25 @@ double tickStep(double span)
 QString quantityName(const SectionSpec& spec)
 {
     if (spec.quantity == SectionQuantity::FRICTION)
-        return "Wall friction, Pa";
+        return spec.divisor > 0.0 ? "Wall friction over ½ρU²" : "Wall friction, Pa";
+    if (spec.divisor > 0.0)
+        switch (sectionField(spec))
+        {
+        case FieldKind::U:
+            return "Horizontal velocity over U";
+        case FieldKind::V:
+            return "Vertical velocity over U";
+        case FieldKind::SPEED:
+            return "Speed over U";
+        case FieldKind::TURBULENT_ENERGY:
+            return "Turbulent energy over U²";
+        default:
+            return "Pressure over ½ρU²";
+        }
     switch (sectionField(spec))
     {
+    case FieldKind::TURBULENT_ENERGY:
+        return "Turbulent energy, m²/s²";
     case FieldKind::U:
         return "Horizontal velocity, m/s";
     case FieldKind::V:
@@ -86,6 +102,9 @@ void SectionPlot::refresh()
         m_reference.reset();
     else
         m_reference = m_measuredFile.isEmpty() ? referenceFor(m_facts, m_spec) : m_measured;
+    if (m_reference && !m_measuredFile.isEmpty())
+        for (ProfilePoint& p : m_reference->points)
+            p = {p.s - m_spec.fileStart, p.value * unit()};
     setAccessibleDescription(title() + ". " + note());
     update();
     emit textChanged();
@@ -98,11 +117,13 @@ QString SectionPlot::title() const
         .arg(m_spec.axis == SectionAxis::VERTICAL ? "x" : "y", number(m_spec.position));
 }
 
+double SectionPlot::unit() const { return m_spec.divisor > 0.0 ? m_spec.divisor : 1.0; }
+
 std::optional<double> SectionPlot::rms() const
 {
     if (!m_grid || !m_reference)
         return std::nullopt;
-    return rmsDifference(*m_grid, m_spec, *m_reference);
+    return rmsDifference(*m_grid, m_spec, *m_reference) / unit();
 }
 
 QString SectionPlot::note() const
@@ -160,12 +181,14 @@ void SectionPlot::paintEvent(QPaintEvent*)
             range = {std::min(range.first, p.value), std::max(range.second, p.value)};
         return range;
     };
-    auto [lo, hi] = friction ? rangeAlong(profile) : m_grid->range(field);
+    // k is far larger in some places than along most lines.
+    const bool ownRange = friction || m_spec.quantity == SectionQuantity::ENERGY;
+    auto [lo, hi] = ownRange ? rangeAlong(profile) : m_grid->range(field);
     lo = std::min(lo, 0.0);
     hi = std::max(hi, 0.0);
     if (m_compare)
     {
-        const auto [a, b] = friction ? rangeAlong(sampleSection(*m_compare, m_spec))
+        const auto [a, b] = ownRange ? rangeAlong(sampleSection(*m_compare, m_spec))
                                      : m_compare->range(field);
         lo = std::min(lo, a);
         hi = std::max(hi, b);
@@ -176,8 +199,8 @@ void SectionPlot::paintEvent(QPaintEvent*)
             lo = std::min(lo, p.value);
             hi = std::max(hi, p.value);
         }
-    if (hi - lo < 1e-9)
-        hi = lo + 1.0;
+    if (hi - lo < 1e-9 * unit())
+        hi = lo + unit();
     const double pad = 0.04 * (hi - lo);
     lo -= pad;
     hi += pad;
@@ -194,7 +217,7 @@ void SectionPlot::paintEvent(QPaintEvent*)
                                   area.bottom() - area.height() * v);
     };
 
-    const double step = tickStep(hi - lo);
+    const double step = tickStep((hi - lo) / unit()) * unit();
     for (double v = std::ceil(lo / step) * step; v <= hi; v += step)
     {
         const bool zero = std::abs(v) < step / 2;
@@ -204,10 +227,10 @@ void SectionPlot::paintEvent(QPaintEvent*)
         const QPointF at = point(0.0, v);
         if (vertical)
             painter.drawText(QRectF(at.x() - 30, area.bottom() + 4, 60, 16), Qt::AlignCenter,
-                             number(zero ? 0.0 : v));
+                             number(zero ? 0.0 : v / unit()));
         else
             painter.drawText(QRectF(0, at.y() - 8, area.left() - 7, 16),
-                             Qt::AlignRight | Qt::AlignVCenter, number(zero ? 0.0 : v));
+                             Qt::AlignRight | Qt::AlignVCenter, number(zero ? 0.0 : v / unit()));
     }
     painter.setPen(theme.ink2);
     for (const double t : {0.0, 0.5, 1.0})

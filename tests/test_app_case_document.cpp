@@ -605,3 +605,42 @@ TEST(CaseDocument, FineRegion_ChosenShape_ShowsItsFieldsAndMakesMoreCells)
     EXPECT_TRUE(document.guides("rotor")[0].round);
     EXPECT_NEAR(document.guides("rotor")[0].box.center().x(), 0.4, 1e-3);
 }
+
+TEST(CaseDocument, Profile_PipeExpansion_CountsAsItsSpeed)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/expansion/case.cfg");
+    EXPECT_TRUE(document.isDriven());
+    EXPECT_NEAR(document.largestBoundarySpeed(), 5.63, 0.01);
+    const auto objects = document.objects();
+    const auto inlet   = std::ranges::find(objects, QString("inlet"), &SettingObject::side);
+    ASSERT_NE(inlet, objects.end());
+    EXPECT_EQ(document.summary(*inlet), "Inlet, inlet.csv");
+    EXPECT_FALSE(document.isVisible(*document.find("bc.inlet.value_x")));
+    EXPECT_TRUE(document.problem(*document.find("bc.inlet.profile")).isEmpty());
+    EXPECT_TRUE(document.toConfig().get<std::string>("bc.inlet.profile").ends_with(
+        "expansion/inlet.csv"));
+
+    document.setValue("bc.inlet.profile", "missing.csv");
+    EXPECT_FALSE(document.problem(*document.find("bc.inlet.profile")).isEmpty());
+    document.setValue("bc.inlet.profile", "");
+    EXPECT_FALSE(document.isDriven());
+}
+
+TEST(CaseDocument, Section_DividedBySpeed_KnowsTheUnitOfEachQuantity)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/expansion/case.cfg");
+    EXPECT_NEAR(document.section().divisor, 0.0, 1e-12);
+    document.setValue("section.speed", "2");
+    EXPECT_NEAR(document.section().divisor, 2.0, 1e-12);
+    document.setValue("section.quantity", "along");
+    EXPECT_NEAR(document.section().divisor, 2.0, 1e-12);
+    EXPECT_EQ(sectionField(document.section()), FieldKind::V);
+    document.setValue("section.quantity", "energy");
+    EXPECT_NEAR(document.section().divisor, 4.0, 1e-12);
+    document.setValue("section.quantity", "friction");
+    EXPECT_NEAR(document.section().divisor, 0.5 * 998.2 * 4.0, 1e-9);
+    document.setValue("section.axis", "horizontal");
+    EXPECT_NEAR(document.section().fileStart, -0.05, 1e-9);
+}

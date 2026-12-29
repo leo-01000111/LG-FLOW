@@ -110,6 +110,8 @@ void ShapeRaster::fill(const UnstructuredNavierStokesSolver& solver, FlowSnapsho
     snapshot.t.assign(heat ? m_cell.size() : 0, 0.0);
     const TurbulenceModel* turbulence = solver.turbulence();
     snapshot.eddy.assign(turbulence ? m_cell.size() : 0, 0.0);
+    const UnstructuredField<double>* energy = turbulence ? turbulence->energy() : nullptr;
+    snapshot.energy.assign(energy ? m_cell.size() : 0, 0.0);
     for (int i = 0; i < m_nx; ++i)
         for (int j = 0; j < m_ny; ++j)
         {
@@ -118,6 +120,8 @@ void ShapeRaster::fill(const UnstructuredNavierStokesSolver& solver, FlowSnapsho
                 continue;
             if (turbulence)
                 snapshot.eddy[k] = turbulence->inCell(CellId{m_cell[k]}) / turbulence->molecular();
+            if (energy)
+                snapshot.energy[k] = (*energy)[CellId{m_cell[k]}];
             const Eigen::Vector2d x =
                 m_corner + Eigen::Vector2d((i + 0.5) * m_lx / m_nx, (j + 0.5) * m_ly / m_ny);
             const Eigen::Vector2d u = solver.velocityAt(CellId{m_cell[k]}, x);

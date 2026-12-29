@@ -7,6 +7,7 @@
 #include "mesh/SolidMesher.hpp"
 #include "mesh/VolumeMesh.hpp"
 #include "sketch/Sketch.hpp"
+#include "solver/InletProfile.hpp"
 
 #include <QDateTime>
 #include <QDir>
@@ -687,8 +688,17 @@ bool CaseDocument::isVisible(const Setting& setting) const
         return hasHeat();
     if (setting.key == "section.file")
         return value("section.reference") == "file";
+    if (setting.key == "turbulence.wall_treatment" || setting.key == "turbulence.hydraulic_diameter")
+        return usesKEpsilon();
+    if (setting.key == "turbulence.inlet_ratio" && usesKEpsilon())
+        return !(number("turbulence.hydraulic_diameter") > 0.0);
     if (setting.key == "turbulence.intensity")
-        return value("solver.turbulence").compare("SST", Qt::CaseInsensitive) == 0;
+        return usesKEpsilon()
+               || value("solver.turbulence").compare("SST", Qt::CaseInsensitive) == 0;
+    if (setting.key == "mesh.axis")
+        return !is3D();
+    if (setting.key.endsWith(".profile"))
+        return !is3D() && parseType(value("bc." + side + ".type")) == BoundaryType::INLET;
     if (setting.key.startsWith("turbulence."))
         return isTurbulent();
     if (setting.key == "mesh.wall_cell")
@@ -732,6 +742,8 @@ bool CaseDocument::isVisible(const Setting& setting) const
     const auto type = parseType(value("bc." + side + ".type"));
     if (pressure)
         return type == BoundaryType::OUTLET || type == BoundaryType::PRESSURE_INLET;
+    if (type == BoundaryType::INLET && !is3D() && !value("bc." + side + ".profile").trimmed().isEmpty())
+        return false;  // the file has the speeds
     if (type == BoundaryType::WALL || type == BoundaryType::INLET)
         return true;
     return vx && type == BoundaryType::PARABOLIC_INLET;
@@ -792,6 +804,24 @@ QString CaseDocument::problem(const Setting& setting) const
             return "Turbulence does not work together with heat yet.";
         if (value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) == 0)
             return "Turbulence only works in a steady run.";
+    }
+    if (setting.key == "mesh.axis" && isAxisymmetric())
+    {
+        if (hasRotor())
+            return "A rotor does not work around an axis.";
+        if (!usesMeshFile() && !hasShape && parseType(value("bc.bottom.type")) != BoundaryType::SYMMETRY)
+            return "The side on the axis, Bottom, must be of the type Symmetry.";
+    }
+    if (setting.key.endsWith(".profile") && !current.trimmed().isEmpty())
+    {
+        try
+        {
+            (void)InletProfile::read(std::filesystem::path(resolved(current.trimmed()).toStdWString()));
+        }
+        catch (const std::invalid_argument& e)
+        {
+            return QString::fromUtf8(e.what()).section(": ", 1);
+        }
     }
     if (setting.key == "heat.enabled" && hasHeat()
         && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) != 0)
@@ -861,6 +891,9 @@ bool CaseDocument::isDriven() const
     if (hasRotor() || hasHeat())
         return true;
     for (const Setting& s : settings())
+        if (s.key.endsWith(".profile") && isVisible(s) && !value(s.key).trimmed().isEmpty())
+            return true;
+    for (const Setting& s : settings())
         if (s.key.startsWith("bc.") && (s.key.contains(".value_") || s.key.endsWith(".pressure"))
             && isVisible(s) && std::abs(value(s.key).toDouble()) > 0.0)
             return true;
@@ -879,8 +912,10 @@ SectionSpec CaseDocument::section() const
                                std::max(length, 0.0));
     const QString quantity = value("section.quantity");
     spec.quantity = quantity == "speed"      ? SectionQuantity::SPEED
+                    : quantity == "along"    ? SectionQuantity::ALONG
                     : quantity == "pressure" ? SectionQuantity::PRESSURE
                     : quantity == "friction" ? SectionQuantity::FRICTION
+                    : quantity == "energy" && hasTurbulentEnergy() ? SectionQuantity::ENERGY
                     : quantity == "temperature" && hasHeat()
                         ? SectionQuantity::TEMPERATURE
                                              : SectionQuantity::VELOCITY;
@@ -889,6 +924,18 @@ SectionSpec CaseDocument::section() const
         value("section.reference") != "none" && !usesUnstructured();
     if (value("section.reference") == "file")
         spec.file = resolved(value("section.file").trimmed());
+    if (m_mesh.plane && usesMeshFile())
+        spec.fileStart = spec.axis == SectionAxis::HORIZONTAL ? m_mesh.plane->origin().x()
+                                                              : m_mesh.plane->origin().y();
+    if (const double speed = number("section.speed"); speed > 0.0)
+        spec.divisor = spec.quantity == SectionQuantity::VELOCITY
+                               || spec.quantity == SectionQuantity::ALONG
+                               || spec.quantity == SectionQuantity::SPEED
+                           ? speed
+                       : spec.quantity == SectionQuantity::ENERGY ? speed * speed
+                       : spec.quantity == SectionQuantity::TEMPERATURE
+                           ? 0.0
+                           : 0.5 * number("solver.rho") * speed * speed;
     return spec;
 }
 
@@ -956,6 +1003,9 @@ QString CaseDocument::sideSummary(const QString& side) const
     QString text = choiceLabel(prefix + "type");
     if (type == BoundaryType::WALL && speed > 0.0)
         text = QString("Moving wall, %1 m/s").arg(speed, 0, 'g', 4);
+    else if (const QString file = value(prefix + "profile").trimmed();
+             type == BoundaryType::INLET && !is3D() && !file.isEmpty())
+        text += ", " + QFileInfo(file).fileName();
     else if (type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET)
         text += QString(", %1 m/s").arg(speed, 0, 'g', 4);
     else if (type == BoundaryType::PRESSURE_INLET || type == BoundaryType::OUTLET)
@@ -1078,6 +1128,20 @@ double CaseDocument::largestBoundarySpeed() const
             else if (type == BoundaryType::PARABOLIC_INLET)
                 speed = std::max(speed, std::hypot(number(prefix + "value_x"),
                                                    number(prefix + "value_y")));
+        }
+    for (const QString& key : fileKeys())
+        if (const Setting* setting = find(key); setting && key.endsWith(".profile")
+                                                && isVisible(*setting) && !fileOf(key).isEmpty())
+        {
+            try
+            {
+                speed = std::max(speed, InletProfile::read(std::filesystem::path(
+                                            fileOf(key).toStdWString())).largestSpeed());
+            }
+            catch (const std::invalid_argument&)
+            {
+                // problem() says what is wrong with the file.
+            }
         }
     if (hasRotor())  // of the edge of the zone, a little more than that of the blades
         speed = std::max(speed, std::abs(number("rotor.speed")) * number("rotor.radius"));
@@ -1209,17 +1273,44 @@ bool CaseDocument::hasHeat() const
 bool CaseDocument::isTurbulent() const
 {
     const QString model = value("solver.turbulence").toUpper();
-    return model == "SA" || model == "SST" || model == "SPALART-ALLMARAS";
+    return model == "SA" || model == "SST" || model == "SPALART-ALLMARAS" || usesKEpsilon();
+}
+
+bool CaseDocument::hasTurbulentEnergy() const
+{
+    return !is3D()
+           && (usesKEpsilon() || value("solver.turbulence").compare("SST", Qt::CaseInsensitive) == 0);
+}
+
+bool CaseDocument::usesKEpsilon() const
+{
+    const QString model = value("solver.turbulence").toUpper();
+    return model == "KE" || model == "K-EPSILON";
+}
+
+bool CaseDocument::isAxisymmetric() const
+{
+    return !is3D() && value("mesh.axis").compare("x", Qt::CaseInsensitive) == 0;
+}
+
+std::vector<QString> CaseDocument::fileKeys() const
+{
+    std::vector<QString> keys{"shape.file", "mesh.file"};
+    for (const QString& side : sides())
+        keys.push_back("bc." + side + ".profile");
+    return keys;
 }
 
 bool CaseDocument::usesUnstructured() const
 {
-    if (is3D() || usesMeshFile() || hasHeat() || isTurbulent() || hasShape() || hasRotor())
+    if (is3D() || usesMeshFile() || hasHeat() || isTurbulent() || hasShape() || hasRotor()
+        || isAxisymmetric())
         return true;
     const std::vector<QString> all = sides();
     return std::any_of(all.begin(), all.end(), [this](const QString& side) {
         return parseType(value("bc." + side + ".type")) == BoundaryType::PRESSURE_INLET
-               || std::abs(number("bc." + side + ".pressure")) > 0.0;
+               || std::abs(number("bc." + side + ".pressure")) > 0.0
+               || !value("bc." + side + ".profile").trimmed().isEmpty();
     });
 }
 
@@ -1304,9 +1395,9 @@ Config CaseDocument::toConfig() const
         else if (ignored && m_entries.contains(key.toStdString()))
             config.set<std::string>(key.toStdString(), m_entries.at(key.toStdString()));
     }
-    for (const char* key : {"shape.file", "mesh.file"})
+    for (const QString& key : fileKeys())
         if (const QString file = value(key).trimmed(); resolved(file) != file)
-            config.set<std::string>(key, resolved(file).toStdString());
+            config.set<std::string>(key.toStdString(), resolved(file).toStdString());
     return config;
 }
 

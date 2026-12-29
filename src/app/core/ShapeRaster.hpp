@@ -22,6 +22,9 @@ public:
     /** @brief Fills the size and the fields of a snapshot. */
     void fill(const UnstructuredNavierStokesSolver& solver, FlowSnapshot& snapshot) const;
 
+    /** @brief Lower left corner of the mesh. */
+    [[nodiscard]] const Eigen::Vector2d& corner() const { return m_corner; }
+
     /** @brief The edges of the mesh, from its lower left corner. */
     [[nodiscard]] static std::vector<QLineF> edges(const UnstructuredMesh& mesh);
 

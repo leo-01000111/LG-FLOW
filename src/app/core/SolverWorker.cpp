@@ -65,7 +65,11 @@ void runLoop(SolverWorker& worker, const RunRequest& request, const Solver& solv
             snapshot->grid = std::make_shared<const FlowGrid>(*snapshot);
         if (step > 0 && snapshot->grid)
             snapshot->streamlines =
-                streamlines(stream, *snapshot->grid, snapshot->boundaries);
+                streamlines(stream,
+                            snapshot->axisDistance
+                                ? snapshot->grid->timesRadius(*snapshot->axisDistance)
+                                : *snapshot->grid,
+                            snapshot->boundaries);
         emit worker.snapshotReady(std::move(snapshot));
     };
 
@@ -208,6 +212,8 @@ void SolverWorker::run(const RunRequest& request)
                     snapshot.walls     = ShapeRaster::walls(solver);
                     snapshot.meshEdges = edges;
                     snapshot.size      = request.size;
+                    if (UnstructuredNavierStokesSolver::isAxisymmetric(request.config))
+                        snapshot.axisDistance = raster.corner().y();
                     snapshot.meshCells = solver.mesh().numCells();
                     snapshot.rayleigh  = request.rayleigh;
                     if (solver.turbulence())

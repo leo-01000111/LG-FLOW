@@ -13,7 +13,8 @@ bool onlyUnstructured(const Setting& s)
 {
     return s.objectId == "shape" || s.objectId == "rotor" || s.key == "mesh.cell" || s.objectId == "heat" || s.section == "Heat"
            || s.key == "solver.time_scheme" || s.key == "solver.alpha_t"
-           || s.key == "mesh.wall_cell" || s.key.startsWith("turbulence.");
+           || s.key == "mesh.wall_cell" || s.key.startsWith("turbulence.") || s.key == "mesh.axis"
+           || s.key.endsWith(".profile");
 }
 
 /// Keys that only a 3D case has.
@@ -91,7 +92,8 @@ TEST(SettingsTable, Settings_EveryDefaultAndChoice_IsAcceptedByTheSolver)
                 EXPECT_TRUE(SettingsTable::validate(s, value).isEmpty()) << s.key.toStdString();
                 continue;
             }
-            if (onlyUnstructured(s) || value == "linear_upwind" || value == "PRESSURE_INLET" || value == "SA" || value == "SST")
+            if (onlyUnstructured(s) || value == "linear_upwind" || value == "PRESSURE_INLET" || value == "SA" || value == "SST"
+                || value == "KE")
             {
                 EXPECT_NO_THROW(UnstructuredNavierStokesSolver{config}) << s.key.toStdString();
                 EXPECT_TRUE(SettingsTable::validate(s, value).isEmpty()) << s.key.toStdString();

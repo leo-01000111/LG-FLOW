@@ -18,9 +18,11 @@ enum class SectionAxis
 enum class SectionQuantity
 {
     VELOCITY,  ///< Component across the line: u on a vertical one, v on a horizontal one.
+    ALONG,     ///< Component along the line.
     SPEED,
     PRESSURE,
     TEMPERATURE,
+    ENERGY,  ///< k of the turbulence.
     FRICTION  ///< Along the wall nearest to the line, positive to the right or up.
 };
 
@@ -32,6 +34,8 @@ struct SectionSpec
     SectionQuantity quantity{SectionQuantity::VELOCITY};
     bool            reference{true};  ///< Show reference data when it applies.
     QString         file{};           ///< Measured points to compare with instead, if any.
+    double          fileStart{0.0};   ///< Where the line starts in the lengths of the file [m].
+    double          divisor{0.0};     ///< The values are shown divided by this, unless it is 0.
 };
 
 /** @brief One point of a profile: distance along the line and value there. */

@@ -142,7 +142,13 @@ public:
     [[nodiscard]] double largestBoundarySpeed() const;
 
     /** @brief True if the case uses a turbulence model. */
+    /** @brief The settings that name a file the solver reads. */
+    [[nodiscard]] std::vector<QString> fileKeys() const;
     [[nodiscard]] bool isTurbulent() const;
+    /** @brief True if the 2D result has the energy k of the turbulence. */
+    [[nodiscard]] bool hasTurbulentEnergy() const;
+    /** @brief True for the k-epsilon model. */
+    [[nodiscard]] bool usesKEpsilon() const;
 
     /** @brief True for a case in three dimensions. */
     [[nodiscard]] bool is3D() const;
@@ -218,6 +224,8 @@ private:
     [[nodiscard]] bool namesShape() const;
     /// The unstructured solver runs this case: 3D, a mesh file, a shape, heat or turbulence.
     [[nodiscard]] bool usesUnstructured() const;
+    /** @brief True for a flow around the line y = 0. */
+    [[nodiscard]] bool isAxisymmetric() const;
     /// Given temperature of a side or the shape; none where it is not given.
     [[nodiscard]] std::optional<double> givenTemperature(const QString& object) const;
     [[nodiscard]] QString defaultValue(const Setting& setting) const;
