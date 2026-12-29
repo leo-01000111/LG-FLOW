@@ -256,3 +256,25 @@ TEST(DrawingMesher, Mesh_HoleAcrossTheRotorEdge_Throws)
     EXPECT_THROW((void)drawingMesh(draw(std::string(BOX) + "circle 150 100 10 pipe\n"), c),
                  std::invalid_argument);
 }
+
+TEST(DrawingMesher, Mesh_ThinCellsAtAStep_WorksForManySizes)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    // For some of these sizes the thin cells of the two walls at the edge cross on the first try.
+    const Drawing d = draw("outline\nfrom -0.05 0\nline 0.4 0 axis\nline 0.4 0.0762 outlet\n"
+                           "line 0 0.0762 pipe\nline 0 0.0394 step\nline -0.05 0.0394 entry\n"
+                           "line -0.05 0 inlet\n");
+    for (const double cell : {0.0034, 0.0045, 0.006, 0.008})
+        for (const double first : {2e-5, 3.3e-5, 7e-5})
+        {
+            Config c;
+            c.set("mesh.cell", cell);
+            c.set("mesh.wall_cell", first);
+            for (const char* wall : {"pipe", "step", "entry"})
+                c.set(std::string("bc.") + wall + ".type", std::string("WALL"));
+            double found = 0.0;
+            ASSERT_NO_THROW(found = area(drawingMesh(d, c))) << cell << " " << first;
+            EXPECT_NEAR(found, 0.4 * 0.0762 + 0.05 * 0.0394, 1e-6) << cell << " " << first;
+        }
+}

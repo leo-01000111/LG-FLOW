@@ -33,6 +33,9 @@ constexpr int    FAN_ELEMENTS = 10;
 /// Depth of the thin cells at walls over the cell size.
 constexpr double LAYERS_DEPTH = 1.5;
 /// Part of the narrowest gap that they may fill, from each side.
+/// How often thin cells at walls are tried, each time with this part of the depth before.
+constexpr int    LAYER_ATTEMPTS = 8;
+constexpr double LAYER_RETREAT  = 0.85;
 constexpr double GAP_SHARE = 0.4;
 /// Cells that overlap make their areas add up to more than this times the domain.
 constexpr double OVERLAP = 1.01;
@@ -777,25 +780,44 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
             field::setAsBackgroundMesh(finest);
         }
 
+        int    layers = 0;
+        double depth  = 0.0;
         if (const double first = wallCell(config); first > 0.0 && !walls.empty())
         {
-            const int layers = field::add("BoundaryLayer");
+            layers = field::add("BoundaryLayer");
             field::setNumbers(layers, "CurvesList", walls);
             field::setNumbers(layers, "PointsList", ends);
             field::setNumbers(layers, "FanPointsList", corners);
             field::setNumber(layers, "Size", first);
             field::setNumber(layers, "Ratio", WALL_GROWTH);
             field::setNumber(layers, "Quads", 1);
-            field::setNumber(layers, "Thickness",
-                             std::max(first, std::min(LAYERS_DEPTH * smallest,
-                                                      GAP_SHARE * narrowestGap(drawing, rotor))));
+            depth = std::max(first, std::min(LAYERS_DEPTH * smallest,
+                                             GAP_SHARE * narrowestGap(drawing, rotor)));
+            field::setNumber(layers, "Thickness", depth);
             field::setAsBoundaryLayer(layers);
             gmsh::option::setNumber("Mesh.BoundaryLayerFanElements", FAN_ELEMENTS);
         }
         gmsh::option::setNumber("Mesh.MeshSizeExtendFromBoundary", 0);
         gmsh::option::setNumber("Mesh.MeshSizeFromPoints", 0);
         gmsh::option::setNumber("Mesh.Algorithm", 6);  // frontal Delaunay
-        gmsh::model::mesh::generate(2);
+        // At some corners the thin cells of two walls cross ("Edge not recovered"), which depends on
+        // where the last layer ends. A little less of them then works.
+        for (int attempt = 1;; ++attempt)
+        {
+            try
+            {
+                gmsh::model::mesh::generate(2);
+                break;
+            }
+            catch (const std::exception&)
+            {
+                if (layers == 0 || attempt == LAYER_ATTEMPTS)
+                    throw;
+                gmsh::model::mesh::clear();
+                depth *= LAYER_RETREAT;
+                field::setNumber(layers, "Thickness", depth);
+            }
+        }
         UnstructuredMesh mesh = copyPlaneMesh(surfaces, patches);
 
         double covered = 0.0;

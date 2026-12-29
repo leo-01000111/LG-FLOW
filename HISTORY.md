@@ -1901,6 +1901,8 @@ Rules:
   - With two layers a cell only changes sides 10 % past the end of the layer; without that, runs
     flickered between the two and did not settle.
   - No swirl, no rotor and no solid that conducts heat around an axis.
+  - Gmsh could not mesh the thin cells at the step for about one in four pairs of sizes, which differ
+    between Windows and Linux. The mesher now tries again with a slightly thinner layer.
 - Validation:
   - Laminar pipe: second order. Sphere at Re = 100: drag 1.093 (reference 1.09), eddy 0.865 diameters
     (0.87).
