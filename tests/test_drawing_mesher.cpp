@@ -134,6 +134,36 @@ TEST(DrawingMesher, Mesh_BladesInARotor_FollowsTheCirclesAndKeepsTheArea)
     }
 }
 
+TEST(DrawingMesher, Mesh_FinerSide_HasItsSizeAndGrowsAway)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const Drawing d = draw(std::string(BOX) + "circle 100 100 20 pipe\n");
+    Config        c;
+    c.set("mesh.cell", 0.1);
+    const double before = expectedCells(d, c);
+    c.set("mesh.cell.pipe", 0.02);
+    c.set("mesh.cell.lid", 0.5);  // coarser than elsewhere, which has no effect
+    const UnstructuredMesh mesh = drawingMesh(d, c);
+    const auto             edge = [&](const std::string& patch) {
+        double sum = 0.0;
+        int    count = 0;
+        for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
+            if (const auto& face = mesh.face(FaceId{f}); mesh.patchName(face.patchId) == patch)
+            {
+                sum += (mesh.position(face.nodes[1]) - mesh.position(face.nodes[0])).norm();
+                ++count;
+            }
+        return sum / count;
+    };
+    EXPECT_NEAR(edge("pipe"), 0.02, 0.002);
+    EXPECT_NEAR(edge("lid"), 0.1, 0.01);
+    EXPECT_GT(expectedCells(d, c), 1.5 * before);
+    EXPECT_NEAR(expectedCells(d, c), mesh.numCells(), 0.3 * mesh.numCells());
+    c.set("mesh.cell.pipe", -1.0);
+    EXPECT_THROW((void)drawingMesh(d, c), std::invalid_argument);
+}
+
 TEST(DrawingMesher, Mesh_HoleAcrossTheRotorEdge_Throws)
 {
     if (!ShapeMesher::isAvailable())

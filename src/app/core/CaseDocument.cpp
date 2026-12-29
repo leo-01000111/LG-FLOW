@@ -22,6 +22,9 @@
 
 namespace
 {
+/// Cell size along a side; its name follows.
+const QString SIDE_CELL = "mesh.cell.";
+
 /// "inlet" for "bc.inlet.type"; empty for other keys.
 QString sideOf(const QString& key)
 {
@@ -180,7 +183,8 @@ std::vector<std::reference_wrapper<const Setting>> CaseDocument::settings() cons
 const Setting* CaseDocument::find(const QString& key) const
 {
     // A patch called "shape" has the keys of the shape, which 3D cases do not have.
-    if (const QString side = sideOf(key); !side.isEmpty())
+    if (const QString side = key.startsWith(SIDE_CELL) ? key.mid(SIDE_CELL.size()) : sideOf(key);
+        !side.isEmpty())
         for (const SettingObject& object : objects())
             if (object.side == side && object.id.startsWith("patch:"))
                 for (const Setting& setting : SettingsTable::patch(side).settings)
@@ -205,7 +209,7 @@ QString CaseDocument::defaultValue(const Setting& setting) const
         return m_mesh.drawing && m_mesh.plane
                    ? QString::number(std::max(m_mesh.plane->lx(), m_mesh.plane->ly()) / 40.0, 'g', 6)
                    : QString("0.025");
-    if (setting.key == "rotor.cell")
+    if (setting.key == "rotor.cell" || setting.key.startsWith(SIDE_CELL))
         return value("mesh.cell");
     if (setting.key.endsWith(".thermal"))
     {
@@ -332,6 +336,8 @@ void CaseDocument::refreshMesh()
                 stamp += "|" + QString::fromStdString(entry->second);
             else
                 stamp += "|";
+        for (const auto& [key, text] : sideCells())
+            stamp += "|" + key + "=" + text;
     }
     if (stamp == m_mesh.stamp)
         return;
@@ -372,6 +378,18 @@ void CaseDocument::refreshMesh()
     }
 }
 
+std::map<QString, QString> CaseDocument::sideCells() const
+{
+    std::map<QString, QString> found;
+    for (const auto& [key, text] : m_entries)
+        if (const QString name = QString::fromStdString(key); name.startsWith(SIDE_CELL))
+            found[name] = QString::fromStdString(text);
+    for (const auto& [key, text] : m_edits)
+        if (key.startsWith(SIDE_CELL))
+            found[key] = text;
+    return found;
+}
+
 UnstructuredMesh CaseDocument::previewMesh(const std::string& file)
 {
     constexpr double MOST_CELLS = 8000.0;
@@ -383,9 +401,12 @@ UnstructuredMesh CaseDocument::previewMesh(const std::string& file)
         const double cells = expectedCells(drawing, config);
         if (cells > MOST_CELLS)
         {
-            // Both sizes grow by the same factor.
+            // All sizes grow by the same factor.
             const double factor = std::sqrt(cells / MOST_CELLS);
-            for (const char* key : {"mesh.cell", "rotor.cell"})
+            std::vector<std::string> keys{"mesh.cell", "rotor.cell"};
+            for (const auto& [key, text] : sideCells())
+                keys.push_back(key.toStdString());
+            for (const std::string& key : keys)
                 if (config.has(key))
                     config.set(key, factor * config.get<double>(key));
             m_mesh.cells = static_cast<int>(std::min(cells, 1e9));
@@ -406,7 +427,7 @@ UnstructuredMesh CaseDocument::previewMesh(const std::string& file)
 
 bool CaseDocument::movesSurface(const QString& key)
 {
-    return key == "mesh.cell" || key.startsWith("rotor.") || key == "mesh.file" || key == "mesh.dimensions" || key.startsWith("mesh.L")
+    return key == "mesh.cell" || key.startsWith(SIDE_CELL) || key.startsWith("rotor.") || key == "mesh.file" || key == "mesh.dimensions" || key.startsWith("mesh.L")
            || key.startsWith("shape.");
 }
 
@@ -454,9 +475,36 @@ void CaseDocument::refreshSolid()
     }
 }
 
-int CaseDocument::meshFileCells() const { return m_mesh.cells; }
+int CaseDocument::meshFileCells() const
+{
+    return hasRunMesh() ? m_runMesh->cells() : m_mesh.cells;
+}
 
-std::shared_ptr<const PlaneMesh> CaseDocument::planeMesh() const { return m_mesh.plane; }
+std::shared_ptr<const PlaneMesh> CaseDocument::planeMesh() const
+{
+    return hasRunMesh() ? m_runMesh : m_mesh.plane;
+}
+
+QString CaseDocument::meshKey() const
+{
+    // Walls get thin cells, other sides do not.
+    QString key = m_mesh.stamp + "|" + value("mesh.wall_cell");
+    for (const QString& side : m_mesh.patches)
+        key += "|" + value("bc." + side + ".type");
+    return key;
+}
+
+void CaseDocument::takeRunMesh(const QString& key, std::shared_ptr<const PlaneMesh> mesh)
+{
+    m_runMeshKey = key;
+    m_runMesh    = std::move(mesh);
+}
+
+bool CaseDocument::hasRunMesh() const
+{
+    return m_runMesh && usesDrawing() && m_runMeshKey == meshKey();
+}
+
 
 double CaseDocument::width() const
 {
@@ -517,8 +565,10 @@ bool CaseDocument::isVisible(const Setting& setting) const
             || (setting.key == "mesh.wall_cell" && !m_mesh.drawing) || setting.key == "=aspect"
             || setting.key == "=peclet"))
         return false;
-    if (setting.key == "mesh.cell")
+    if (setting.key == "mesh.cell" || setting.key.startsWith(SIDE_CELL))
         return usesMeshFile() && m_mesh.drawing;
+    if (setting.key == "=angle")
+        return m_mesh.plane != nullptr;
     if (setting.key.startsWith("rotor.") && setting.key != "rotor.speed")
         return hasRotor() && (setting.key != "rotor.cell" || m_mesh.drawing);
     const QString side = sideOf(setting.key);
@@ -962,9 +1012,14 @@ QString CaseDocument::derived(const QString& key) const
     if (usesMeshFile() ? m_mesh.cells == 0 : !(nx > 0 && ny > 0 && lx > 0 && ly > 0))
         return "–";
     if (key == "=cells" && usesMeshFile())
-        return QString::number(m_mesh.cells);
+        return QString::number(meshFileCells());
     if (key == "=cells")
         return QString::number(static_cast<qint64>(nx * ny * (is3D() ? number("mesh.Nz") : 1.0)));
+    if (key == "=angle")
+    {
+        const auto mesh = planeMesh();
+        return mesh ? QString::number(mesh->smallestAngle(), 'f', 0) : QString("–");
+    }
     if (key == "=aspect")
         return shortNumber((lx / nx) / (ly / ny));
     if (key == "=peclet")

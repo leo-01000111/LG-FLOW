@@ -135,6 +135,10 @@ std::vector<Setting> buildSettings()
              "normal size. 0 leaves the mesh as it is. Around a solid in 3D only the solid gets "
              "them. Turbulent flow needs a y+ of about 1 or less, which the status bar shows."),
         derived("=cells", "mesh", "Cells", "Total", "", "Number of cells in the whole domain."),
+        derived("=angle", "mesh", "Quality", "Smallest angle", "°",
+                "The sharpest corner of all cells in the mesh shown. Flat triangles make a result "
+                "less accurate: 60 is the best, and below 15 is worth a look. Worst cells in the "
+                "Show menu marks ten of them. Make the mesh counts the thin cells at walls too."),
         derived("=aspect", "mesh", "Quality", "Aspect ratio", "", "Cell width over cell height."),
         derived("=peclet", "mesh", "Quality", "Cell Péclet number", "",
                 "Largest boundary speed times cell width over viscosity. Central convection "
@@ -375,6 +379,10 @@ const SettingsTable::Patch& SettingsTable::patch(const QString& name)
         const QString id     = "patch:" + name;
         entry->second.object = {id, "Boundaries", name, "A side of the mesh file.", name, "shape"};
         addSide(entry->second.settings, name, id);
+        entry->second.settings.push_back(
+            real("mesh.cell." + name, "mesh", "Along sides", name, "m", "", 0.0, UNBOUNDED, true,
+                 "Size of the cells along this side. Only a size below the one above makes a "
+                 "difference; away from the side the cells grow back to that."));
     }
     return entry->second;
 }

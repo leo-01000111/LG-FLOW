@@ -399,12 +399,17 @@ The app draws these files: **Draw** or **Edit sketch** in the Geometry stage of 
 - Sides and sizes are listed on the left, where both can be renamed. What was set for a side stays
   with it. Circles mark the ends of an outline that is still open.
 
+Under **Mesh** each side has a cell size of its own; a click on a side in the picture leads to it. The
+picture shows a quick mesh while sizes are changed. **Make the mesh** makes the one a run would use,
+with the thin cells at walls, and **Show > Worst cells** marks the ten cells with the sharpest corners.
+
 A case without a drawing starts with its own rectangle and shape. A `.draw` file opens as a sketch, and
 is kept. Mesh files from Gmsh cannot be opened this way.
 
 | Key | Default | Description |
 |---|---|---|
 | `mesh.cell` | a 40th of the drawing | Size of the cells [m] |
+| `mesh.cell.NAME` | `mesh.cell` | Size of the cells along the side NAME [m], if smaller. They grow back to the normal size away from it |
 | `rotor.cell` | `mesh.cell` | Size of the cells in the rotor zone, whose circles the mesh follows [m] |
 | `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]; 0 for no thin cells |
 

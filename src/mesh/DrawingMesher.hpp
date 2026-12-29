@@ -92,6 +92,8 @@ private:
  *
  * Config keys:
  * - `mesh.cell`: size of the cells [m]; by default a 40th of the longer side of the drawing.
+ * - `mesh.cell.NAME`: size of the cells along the side NAME [m]. They grow by a fifth of the
+ *   distance until they have the normal size. It has no effect if it is not the smaller one.
  * - `mesh.wall_cell`: thickness of the first cell at the walls [m]; 0, the default, for none.
  * - `rotor.*`: edges follow the circles of the turning zone, see RotatingZone, and
  *   `rotor.cell` is the size of the cells in it [m]; `mesh.cell` by default.

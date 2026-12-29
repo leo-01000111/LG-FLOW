@@ -11,6 +11,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <numbers>
 #include <optional>
 #include <sstream>
@@ -35,6 +36,7 @@ constexpr double GAP_SHARE = 0.4;
 /// Cells that overlap make their areas add up to more than this times the domain.
 constexpr double OVERLAP = 1.01;
 constexpr int    ARC_PIECES = 64;  ///< Short lines per arc that stand for it where sides may cross.
+constexpr int    DISTANCE_SAMPLES = 200;  ///< Points per curve from which distances are measured.
 constexpr int    SAMPLES = 16;  ///< Points per curve that stand for it when gaps are measured.
 
 Eigen::Vector2d turned(const Eigen::Vector2d& point, const Eigen::Vector2d& centre, double angle)
@@ -300,6 +302,22 @@ CellSizes cellSizes(const Drawing& drawing, const Config& config)
             RotatingZone::read(config) ? positive(config, "rotor.cell", coarse) : coarse};
 }
 
+/// The sides with cells of their own, smaller than elsewhere, and their size.
+std::map<std::string, double> sideSizes(const Drawing& drawing, const Config& config, double coarse)
+{
+    std::map<std::string, double> sizes;
+    const auto                    take = [&](const Drawing::Loop& loop) {
+        for (const DrawnCurve& c : loop)
+            if (const std::string key = "mesh.cell." + c.patch; config.has(key))
+                if (const double size = positive(config, key, coarse); size < coarse)
+                    sizes[c.patch] = size;
+    };
+    take(drawing.outline());
+    for (const Drawing::Loop& hole : drawing.holes())
+        take(hole);
+    return sizes;
+}
+
 /// Whether a point lies within a loop, whose arcs become short lines.
 bool contains(const std::vector<Eigen::Vector2d>& loop, const Eigen::Vector2d& p)
 {
@@ -461,8 +479,28 @@ double expectedCells(const Drawing& drawing, const Config& config)
     const double    zone     = rotor ? std::min(whole, std::numbers::pi * rotor->radius()
                                                            * rotor->radius())
                                      : 0.0;
-    return (zone / (size.fine * size.fine) + (whole - zone) / (size.coarse * size.coarse))
-           / triangle;
+    double sum = zone / (size.fine * size.fine) + (whole - zone) / (size.coarse * size.coarse);
+
+    // Along a side the size s grows with the distance d as s + g d. The sum over that strip is the
+    // integral of 1 / (s + g d)^2, less what was counted above.
+    const double                        g     = SIZE_GROWTH;
+    const double                        c     = size.coarse;
+    const std::map<std::string, double> sides = sideSizes(drawing, config, c);
+    const auto                          strip = [&](const Drawing::Loop& loop) {
+        for (const DrawnCurve& curve : loop)
+            if (const auto side = sides.find(curve.patch); side != sides.end())
+            {
+                const double s      = side->second;
+                const double length = std::abs(curve.angle) > 0.0
+                                          ? std::abs(curve.angle) * (curve.start - curve.centre).norm()
+                                          : (curve.end - curve.start).norm();
+                sum += length * ((1.0 / s - 1.0 / c) / g - (c - s) / (g * c * c));
+            }
+    };
+    strip(drawing.outline());
+    for (const Drawing::Loop& hole : drawing.holes())
+        strip(hole);
+    return sum / triangle;
 }
 
 UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
@@ -470,11 +508,12 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
     if (const std::string problem = drawing.problem(); !problem.empty())
         throw std::invalid_argument("Drawing: " + problem);
     if (!(expectedCells(drawing, config) < MAX_CELLS))
-        throw std::invalid_argument("Drawing: mesh.cell or rotor.cell is so small that there would "
+        throw std::invalid_argument("Drawing: one of the cell sizes is so small that there would "
                                     "be more than 3 million cells");
 #ifdef LGFLOW_HAS_GMSH
     const auto [coarse, fine] = cellSizes(drawing, config);
     const auto rotor          = RotatingZone::read(config);
+    const auto sides          = sideSizes(drawing, config, coarse);
 
     try
     {
@@ -608,7 +647,34 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
         field::setNumber(everywhere, "Thickness", std::abs(coarse - fine) / SIZE_GROWTH);
         field::setNumber(everywhere, "XCenter", rotor ? rotor->axis().x() : 0.0);
         field::setNumber(everywhere, "YCenter", rotor ? rotor->axis().y() : 0.0);
-        field::setAsBackgroundMesh(everywhere);
+        std::vector<double> sizes{static_cast<double>(everywhere)};
+        double              smallest = std::min(coarse, fine);
+        for (const auto& [name, size] : sides)
+        {
+            std::vector<double> curves;
+            for (const auto& [curve, patch] : patches)
+                if (patch == name)
+                    curves.push_back(curve);
+            const int distance = field::add("Distance");
+            field::setNumbers(distance, "CurvesList", curves);
+            field::setNumber(distance, "Sampling", DISTANCE_SAMPLES);
+            const int growing = field::add("Threshold");
+            field::setNumber(growing, "InField", distance);
+            field::setNumber(growing, "SizeMin", size);
+            field::setNumber(growing, "SizeMax", coarse);
+            field::setNumber(growing, "DistMin", 0.0);
+            field::setNumber(growing, "DistMax", (coarse - size) / SIZE_GROWTH);
+            sizes.push_back(growing);
+            smallest = std::min(smallest, size);
+        }
+        if (sides.empty())
+            field::setAsBackgroundMesh(everywhere);
+        else
+        {
+            const int finest = field::add("Min");
+            field::setNumbers(finest, "FieldsList", sizes);
+            field::setAsBackgroundMesh(finest);
+        }
 
         if (const double first = wallCell(config); first > 0.0 && !walls.empty())
         {
@@ -620,7 +686,7 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
             field::setNumber(layers, "Ratio", WALL_GROWTH);
             field::setNumber(layers, "Quads", 1);
             field::setNumber(layers, "Thickness",
-                             std::max(first, std::min(LAYERS_DEPTH * std::min(coarse, fine),
+                             std::max(first, std::min(LAYERS_DEPTH * smallest,
                                                       GAP_SHARE * narrowestGap(drawing, rotor))));
             field::setAsBoundaryLayer(layers);
             gmsh::option::setNumber("Mesh.BoundaryLayerFanElements", FAN_ELEMENTS);

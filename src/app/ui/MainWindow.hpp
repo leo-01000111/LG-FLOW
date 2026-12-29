@@ -193,6 +193,10 @@ private:
     void updateSelection();
     void moveSection(double position);
 
+    /** @brief Asks for the mesh that a run would use, to look at it. */
+    void makeMesh();
+    /** @brief Shows that mesh, unless the case has changed since. */
+    void onMesh(const QString& key, PlaneMeshPtr mesh, const QString& problem);
     /** @brief Changes a value and notes it for undo; more of the same merges. */
     void change(const QString& key, const QString& value);
     /** @brief Closes the current undo step. */
@@ -238,6 +242,8 @@ private:
     CaseDocument m_document;
     EditHistory  m_history;
     SketchEditor m_sketch;
+    bool         m_meshing{false};  ///< The solver thread makes a mesh to look at.
+    QString      m_cellSide;  ///< Side of a drawing that was clicked in Geometry, for its cells.
     bool         m_sketching{false};
     QString      m_casesRoot;
     bool         m_persistent;

@@ -131,6 +131,7 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
     connect(&m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
     connect(m_worker, &SolverWorker::snapshotReady, this, &MainWindow::onSnapshot);
     connect(m_worker, &SolverWorker::finished, this, &MainWindow::onFinished);
+    connect(m_worker, &SolverWorker::meshReady, this, &MainWindow::onMesh);
     m_thread.start();
 
     connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
@@ -305,6 +306,7 @@ QWidget* MainWindow::buildWork()
     m_middle->addWidget(m_sketchPane);
     m_work->addWidget(m_middle);
     connect(m_centre, &CentrePane::sketchRequested, this, &MainWindow::editSketch);
+    connect(m_centre, &CentrePane::meshRequested, this, &MainWindow::makeMesh);
     m_work->addWidget(m_plots);
     m_work->setStretchFactor(0, 1);
     m_middle->setMinimumSize(300, 220);
@@ -578,6 +580,10 @@ void MainWindow::documentChanged()
     updateStatus();
     m_dock->setProblems(m_document);
     m_centre->setSketchable(!m_document.is3D(), m_document.usesMeshFile());
+    m_centre->setMeshState(!m_document.usesDrawing()  ? CentrePane::MeshState::NONE
+                           : m_meshing                ? CentrePane::MeshState::MAKING
+                           : m_document.hasRunMesh() ? CentrePane::MeshState::MADE
+                                                     : CentrePane::MeshState::PREVIEW);
     updateUndo();
 }
 
@@ -620,7 +626,9 @@ void MainWindow::updateSelection()
             m_centre->setSelection(object.side, text);
         }
         else
-            m_centre->setSelection(object.id == "shape" ? object.id : QString(), {});
+            m_centre->setSelection(object.id == "shape" ? object.id
+                                   : object.id == "mesh" ? m_cellSide : QString(),
+                                   object.id == "mesh" ? m_cellSide : QString());
     }
 }
 
@@ -673,7 +681,7 @@ void MainWindow::updateStatus()
         mesh = QString("%1 cells shown").arg(m_snapshot->meshCells);
     else if (m_document.hasShape())
         mesh += " before refining";
-    else if (m_document.usesDrawing() && m_document.value("mesh.wall_cell").toDouble() > 0.0)
+    else if (m_document.usesDrawing() && !m_document.hasRunMesh() && m_document.value("mesh.wall_cell").toDouble() > 0.0)
         mesh += " before thin ones at walls";
     if (!meshOk)
         mesh = "Mesh –";
@@ -857,6 +865,7 @@ void MainWindow::selectObject(const QString& objectId)
         if (object.id != objectId || !m_document.isShown(object))
             continue;
         m_open[indexOf(stageOf(object))] = objectId;
+        m_cellSide.clear();
         setStage(stageOf(object));
         return;
     }
@@ -864,6 +873,16 @@ void MainWindow::selectObject(const QString& objectId)
 
 void MainWindow::selectSide(const QString& side)
 {
+    // While the mesh is made, a side is a place with cells.
+    if (m_stage == Stage::GEOMETRY && m_document.usesDrawing() && !side.isEmpty())
+    {
+        m_panelToggle->setChecked(true);
+        selectObject("mesh");
+        m_cellSide = side;
+        updateSelection();
+        m_form->focusSetting("mesh.cell." + side);
+        return;
+    }
     for (const SettingObject& object : m_document.objects())
         if (object.side == side)
         {

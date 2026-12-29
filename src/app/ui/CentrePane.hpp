@@ -51,6 +51,17 @@ public:
     void setPlaneMesh(std::shared_ptr<const PlaneMesh> mesh);
     /** @brief Offers the sketch editor. @param drawn The case has a shape of its own already. */
     void setSketchable(bool possible, bool drawn);
+
+    /** @brief How the mesh shown relates to the one a run would use. */
+    enum class MeshState
+    {
+        NONE,     ///< Nothing to make: no drawing.
+        PREVIEW,  ///< A quick mesh; the real one can be asked for.
+        MAKING,
+        MADE
+    };
+    /** @brief Words the button that makes the mesh of a drawing. */
+    void setMeshState(MeshState state);
     /** @brief Offers the temperature only for cases that have one. */
     void setHeat(bool heat);
     /** @brief Offers the eddy viscosity only for turbulent cases. */
@@ -100,6 +111,8 @@ signals:
     void sectionToggled();
     /** @brief The shape is to be edited as a sketch. */
     void sketchRequested();
+    /** @brief The user wants the mesh of the run without running. */
+    void meshRequested();
     /** @brief The user wants the present settings computed. */
     void runRequested();
     void sideClicked(const QString& side);
@@ -122,6 +135,7 @@ private:
         bool mesh{false};
         bool vectors{false};
         bool section{false};
+        bool worst{false};
     };
 
     [[nodiscard]] QWidget* buildToolbar();
@@ -140,10 +154,10 @@ private:
     void wrap();
 
     Stage        m_stage{Stage::GEOMETRY};
-    std::array<Layers, STAGES.size()> m_layers{{{false, true, true, false, false},
-                                                {false, true, false, false, false},
-                                                {true, true, false, false, false},
-                                                {true, true, false, false, true}}};
+    std::array<Layers, STAGES.size()> m_layers{{{false, true, true, false, false, false},
+                                                {false, true, false, false, false, false},
+                                                {true, true, false, false, false, false},
+                                                {true, true, false, false, true, false}}};
     FieldKind    m_field{FieldKind::SPEED};
     bool         m_waiting{false};
     bool         m_stale{false};
@@ -156,12 +170,15 @@ private:
     QPushButton* m_showButton{nullptr};
     QPushButton* m_sketchButton{nullptr};
     bool         m_sketchable{false};
+    MeshState    m_meshState{MeshState::NONE};
+    QPushButton* m_meshButton{nullptr};
     QMenu*       m_colourMenu{nullptr};
     QMenu*       m_showMenu{nullptr};
     QAction*     m_noField{nullptr};
     std::vector<QAction*> m_fields;
     QAction*     m_streamlines{nullptr};
     QAction*     m_mesh{nullptr};
+    QAction*     m_worst{nullptr};
     QAction*     m_vectors{nullptr};
     QAction*     m_sectionAction{nullptr};
     bool         m_isVolume{false};

@@ -160,6 +160,17 @@ public:
 
     /** @brief The mesh file of a 2D case; null in 3D or without one. */
     [[nodiscard]] std::shared_ptr<const PlaneMesh> planeMesh() const;
+    /** @brief Everything that the mesh of a drawing depends on, as one text. */
+    [[nodiscard]] QString meshKey() const;
+    /**
+     * @brief Shows the mesh of a run in place of the quick one, until something it depends on
+     *        changes.
+     * @param key  meshKey() when it was asked for.
+     * @param mesh The mesh.
+     */
+    void takeRunMesh(const QString& key, std::shared_ptr<const PlaneMesh> mesh);
+    /** @brief True if planeMesh() is the mesh that a run would use. */
+    [[nodiscard]] bool hasRunMesh() const;
 
     /** @brief Width of the domain, or of the rectangle around a 2D mesh file [m]. */
     [[nodiscard]] double width() const;
@@ -231,10 +242,14 @@ private:
         bool                                 drawing{false};
         QString                              drawingProblem;  ///< With the cells or the rotor.
     };
+    /// The cell sizes given for single sides, with their keys.
+    [[nodiscard]] std::map<QString, QString> sideCells() const;
     /// Meshes a drawing for the view: without thin cells at walls, and coarser than asked if
     /// that takes too long while typing. The run makes its own mesh.
     [[nodiscard]] UnstructuredMesh previewMesh(const std::string& file);
     MeshFile m_mesh;
+    QString                          m_runMeshKey;  ///< meshKey() of m_runMesh.
+    std::shared_ptr<const PlaneMesh> m_runMesh;     ///< From takeRunMesh().
 
     /// What the app needs of the solid in a 3D case.
     struct Solid

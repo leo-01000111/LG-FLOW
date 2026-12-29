@@ -65,6 +65,8 @@ public:
     void setStreamlines(bool on);
     /** @brief Shows or hides the cell lines. */
     void setMesh(bool on);
+    /** @brief Marks the cells of a mesh file with the sharpest corners. */
+    void setWorstCells(bool on);
     /** @brief Shows or hides velocity arrows. */
     void setVectors(bool on);
 
@@ -163,6 +165,7 @@ private:
     int       m_ny{1};
     FieldKind m_field{FieldKind::SPEED};
     bool      m_showStreams{true};
+    bool      m_showWorst{false};
     bool      m_showMesh{false};
     bool      m_showVectors{false};
     std::vector<std::pair<QString, QString>> m_names;  ///< Of the sides: which, and the text.

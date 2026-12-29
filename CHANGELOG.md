@@ -19,6 +19,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.9.0.
 - Friction along a wall and measured points from a file on the section plot.
 - Zooming and dragging in the flow view.
 - The names of the sides on the picture.
+- A cell size for each side of a drawing (`mesh.cell.NAME`), the mesh of a run before running it, its
+  smallest angle, and marks on its worst cells.
 
 ### Changed
 

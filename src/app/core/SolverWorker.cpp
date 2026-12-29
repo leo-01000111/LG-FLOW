@@ -3,7 +3,9 @@
 #include "core/LogTap.hpp"
 
 #include "core/ShapeRaster.hpp"
+#include "mesh/DrawingMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
+#include "sketch/Sketch.hpp"
 #include "solver/NavierStokesSolver.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
@@ -106,9 +108,30 @@ void runLoop(SolverWorker& worker, const RunRequest& request, const Solver& solv
 
 SolverWorker::SolverWorker(QObject* parent) : QObject(parent)
 {
+    qRegisterMetaType<PlaneMeshPtr>();
     qRegisterMetaType<SnapshotPtr>("SnapshotPtr");
     qRegisterMetaType<RunOutcome>("RunOutcome");
     LogTap::install();  // on the creating thread, before this one starts
+}
+
+void SolverWorker::makeMesh(const Config& config, const QString& key)
+{
+    PlaneMeshPtr mesh;
+    QString      problem;
+    try
+    {
+        const std::string file = config.get<std::string>("mesh.file", std::string());
+        mesh = std::make_shared<const PlaneMesh>(drawingMesh(readShape(file), config));
+    }
+    catch (const std::bad_alloc&)
+    {
+        problem = "There is not enough memory for this mesh. Use larger cells.";
+    }
+    catch (const std::exception& e)
+    {
+        problem = "The drawing could not be meshed. " + QString::fromStdString(e.what());
+    }
+    emit meshReady(key, std::move(mesh), problem);
 }
 
 void SolverWorker::run(const RunRequest& request)

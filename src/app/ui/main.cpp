@@ -167,6 +167,9 @@ int screenshot(const QCommandLineParser& options)
     if (options.isSet("field"))
         press << "field:" + options.value("field").toLower();
     pressButtons(press);
+    if (const auto* make = window.findChild<QPushButton*>("makeMesh"))
+        while (make->text().startsWith("Making"))
+            QCoreApplication::processEvents(QEventLoop::WaitForMoreEvents);
     for (QPushButton* button : window.findChildren<QPushButton*>())
         if (options.isSet("keys") && button->text() == "Show keys")
             button->click();

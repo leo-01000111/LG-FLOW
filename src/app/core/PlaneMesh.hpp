@@ -41,6 +41,11 @@ public:
     /** @brief All edges of the cells. */
     [[nodiscard]] const std::vector<QLineF>& edges() const;
 
+    /** @brief The cells with the sharpest corners, the worst one first; at most ten. */
+    [[nodiscard]] const std::vector<QPolygonF>& worstCells() const;
+    /** @brief The sharpest corner of all cells [degrees]. */
+    [[nodiscard]] double smallestAngle() const;
+
     /** @brief What lies along a side of the rectangle around the mesh. */
     struct SidePatch
     {
@@ -61,6 +66,7 @@ public:
 private:
     void findLoops(const UnstructuredMesh& mesh, const Eigen::Vector2d& corner);
     void findSides();
+    void findWorst(const UnstructuredMesh& mesh, const Eigen::Vector2d& corner);
 
     double                 m_lx{0.0};
     double                 m_ly{0.0};
@@ -68,5 +74,7 @@ private:
     std::vector<Patch>     m_patches;
     std::vector<QPolygonF> m_loops;
     std::vector<QLineF>    m_edges;
+    std::vector<QPolygonF> m_worst;
+    double                 m_smallestAngle{0.0};
     std::array<SidePatch, 4> m_sides;
 };

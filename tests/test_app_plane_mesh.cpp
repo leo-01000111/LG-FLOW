@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <map>
+#include <numbers>
 
 namespace
 {
@@ -72,4 +74,26 @@ TEST(PlaneMesh, Constructor_HoleAndStep_GivesTwoLoops)
     EXPECT_TRUE(inside({1.5, 1.5}));
     EXPECT_FALSE(inside({0.5, 0.5}));
     EXPECT_FALSE(inside({3.5, 2.5}));
+}
+
+TEST(PlaneMesh, WorstCells_OneFlatTriangle_ComesFirst)
+{
+    // A square of 1 m cut along its diagonal, and a triangle 0.1 m high on its right side.
+    UnstructuredMesh mesh;
+    for (const Eigen::Vector2d& p : {Eigen::Vector2d(0, 0), Eigen::Vector2d(1, 0), Eigen::Vector2d(1, 1),
+                                     Eigen::Vector2d(0, 1), Eigen::Vector2d(1.1, 0.5)})
+        mesh.addNode({p});
+    mesh.addCell(std::array{NodeId{0}, NodeId{1}, NodeId{2}});
+    mesh.addCell(std::array{NodeId{0}, NodeId{2}, NodeId{3}});
+    mesh.addCell(std::array{NodeId{1}, NodeId{4}, NodeId{2}});
+    const int wall = mesh.addPatch("wall");
+    std::unordered_map<std::pair<int, int>, int, PairHash> patches;
+    for (const auto& edge : {std::pair(0, 1), std::pair(2, 3), std::pair(0, 3), std::pair(1, 4),
+                             std::pair(2, 4)})
+        patches[edge] = wall;
+    mesh.buildConnectivity(patches);
+    const PlaneMesh plane(mesh);
+    EXPECT_NEAR(plane.smallestAngle(), std::atan(0.2) * 180.0 / std::numbers::pi, 1e-9);
+    ASSERT_EQ(plane.worstCells().size(), 3u);
+    EXPECT_NEAR(plane.worstCells()[0].boundingRect().right(), 1.1, 1e-12);
 }

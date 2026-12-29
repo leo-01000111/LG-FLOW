@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/FlowGrid.hpp"
+#include "core/PlaneMesh.hpp"
 #include "utils/Config.hpp"
 
 #include <QMetaType>
@@ -41,6 +42,9 @@ enum class RunOutcome
 /** @brief Snapshot handed across threads; never modified after it is sent. */
 using SnapshotPtr = std::shared_ptr<const FlowSnapshot>;
 
+/** @brief Mesh handed across threads; never modified after it is sent. */
+using PlaneMeshPtr = std::shared_ptr<const PlaneMesh>;
+
 /**
  * @brief Runs NavierStokesSolver on whichever thread the object lives on.
  *
@@ -58,7 +62,22 @@ public:
     /** @brief Runs to the end; blocks the calling thread. @param request The case. */
     void run(const RunRequest& request);
 
+    /**
+     * @brief Meshes the drawing of a case as run() would, and sends meshReady().
+     * @param config The case.
+     * @param key    Sent back with the mesh.
+     */
+    void makeMesh(const Config& config, const QString& key);
+
 signals:
+    /**
+     * @brief Answer to makeMesh().
+     * @param key     As given.
+     * @param mesh    The mesh; nullptr if it failed.
+     * @param problem Why it failed, else empty.
+     */
+    void meshReady(QString key, PlaneMeshPtr mesh, QString problem);
+
     /** @brief State after initialize, then at most ~20 times a second, and at the end. */
     void snapshotReady(SnapshotPtr snapshot);
 
@@ -73,4 +92,5 @@ signals:
 };
 
 Q_DECLARE_METATYPE(SnapshotPtr)
+Q_DECLARE_METATYPE(PlaneMeshPtr)
 Q_DECLARE_METATYPE(RunOutcome)

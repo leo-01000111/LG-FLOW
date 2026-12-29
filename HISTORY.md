@@ -1794,3 +1794,22 @@ Rules:
 - Validation:
   - Unit tests of the case files, and a window test that makes a case, draws a nozzle, names its
     inlet and outlet, sets a speed, runs it and saves it.
+
+## 2026-12-29 (Europe/Warsaw) - Meshing on the drawing
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `mesh.cell.NAME` sets the size of the cells along a side of a drawing. The size grows by a fifth
+    of the distance, as around the rotor zone. Drawings without it are meshed as before.
+  - In Geometry a click on a side of a drawing leads to its cell size.
+  - Make the mesh runs the mesher on the solver's thread with the settings of a run. The result
+    stays until the drawing, a cell size, the rotor or the type of a side changes.
+  - The mesh panel gives the smallest angle, and Worst cells marks the ten cells with the sharpest
+    corners.
+- Notes:
+  - Sizes above that of the other cells have no effect, and 3D cases have no sizes per side.
+  - Gmsh gives a few cells more or less for the same settings in another process (23785 to 23791
+    for `cases/fan`).
+- Validation:
+  - Unit tests of the sizes along a side, the expected number of cells and the smallest angle.
+    Window tests that click a side and that make the mesh.

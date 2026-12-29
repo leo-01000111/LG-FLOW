@@ -193,11 +193,16 @@ bool MainWindow::finishSketch(const QString& file)
     // What was set for a side stays with it under its new name.
     std::vector<std::pair<QString, QString>> moved;
     for (const auto& [before, now] : m_sketch.renamedSides())
+    {
+        const QString size = m_document.value("mesh.cell." + before);
+        if (!size.isEmpty() && size != m_document.value("mesh.cell"))
+            moved.emplace_back("mesh.cell." + now, size);
         for (const Setting& setting : m_document.settings())
             if (const QString start = "bc." + before + "."; setting.key.startsWith(start)
                                                             && setting.type != SettingType::DERIVED)
                 moved.emplace_back("bc." + now + "." + setting.key.mid(start.size()),
                                    m_document.value(setting.key));
+    }
     if (m_document.hasShape())
         change("shape.type", "none");
     const QFileInfo about(path);

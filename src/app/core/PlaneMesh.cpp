@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <numbers>
+#include <utility>
 
 PlaneMesh::PlaneMesh(const UnstructuredMesh& mesh)
     : m_cells(mesh.numCells()), m_edges(ShapeRaster::edges(mesh))
@@ -26,6 +28,7 @@ PlaneMesh::PlaneMesh(const UnstructuredMesh& mesh)
     }
     findLoops(mesh, low);
     findSides();
+    findWorst(mesh, low);
 }
 
 Eigen::Vector2d PlaneMesh::corner(const UnstructuredMesh& mesh)
@@ -70,6 +73,41 @@ void PlaneMesh::findLoops(const UnstructuredMesh& mesh, const Eigen::Vector2d& c
     }
 }
 
+void PlaneMesh::findWorst(const UnstructuredMesh& mesh, const Eigen::Vector2d& corner)
+{
+    constexpr std::size_t MOST = 10;
+    std::vector<std::pair<double, int>> angles;  // the sharpest corner of each cell
+    angles.reserve(static_cast<std::size_t>(mesh.numCells()));
+    for (int c = 0; c < mesh.numCells(); ++c)
+    {
+        const std::vector<NodeId>& nodes = mesh.cell(CellId{c}).nodes;
+        const std::size_t          n     = nodes.size();
+        double                     least = std::numbers::pi;
+        for (std::size_t k = 0; k < n; ++k)
+        {
+            const Eigen::Vector2d at = mesh.position(nodes[k]);
+            const Eigen::Vector2d a  = mesh.position(nodes[(k + 1) % n]) - at;
+            const Eigen::Vector2d b  = mesh.position(nodes[(k + n - 1) % n]) - at;
+            least = std::min(least, std::atan2(std::abs(a.x() * b.y() - a.y() * b.x()), a.dot(b)));
+        }
+        angles.emplace_back(least * 180.0 / std::numbers::pi, c);
+    }
+    const std::size_t count = std::min(MOST, angles.size());
+    std::partial_sort(angles.begin(), angles.begin() + static_cast<std::ptrdiff_t>(count), angles.end());
+    for (std::size_t k = 0; k < count; ++k)
+    {
+        QPolygonF cell;
+        for (const NodeId node : mesh.cell(CellId{angles[k].second}).nodes)
+        {
+            const Eigen::Vector2d p = mesh.position(node) - corner;
+            cell << QPointF(p.x(), p.y());
+        }
+        m_worst.push_back(std::move(cell));
+    }
+    if (count > 0)
+        m_smallestAngle = angles.front().first;
+}
+
 void PlaneMesh::findSides()
 {
     constexpr double ALL       = 0.999;  // all but round-off
@@ -110,6 +148,8 @@ int    PlaneMesh::cells() const { return m_cells; }
 const std::vector<PlaneMesh::Patch>& PlaneMesh::patches() const { return m_patches; }
 const std::vector<QPolygonF>&        PlaneMesh::loops() const { return m_loops; }
 const std::vector<QLineF>&           PlaneMesh::edges() const { return m_edges; }
+const std::vector<QPolygonF>&        PlaneMesh::worstCells() const { return m_worst; }
+double PlaneMesh::smallestAngle() const { return m_smallestAngle; }
 const std::array<PlaneMesh::SidePatch, 4>& PlaneMesh::sides() const { return m_sides; }
 
 double PlaneMesh::characteristicSize() const

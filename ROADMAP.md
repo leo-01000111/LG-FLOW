@@ -131,8 +131,10 @@ a sketch editor that works like the ones in Ansys and CAD programs.
 - [x] **A new case from nothing:** done 2026-12-29. Name, shape, size and fluid, then the sketch
       editor. Sides called inlet, outlet, wall or symmetry get that condition, and the app says what
       is missing before it runs.
-- [ ] **Meshing on the drawing.** `#mesh-drawing` Pick a side or a region and set its cells, see
-      the mesh and its worst cells. **M**
+- [x] **Meshing on the drawing.** `#mesh-drawing` Done 2026-12-29. A cell size for each side, the
+      mesh of the run to look at before running, its smallest angle and its worst cells.
+- [ ] **Finer cells in a region.** `#mesh-regions` A box or circle on the drawing with cells of its
+      own, for a wake for example. So far only the rotor zone has them. **S**
 - [ ] **The shipped cases as sketches.** `#cases-as-sketches` So that each can be changed and
       learned from. The fan is one since 2026-12-29. **S**
 - [ ] **3D shapes.** `#shapes-3d` *Needs Leon.* Sketches pulled into a solid or turned around an

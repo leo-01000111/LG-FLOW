@@ -138,6 +138,12 @@ void FlowView::setMesh(bool on)
     invalidate();
 }
 
+void FlowView::setWorstCells(bool on)
+{
+    m_showWorst = on;
+    invalidate();
+}
+
 void FlowView::setVectors(bool on)
 {
     m_showVectors = on;
@@ -369,6 +375,22 @@ void FlowView::drawBase(QPainter& painter) const
             }
         }
     }
+
+    if (m_showWorst && m_plane)
+        for (const QPolygonF& cell : m_plane->worstCells())
+        {
+            QPolygonF pixels;
+            for (const QPointF& p : cell)
+                pixels << view.toPixel(p);
+            painter.setPen(QPen(theme.bad, 1.2));
+            painter.setBrush(theme.bad);
+            painter.drawPolygon(pixels);
+            // Small cells would be lost without a ring around them.
+            const QRectF box    = pixels.boundingRect();
+            const double radius = std::max(9.0, 0.5 * std::hypot(box.width(), box.height()) + 4.0);
+            painter.setBrush(Qt::NoBrush);
+            painter.drawEllipse(box.center(), radius, radius);
+        }
 
     if (m_showStreams && m_grid)
     {

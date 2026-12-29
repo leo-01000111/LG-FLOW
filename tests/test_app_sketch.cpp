@@ -1,5 +1,6 @@
 // Draws in the sketch editor of the app window with clicks and key presses (offscreen platform).
 #include "AppWindowHelpers.hpp"
+#include "ui/FlowView.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/SketchView.hpp"
 
@@ -342,4 +343,55 @@ TEST(SketchEditing, CreateCase_DrawnNozzle_RunsAfterTheInletGetsItsSpeed)
     const QByteArray text = file.readAll();
     EXPECT_TRUE(text.contains("mesh.file = My nozzle.sketch")) << text.toStdString();
     EXPECT_TRUE(text.contains("bc.outlet.type = OUTLET"));
+}
+
+TEST(MeshOnTheDrawing, Side_ClickedInGeometry_TakesACellSize)
+{
+    const auto window = openWindow();
+    ASSERT_TRUE(window->openCase(casesRoot() + "/fan/case.cfg"));
+    window->selectObject("mesh");
+    auto*      view  = window->findChild<FlowView*>();
+    const auto count = [&] {
+        const auto* shown = window->findChild<QLineEdit*>("=cells");
+        return shown ? shown->text().toInt() : 0;
+    };
+    const int cells = count();
+    ASSERT_GT(cells, 0);
+    // The inlet is a circle of 0.07 m around the axis, which is 0.4 m from the left and 0.37 up.
+    QTest::mouseClick(view, Qt::LeftButton, {}, view->pixelOf({0.4, 0.44}).toPoint());
+    auto* size = window->findChild<QLineEdit*>("mesh.cell.inlet");
+    ASSERT_NE(size, nullptr);
+    EXPECT_TRUE(size->hasFocus());
+    size->selectAll();
+    QTest::keyClicks(size, "0.002");
+    QTest::keyClick(size, Qt::Key_Return);
+    QTest::qWait(50);
+    EXPECT_GT(count(), cells + 100);
+    window->undo();
+    // Gmsh may give a few cells more or less for the same settings.
+    EXPECT_NEAR(count(), cells, 0.02 * cells);
+}
+
+TEST(MeshOnTheDrawing, MakeTheMesh_Pressed_ShowsThinCellsUntilAChange)
+{
+    const auto window = openWindow();
+    ASSERT_TRUE(window->openCase(casesRoot() + "/fan/case.cfg"));
+    window->selectObject("mesh");
+    auto* make = window->findChild<QPushButton*>("makeMesh");
+    ASSERT_NE(make, nullptr);
+    ASSERT_TRUE(make->isVisible());
+    const auto count = [&] { return window->findChild<QLineEdit*>("=cells")->text().toInt(); };
+    const int  quick = count();
+    QTest::mouseClick(make, Qt::LeftButton);
+    EXPECT_FALSE(make->isEnabled());
+    EXPECT_TRUE(QTest::qWaitFor([&] { return make->text() == "Mesh made"; }, 60000));
+    EXPECT_GT(count(), 2 * quick);
+    // Thicker first cells make another mesh.
+    auto* first = window->findChild<QLineEdit*>("mesh.wall_cell");
+    ASSERT_NE(first, nullptr);
+    first->selectAll();
+    QTest::keyClicks(first, "1e-5");
+    QTest::keyClick(first, Qt::Key_Return);
+    EXPECT_TRUE(make->isEnabled());
+    EXPECT_NEAR(count(), quick, 0.02 * quick);
 }

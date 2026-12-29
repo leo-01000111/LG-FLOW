@@ -141,6 +141,10 @@ QWidget* CentrePane::buildToolbar()
     m_sketchButton->setObjectName("sketch");
     connect(m_sketchButton, &QPushButton::clicked, this, &CentrePane::sketchRequested);
     layout->addWidget(m_sketchButton);
+    m_meshButton = Widgets::button(QString(), "Mesh the drawing as a run would, with the thin cells at walls");
+    m_meshButton->setObjectName("makeMesh");
+    connect(m_meshButton, &QPushButton::clicked, this, &CentrePane::meshRequested);
+    layout->addWidget(m_meshButton);
     m_probe = Widgets::label(QString(), "secondary");
     m_probe->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     m_probe->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -208,6 +212,7 @@ void CentrePane::buildShowMenu()
     };
     m_streamlines = toggle("Streamlines", "streamlines", &Layers::streamlines);
     m_mesh        = toggle("Mesh", "mesh", &Layers::mesh);
+    m_worst       = toggle("Worst cells", "worstCells", &Layers::worst);
     m_vectors     = toggle("Vectors", "vectors", &Layers::vectors);
     m_showMenu->addSeparator();
     m_sectionAction = toggle("Section plot", "sectionPlot", &Layers::section);
@@ -228,6 +233,7 @@ void CentrePane::setStage(Stage stage)
 
 void CentrePane::apply()
 {
+    setMeshState(m_meshState);
     m_sketchButton->setVisible(m_sketchable && m_stage == Stage::GEOMETRY);
     const Layers& now  = layers();
     const bool    flow = now.flow && m_snapshot;
@@ -235,6 +241,7 @@ void CentrePane::apply()
 
     m_flow->setStreamlines(now.streamlines);
     m_flow->setMesh(now.mesh);
+    m_flow->setWorstCells(now.worst);
     m_flow->setVectors(now.vectors);
     m_flow->setSnapshot(flow && !volume ? m_snapshot : nullptr, m_grid);
     if (!flow || volume)
@@ -266,6 +273,7 @@ void CentrePane::apply()
     }
     for (QAction* flat : {m_vectors, m_sectionAction})
         flat->setVisible(!volume);
+    m_worst->setVisible(!volume && m_plane);
     m_note->setVisible(m_stale && flow);
     nameMenus();
 }
@@ -285,6 +293,7 @@ void CentrePane::nameMenus()
         action->setChecked(now.flow && action->data().toInt() == static_cast<int>(m_field));
     m_streamlines->setChecked(now.streamlines);
     m_mesh->setChecked(now.mesh);
+    m_worst->setChecked(now.worst);
     m_vectors->setChecked(now.vectors);
     m_sectionAction->setChecked(now.section);
 
@@ -296,6 +305,8 @@ void CentrePane::nameMenus()
         shown << "streamlines";
     if (now.mesh)
         shown << "mesh";
+    if (now.worst && m_worst->isVisible())
+        shown << "worst cells";
     if (now.flow && now.vectors && m_vectors->isVisible())
         shown << "vectors";
     m_showButton->setText((shown.empty() ? QString("Show") : "Show " + shown.join(", ")) + "  ▾");
@@ -418,6 +429,15 @@ void CentrePane::setSketchable(bool possible, bool drawn)
     m_sketchButton->setVisible(m_sketchable && m_stage == Stage::GEOMETRY);
 }
 
+void CentrePane::setMeshState(MeshState state)
+{
+    m_meshState = state;
+    m_meshButton->setText(state == MeshState::MAKING ? "Making the mesh…"
+                          : state == MeshState::MADE ? "Mesh made" : "Make the mesh");
+    m_meshButton->setEnabled(state == MeshState::PREVIEW);
+    m_meshButton->setVisible(state != MeshState::NONE && m_stage == Stage::GEOMETRY);
+}
+
 void CentrePane::offer(QAction* field, bool available)
 {
     if (field->isVisible() == available)
@@ -474,6 +494,8 @@ void CentrePane::setPlaneMesh(std::shared_ptr<const PlaneMesh> mesh)
 {
     m_plane = std::move(mesh);
     m_flow->setPlaneMesh(m_plane);
+    m_worst->setVisible(!m_isVolume && m_plane);
+    nameMenus();
 }
 
 void CentrePane::setSelection(const QString& side, const QString& label)

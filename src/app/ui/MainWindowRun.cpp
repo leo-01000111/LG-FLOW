@@ -113,6 +113,32 @@ void MainWindow::startRun()
                               Qt::QueuedConnection);
 }
 
+void MainWindow::makeMesh()
+{
+    if (m_meshing || !m_document.usesDrawing())
+        return;
+    seal();
+    m_meshing = true;
+    m_centre->hideError();
+    documentChanged();
+    SolverWorker* worker = m_worker;
+    QMetaObject::invokeMethod(worker,
+                              [worker, config = m_document.toConfig(), key = m_document.meshKey()] {
+                                  worker->makeMesh(config, key);
+                              },
+                              Qt::QueuedConnection);
+}
+
+void MainWindow::onMesh(const QString& key, PlaneMeshPtr mesh, const QString& problem)
+{
+    m_meshing = false;
+    if (mesh)
+        m_document.takeRunMesh(key, std::move(mesh));
+    else
+        showError(problem);
+    documentChanged();
+}
+
 void MainWindow::stopRun()
 {
     if (m_cancel)
