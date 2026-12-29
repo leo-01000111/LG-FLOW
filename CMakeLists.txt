@@ -77,6 +77,8 @@ set(FLOWCORE_SOURCES
     src/sketch/SketchSolver.cpp
     src/mesh/GmshPlane.cpp
     src/mesh/ShapeMesher.cpp
+    src/mesh/Sheet.cpp
+    src/mesh/SheetMesher.cpp
     src/mesh/SolidMesher.cpp
     src/mesh/SolidSurface.cpp
     src/mesh/WallLayers.cpp

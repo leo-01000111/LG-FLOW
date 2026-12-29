@@ -5,6 +5,8 @@
 #include <Eigen/Dense>
 #include <array>
 #include <map>
+#include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -19,7 +21,8 @@ struct VolumeFace
     Eigen::Vector3d     normal;     ///< Unit normal, out of the owner.
     double              area;       ///< [m²]
     Eigen::Vector3d     centre;
-    int                 patchId;    ///< −1 inside, or without a patch.
+    int                 patchId;    ///< −1 inside, or without a patch; faces that were asked to
+                                    ///< let the flow through keep theirs.
 };
 
 /** @brief A cell of a 3D mesh; the number of nodes gives its shape. */
@@ -99,12 +102,28 @@ public:
 
     /**
      * @brief Finds the faces and computes the geometry of faces and cells.
+     *
+     * Faces inside the fluid can be in a patch too. In a patch of `sheets` they become walls
+     * without thickness: each turns into two boundary faces, one per side, and the nodes between
+     * them are doubled, so that no cell has a node in common with one across the sheet. In any
+     * other patch they stay ordinary faces.
+     *
      * @param patchOfFace Patch index of the boundary faces.
+     * @param sheets      Patches that divide the fluid.
+     * @param passages    Patches that keep their faces inside the fluid as those of a patch, see
+     *                    passage(), and the direction in which the flow goes through them.
      * @throws std::runtime_error if three cells share a face, or a cell has no volume.
      */
-    void buildConnectivity(const std::map<FaceKey, int>& patchOfFace);
+    void buildConnectivity(const std::map<FaceKey, int>&         patchOfFace,
+                           const std::set<int>&                  sheets   = {},
+                           const std::map<int, Eigen::Vector3d>& passages = {});
+
+    /** @brief Unit vector through a patch inside the fluid; nothing for any other patch. */
+    [[nodiscard]] std::optional<Eigen::Vector3d> passage(int patchIndex) const;
 
 private:
+    /// Doubles the nodes of faces of `sheets` for the cells that only meet across them.
+    void splitNodes(std::vector<VolumeFace>& faces, const std::set<int>& sheets);
     void computeFace(VolumeFace& face) const;
     void computeCell(VolumeCell& cell, int index) const;
 
@@ -114,5 +133,6 @@ private:
     std::vector<std::string>             m_patchNames;
     std::vector<std::vector<FaceId>>     m_patchFaces;
     std::unordered_map<std::string, int> m_patchIndex;
+    std::map<int, Eigen::Vector3d>       m_passages;
     int                                  m_numInteriorFaces{0};
 };

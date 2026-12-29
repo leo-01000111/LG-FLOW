@@ -2,6 +2,8 @@
 
 #include "io/GmshReader.hpp"
 #include "mesh/BoxMesher.hpp"
+#include "mesh/Sheet.hpp"
+#include "mesh/SheetMesher.hpp"
 #include "mesh/SolidMesher.hpp"
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
@@ -20,8 +22,11 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <map>
 #include <numbers>
+#include <set>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 namespace
@@ -217,8 +222,9 @@ void SimpleSolver<Dim>::initialize()
         if (HeatTransfer::hasSolid(m_config) && ShapeMesher::hasShape(m_config))
             throw std::invalid_argument("UnstructuredNavierStokesSolver: a shape that conducts "
                                         "heat only works in 2D");
-        initialize(ShapeMesher::hasShape(m_config) ? SolidMesher::mesh(m_config)
-                                                   : boxMesh(m_config));
+        initialize(Sheet::any(m_config)              ? sheetMesh(m_config)
+                   : ShapeMesher::hasShape(m_config) ? SolidMesher::mesh(m_config)
+                                                     : boxMesh(m_config));
         return;
     }
     if constexpr (Dim == 2)
@@ -272,6 +278,7 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
     }
     m_velocityGradient.emplace(m_mesh, velocityKnown);
     m_pressureGradient.emplace(m_mesh, pressureKnown);
+    initializeFans();
     m_reach.clear();
     for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
     {
@@ -391,7 +398,8 @@ void SimpleSolver<Dim>::readBoundaries()
         const std::string key = "bc." + m_mesh.patchName(p);
         if (m_mesh.patchFaces(p).empty())
             continue;
-        const bool isShape = m_mesh.patchName(p) == "shape";
+        const bool isShape =
+            m_mesh.patchName(p) == "shape" || Sheet::isNamed(m_config, m_mesh.patchName(p));
         if (!m_config.has(key + ".type") && !isShape)
             throw std::invalid_argument("UnstructuredNavierStokesSolver: the mesh has a patch '"
                                         + m_mesh.patchName(p) + "' but the case has no " + key
@@ -468,6 +476,127 @@ void SimpleSolver<Dim>::initializeRotor()
             Logger::get().warn("The mesh does not follow the circle of the rotor, so the flow there "
                                "is inaccurate");
     }
+}
+
+/// A fan is a step in the pressure between two cells. The cells next to it have to know which of
+/// their neighbours lie behind it, or its step would look like a steep gradient to them.
+template <int Dim>
+void SimpleSolver<Dim>::initializeFans()
+{
+    m_fans.clear();
+    m_jump.clear();
+    m_jumpGradient.clear();
+    if constexpr (Dim == 3)
+    {
+        for (int p = 0; p < m_mesh.numPatches(); ++p)
+            if (const auto across = m_mesh.passage(p))
+            {
+                const std::string key  = "bc." + m_mesh.patchName(p) + ".pressure_jump";
+                const double      jump = m_config.get<double>(key, 0.0);
+                if (!std::isfinite(jump))
+                    throw std::invalid_argument("UnstructuredNavierStokesSolver: " + key
+                                                + " must be finite");
+                m_fans.push_back({p, jump, *across});
+            }
+        if (m_fans.empty())
+            return;
+        m_jump.assign(at(m_mesh.numFaces()), 0.0);
+        std::map<int, std::set<int>> cellsAround;  // of the nodes of fans
+        for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
+        {
+            const Face& face = m_mesh.face(FaceId{f});
+            const auto  fan  = std::ranges::find(m_fans, face.patchId, &Fan::patch);
+            if (fan == m_fans.end())
+                continue;
+            m_jump[at(f)] = fan->across.dot(face.normal) > 0.0 ? fan->jump : -fan->jump;
+            for (const NodeId n : face.nodes)
+                cellsAround[toInt(n)];
+        }
+        for (int c = 0; c < m_mesh.numCells(); ++c)
+            for (const NodeId n : m_mesh.cell(CellId{c}).nodes)
+                if (const auto found = cellsAround.find(toInt(n)); found != cellsAround.end())
+                    found->second.insert(c);
+
+        std::map<int, std::map<int, double>> steps;  // from a cell to others: what a fan adds
+        for (const auto& [n, around] : cellsAround)
+        {
+            // Around the rim one gets behind the fan without going through it. There is no telling
+            // the step then, and it is left out.
+            const NodeId                               node{n};
+            std::map<int, std::pair<int, double>>      side;  // group of cells and the step to it
+            std::vector<std::tuple<int, int, double>>  links;
+            const auto spread = [&](std::vector<int> open) {
+                while (!open.empty())
+                {
+                    const int c = open.back();
+                    open.pop_back();
+                    for (const FaceId id : m_mesh.cell(CellId{c}).faces)
+                    {
+                        const Face& face = m_mesh.face(id);
+                        if (m_mesh.isBoundaryFace(id)
+                            || std::ranges::find(face.nodes, node) == face.nodes.end())
+                            continue;
+                        const bool isOwner = toInt(face.owner) == c;
+                        const int  other   = toInt(isOwner ? face.neighbour : face.owner);
+                        const bool isFan   = m_mesh.passage(face.patchId).has_value();
+                        if (isFan)
+                        {
+                            links.emplace_back(c, other,
+                                               (isOwner ? 1.0 : -1.0) * m_jump[at(toInt(id))]);
+                            continue;
+                        }
+                        if (side.try_emplace(other, side.at(c)).second)
+                            open.push_back(other);
+                    }
+                }
+            };
+            int groups = 0;
+            for (const int c : around)
+                if (side.try_emplace(c, groups, 0.0).second)
+                {
+                    ++groups;
+                    spread({c});
+                }
+            // The step to each group, starting from the first.
+            std::map<int, double> level{{0, 0.0}};
+            for (bool more = true; more;)
+            {
+                more = false;
+                for (const auto& [from, to, step] : links)
+                    if (const int a = side.at(from).first, b = side.at(to).first;
+                        level.contains(a) && !level.contains(b))
+                    {
+                        level[b] = level.at(a) + step;
+                        more     = true;
+                    }
+            }
+            for (const int a : around)
+                for (const int b : around)
+                    if (const int from = side.at(a).first, to = side.at(b).first;
+                        from != to && level.contains(from) && level.contains(to))
+                        steps[a][b] = level.at(to) - level.at(from);
+        }
+        for (const auto& [c, others] : steps)
+            m_jumpGradient.emplace_back(
+                CellId{c}, m_pressureGradient->fromChanges(CellId{c}, [&](CellId other) {
+                    const auto found = others.find(toInt(other));
+                    return found == others.end() ? 0.0 : -found->second;
+                }));
+    }
+}
+
+template <int Dim>
+double SimpleSolver<Dim>::jump(int face) const
+{
+    return m_jump.empty() ? 0.0 : m_jump[at(face)];
+}
+
+template <int Dim>
+void SimpleSolver<Dim>::updatePressureGradient()
+{
+    *m_gradP = m_pressureGradient->compute(*m_pressure, m_facePressure);
+    for (const auto& [cell, extra] : m_jumpGradient)
+        (*m_gradP)[cell] += extra;
 }
 
 template <int Dim>
@@ -615,7 +744,7 @@ std::vector<double> SimpleSolver<Dim>::facePressures() const
             const Face&                face = m_mesh.face(FaceId{f});
             const FaceGeometryIn<Dim>& g    = m_geometry[at(f)];
             if (f < m_mesh.numInteriorFaces())
-                result[at(f)] = (1.0 - g.weight) * p[face.owner] + g.weight * p[face.neighbour]
+                result[at(f)] = (1.0 - g.weight) * p[face.owner] + g.weight * (p[face.neighbour] - jump(f))
                                 + interpolate(*m_gradP, f).dot(g.skew);
             else if (isOpen(m_faceType[at(f)]))
                 result[at(f)] = m_facePressure[at(f)];
@@ -703,7 +832,9 @@ void SimpleSolver<Dim>::solveMomentum()
             const double diffusion = viscosity(f) * g.diffusion;
             if (interior)
             {
-                share.neighbour   = -(common - flux * (carried - u[face.neighbour]));
+                // Behind a fan the pressure on the face is higher.
+                share.neighbour   = -(common - flux * (carried - u[face.neighbour]))
+                                  + jump(f) / m_rho * g.area;
                 share.ofOwner     = diffusion + std::max(-flux, 0.0);
                 share.ofNeighbour = diffusion + std::max(flux, 0.0);
             }
@@ -837,7 +968,7 @@ void SimpleSolver<Dim>::correctPressure()
                 const double k = response * g.diffusion / m_rho;
                 // interpolated − compact pressure gradient, both along d
                 m_flux[at(f)] += k * (interpolate(*m_gradP, f).dot(g.d)
-                                      - (p[face.neighbour] - p[face.owner]));
+                                      - (p[face.neighbour] - jump(f) - p[face.owner]));
                 conductance[at(f)] = share.ofOwner = share.ofNeighbour = k;
                 share.neighbour[0]                                     = m_flux[at(f)];
             }
@@ -921,7 +1052,7 @@ void SimpleSolver<Dim>::iterate()
     // The gradient uses walls and inlets only, whose values are fixed.
     *m_gradU = m_velocityGradient->compute(*m_velocity, m_faceVelocity);
     updateBoundaryValues();
-    *m_gradP = m_pressureGradient->compute(*m_pressure, m_facePressure);
+    updatePressureGradient();
     solveMomentum();
     updateBoundaryValues();
 
@@ -1245,6 +1376,27 @@ std::optional<double> SimpleSolver<Dim>::rotorTorque() const
             return torque;
         }
     return std::nullopt;
+}
+
+template <int Dim>
+std::vector<FanResult> SimpleSolver<Dim>::fans() const
+{
+    checkInitialized("fans");
+    std::vector<FanResult> results;
+    if constexpr (Dim == 3)
+        for (const Fan& fan : m_fans)
+        {
+            FanResult result{m_mesh.patchName(fan.patch), fan.jump, 0.0, 0.0};
+            for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
+                if (const Face& face = m_mesh.face(FaceId{f}); face.patchId == fan.patch)
+                {
+                    result.area += face.area;
+                    result.flow +=
+                        fan.across.dot(face.normal) > 0.0 ? m_flux[at(f)] : -m_flux[at(f)];
+                }
+            results.push_back(std::move(result));
+        }
+    return results;
 }
 
 template <int Dim>

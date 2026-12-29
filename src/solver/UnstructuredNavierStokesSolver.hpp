@@ -19,7 +19,22 @@
 #include <Eigen/SparseCore>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
+
+/** @brief What flows through a fan, a sheet that raises the pressure. */
+struct FanResult
+{
+    std::string name;
+    double      jump;  ///< Pressure behind it less that in front [Pa].
+    double      area;  ///< [m²]
+    double      flow;  ///< Volume flux in its direction [m³/s].
+
+    /** @brief Force on the fluid in its direction [N]; that on the fan is the opposite. */
+    [[nodiscard]] double thrust() const { return jump * area; }
+    /** @brief Power that the fluid gets [W]. */
+    [[nodiscard]] double power() const { return jump * flow; }
+};
 
 /**
  * @brief SIMPLE solver for incompressible flow on unstructured meshes in 2 or 3 dimensions.
@@ -45,6 +60,8 @@
  *   buoyancy in the next iteration (see HeatTransfer).
  * - Rotor: with `rotor.speed`, part of a steady 2D flow is solved in a turning frame (see
  *   RotatingZone).
+ * - Fans: in 3D, sheets (see Sheet) with `bc.NAME.type` = FAN raise the pressure by
+ *   `bc.NAME.pressure_jump` [Pa] where the flow goes through them, in the direction of the sheet.
  * - Boundaries: conditions act on the faces; cells are never overwritten.
  *
  * Config keys: `mesh.file` (Gmsh 2.x ASCII, or a Drawing), or a shape (see ShapeMesher), or `mesh.Nx`,
@@ -190,6 +207,9 @@ public:
      */
     [[nodiscard]] std::vector<std::string> pressureSides() const;
 
+    /** @brief The fans of the case. */
+    [[nodiscard]] std::vector<FanResult> fans() const;
+
     /** @brief Volume flux out of the domain through a patch [m³/s], per metre of depth in 2D without an
      *         axis. */
     [[nodiscard]] double flowOut(const std::string& patch) const;
@@ -202,6 +222,11 @@ private:
     void readBoundaries();
     /// Fluxes of the turning frame and the cells in it, for the mesh in use.
     void initializeRotor();
+    void initializeFans();
+    /// By how much the pressure rises over an interior face, from the owner to the neighbour [Pa].
+    [[nodiscard]] double jump(int face) const;
+    /// m_gradP of the present pressure, without the steps of fans.
+    void updatePressureGradient();
     /// What carries momentum and turbulence through the faces: m_flux less that of the frame.
     [[nodiscard]] std::vector<double> relativeFlux() const;
     /** @brief The velocity, and k and ε, of an inlet from `bc.NAME.profile`. */
@@ -257,6 +282,15 @@ private:
     bool                                m_axisymmetric{false};  ///< Around y = 0; areas per radian.
     std::vector<char>                   m_turns;      ///< Per cell; empty without a rotor.
     std::vector<double>                 m_frameFlux;  ///< (w x r)·S; empty without a rotor.
+    struct Fan
+    {
+        int    patch;
+        double jump;    ///< [Pa]
+        Vector across;  ///< Unit vector in its direction.
+    };
+    std::vector<Fan>                       m_fans;
+    std::vector<double>                    m_jump;          ///< Per face; empty without fans.
+    std::vector<std::pair<CellId, Vector>> m_jumpGradient;  ///< What their steps leave in m_gradP.
     std::optional<LeastSquaresGradientIn<Dim>> m_velocityGradient;
     std::optional<LeastSquaresGradientIn<Dim>> m_pressureGradient;
     std::optional<HeatTransferIn<Dim>>  m_heat;

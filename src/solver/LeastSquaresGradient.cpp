@@ -125,5 +125,17 @@ double LeastSquaresGradientIn<Dim>::safeShare(CellId cell, const Vector& offset)
     return sum > 1.0 ? 1.0 / sum : 1.0;
 }
 
+template <int Dim>
+auto LeastSquaresGradientIn<Dim>::fromChanges(
+    CellId cell, const std::function<double(CellId)>& change) const -> Vector
+{
+    const auto c   = static_cast<std::size_t>(toInt(cell));
+    Vector     sum = Vector::Zero();
+    for (std::size_t k = m_start[c]; k < m_start[c + 1]; ++k)
+        if (!m_entries[k].onFace)
+            sum += change(CellId{m_entries[k].index}) * m_entries[k].weight;
+    return sum;
+}
+
 template class LeastSquaresGradientIn<2>;
 template class LeastSquaresGradientIn<3>;

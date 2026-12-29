@@ -1,0 +1,5 @@
+# Half the disc of a fan, 50 mm across, seen from the front: height, then the distance to the side.
+outline
+from 0.025 0
+arc 0 0 180 rim
+line 0.025 0 middle

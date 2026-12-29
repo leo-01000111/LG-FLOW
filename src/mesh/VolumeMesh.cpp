@@ -159,8 +159,65 @@ void VolumeMesh::computeCell(VolumeCell& cell, int index) const
     cell.centre = inside + moment / volume;
 }
 
-void VolumeMesh::buildConnectivity(const std::map<FaceKey, int>& patchOfFace)
+std::optional<Eigen::Vector3d> VolumeMesh::passage(int patchIndex) const
 {
+    const auto found = m_passages.find(patchIndex);
+    return found == m_passages.end() ? std::nullopt : std::optional(found->second);
+}
+
+void VolumeMesh::splitNodes(std::vector<VolumeFace>& faces, const std::set<int>& sheets)
+{
+    std::set<int> onSheet;
+    for (const VolumeFace& face : faces)
+        if (toInt(face.neighbour) < 0 && sheets.contains(face.patchId))
+            for (const NodeId n : face.nodes)
+                onSheet.insert(toInt(n));
+    if (onSheet.empty())
+        return;
+    std::map<int, std::vector<int>> cellsAround;
+    for (int c = 0; c < numCells(); ++c)
+        for (const NodeId n : m_cells[at(c)].nodes)
+            if (onSheet.contains(toInt(n)))
+                cellsAround[toInt(n)].push_back(c);
+    for (const auto& [n, around] : cellsAround)
+    {
+        // Cells belong together if one gets from one to the other through faces with this node.
+        std::set<int> open(around.begin(), around.end());
+        bool          first = true;
+        while (!open.empty())
+        {
+            std::vector<int> group{*open.begin()};
+            open.erase(open.begin());
+            for (std::size_t k = 0; k < group.size(); ++k)
+                for (const FaceId f : m_cells[at(group[k])].faces)
+                {
+                    const VolumeFace& face = faces[at(toInt(f))];
+                    if (toInt(face.neighbour) < 0
+                        || std::ranges::find(face.nodes, NodeId{n}) == face.nodes.end())
+                        continue;
+                    const int other = toInt(face.owner) == group[k] ? toInt(face.neighbour)
+                                                                    : toInt(face.owner);
+                    if (open.erase(other) > 0)
+                        group.push_back(other);
+                }
+            if (std::exchange(first, false))
+                continue;
+            const NodeId copy = addNode(Eigen::Vector3d(position(NodeId{n})));
+            for (const int c : group)
+            {
+                std::ranges::replace(m_cells[at(c)].nodes, NodeId{n}, copy);
+                for (const FaceId f : m_cells[at(c)].faces)
+                    std::ranges::replace(faces[at(toInt(f))].nodes, NodeId{n}, copy);
+            }
+        }
+    }
+}
+
+void VolumeMesh::buildConnectivity(const std::map<FaceKey, int>&         patchOfFace,
+                                   const std::set<int>&                  sheets,
+                                   const std::map<int, Eigen::Vector3d>& passages)
+{
+    m_passages = passages;
     std::vector<VolumeFace> found;
     std::map<FaceKey, int>  indexOf;
     for (int c = 0; c < numCells(); ++c)
@@ -191,10 +248,21 @@ void VolumeMesh::buildConnectivity(const std::map<FaceKey, int>& patchOfFace)
             VolumeFace& face = found[at(entry->second)];
             if (toInt(face.neighbour) >= 0)
                 throw std::runtime_error("VolumeMesh: three cells share a face");
+            if (sheets.contains(face.patchId))
+            {
+                const int patch     = face.patchId;
+                cell.faces.back()   = FaceId{static_cast<int>(found.size())};
+                found.push_back({std::move(nodes), CellId{c}, CellId{-1}, Eigen::Vector3d::Zero(),
+                                 0.0, Eigen::Vector3d::Zero(), patch});
+                continue;
+            }
             face.neighbour = CellId{c};
-            face.patchId   = -1;
+            if (!passages.contains(face.patchId))
+                face.patchId = -1;
         }
     }
+    if (!sheets.empty())
+        splitNodes(found, sheets);
 
     std::vector<int> order(found.size());
     for (std::size_t k = 0; k < order.size(); ++k)

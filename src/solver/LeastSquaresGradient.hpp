@@ -3,6 +3,7 @@
 #include "mesh/MeshTraits.hpp"
 
 #include <Eigen/Dense>
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -57,6 +58,13 @@ public:
      * in thin cells along a curved wall, where the offset crosses several layers.
      */
     [[nodiscard]] double safeShare(CellId cell, const Vector& offset) const;
+
+    /**
+     * @brief Gradient of a field given by its changes from a cell to the others around it.
+     * @param change Value in the other cell minus that in this one. Boundary faces count as 0.
+     */
+    [[nodiscard]] Vector fromChanges(CellId                                cell,
+                                     const std::function<double(CellId)>& change) const;
 
 private:
     /// One term c (φ_j − φ_P) of a cell's gradient.
