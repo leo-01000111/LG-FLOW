@@ -111,6 +111,9 @@ QWidget* BottomPane::buildForces()
     m_forces->header()->moveSection(m_forces->header()->visualIndex(FORCE_COLUMNS[0][2]),
                                     FORCE_COLUMNS[0][1] + 1);
     m_forces->header()->moveSection(m_forces->header()->visualIndex(HEAT_COLUMN), 1);
+    // What a fan is judged by comes before the forces.
+    m_forces->header()->moveSection(m_forces->header()->visualIndex(FLOW_COLUMN), 1);
+    m_forces->header()->moveSection(m_forces->header()->visualIndex(TORQUE_COLUMN), 1);
     for (const auto& columns : FORCE_COLUMNS)
         m_forces->hideColumn(columns[2]);
     for (const int column : {HEAT_COLUMN, FLOW_COLUMN, TORQUE_COLUMN})

@@ -6,19 +6,20 @@
 #include "ui/VolumeView.hpp"
 #include "ui/Widgets.hpp"
 
+#include <QAction>
+#include <QActionGroup>
 #include <QBoxLayout>
-#include <QButtonGroup>
-#include <QCheckBox>
+#include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QPushButton>
-#include <QSplitter>
 #include <QVBoxLayout>
 
 namespace
 {
-constexpr int STACK_BELOW = 500;  ///< Narrower than this the plot goes under the flow [px].
-constexpr int PICTURE_WIDTH = 900;  ///< Of a flow in a report [px].
+constexpr int   PICTURE_WIDTH = 900;  ///< Of a flow in a report [px].
+constexpr QSize SECTION_PICTURE{420, 340};
 
 /// A widget with twice the pixels it has on screen, for paper.
 QImage sharpPicture(QWidget& widget)
@@ -76,16 +77,21 @@ CentrePane::CentrePane(QWidget* parent) : QWidget(parent)
     m_banner->hide();
     layout->addWidget(m_banner);
 
-    m_views = makeOwned<QSplitter>(Qt::Horizontal);
-    m_views->setHandleWidth(1);
-    m_views->setChildrenCollapsible(false);
-
-    QVBoxLayout* flowLayout = nullptr;
-    QWidget* flowPane = Widgets::column("view", &flowLayout);
-    flowLayout->addWidget(titleBar(&m_fieldTitle, &m_probe));
-    flowLayout->addWidget(m_flow, 1);
-    flowLayout->addWidget(m_volume, 1);
-    m_fieldTitle->setText(m_flow->fieldTitle());
+    m_note = makeOwned<QWidget>();
+    m_note->setObjectName("note");
+    m_note->setAttribute(Qt::WA_StyledBackground);
+    auto* note = makeOwned<QHBoxLayout>(m_note);
+    note->setContentsMargins(10, 5, 8, 5);
+    note->addWidget(makeOwned<QLabel>("The settings have changed since this was computed."));
+    auto* again = Widgets::button("Run again", "Compute the flow with the present settings (F5)");
+    again->setProperty("kind", "small");
+    connect(again, &QPushButton::clicked, this, &CentrePane::runRequested);
+    note->addWidget(again);
+    note->addStretch(1);
+    m_note->hide();
+    layout->addWidget(m_note);
+    layout->addWidget(m_flow, 1);
+    layout->addWidget(m_volume, 1);
 
     QVBoxLayout* plotLayout = nullptr;
     m_sectionPane = Widgets::column("view", &plotLayout);
@@ -93,10 +99,7 @@ CentrePane::CentrePane(QWidget* parent) : QWidget(parent)
     plotLayout->addWidget(m_sectionBar);
     m_sectionNote->setObjectName("sectionNote");
     plotLayout->addWidget(m_section, 1);
-
-    m_views->addWidget(flowPane);
-    m_views->addWidget(m_sectionPane);
-    layout->addWidget(m_views, 1);
+    m_sectionPane->installEventFilter(this);
 
     connect(m_flow, &FlowView::probeChanged, m_probe, [this](const QString& text) {
         if (m_volume->isHidden())
@@ -113,99 +116,186 @@ CentrePane::CentrePane(QWidget* parent) : QWidget(parent)
         m_sectionNote->setToolTip(m_section->note());
         wrap();
     });
-    connect(m_views, &QSplitter::splitterMoved, this, &CentrePane::wrap);
+    apply();
 }
 
 QWidget* CentrePane::buildToolbar()
 {
-    m_toolbar = makeOwned<QWidget>();
-    m_toolbar->setProperty("role", "bar");
-    m_toolbar->setAttribute(Qt::WA_StyledBackground);
-    m_tools = makeOwned<QBoxLayout>(QBoxLayout::LeftToRight, m_toolbar);
-    m_tools->setContentsMargins(8, 4, 8, 4);
-    m_tools->setSpacing(4);
-    const auto group = [this](QWidget** widget) {
-        *widget = makeOwned<QWidget>();
-        auto* row = makeOwned<QHBoxLayout>(*widget);
-        row->setContentsMargins(0, 0, 0, 0);
-        row->setSpacing(0);
-        m_tools->addWidget(*widget, 0, Qt::AlignLeft);
-        return row;
+    QHBoxLayout* layout = nullptr;
+    QWidget*     bar    = Widgets::strip("view", 42, &layout);
+    const auto menuButton = [&](const char* id, const QString& tip, QMenu** menu) {
+        auto* b = Widgets::button(QString(), tip);
+        b->setObjectName(id);
+        *menu = makeOwned<QMenu>(b);
+        connect(b, &QPushButton::clicked, *menu, [b, menu = *menu] {
+            menu->popup(b->mapToGlobal(QPoint(0, b->height() + 2)));
+        });
+        layout->addWidget(b);
+        return b;
     };
-    QHBoxLayout* tools = group(&m_fieldButtons);
-    QHBoxLayout* extras = group(&m_toggles);
-    m_tools->addStretch(1);
-    auto* fields = makeOwned<QButtonGroup>(this);
+    m_colourButton = menuButton("colour", "What the colours show", &m_colourMenu);
+    m_showButton   = menuButton("show", "What else is shown", &m_showMenu);
+    buildColourMenu();
+    buildShowMenu();
+    m_probe = Widgets::label(QString(), "secondary");
+    m_probe->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    m_probe->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    layout->addWidget(m_probe, 1);
+    return bar;
+}
+
+void CentrePane::buildColourMenu()
+{
+    auto* group = makeOwned<QActionGroup>(this);
+    m_noField   = m_colourMenu->addAction("No colours");
+    m_noField->setObjectName("field:none");
+    m_noField->setCheckable(true);
+    group->addAction(m_noField);
+    connect(m_noField, &QAction::triggered, this, [this] {
+        layers().flow = false;
+        apply();
+    });
+    m_colourMenu->addSeparator();
     struct Option
     {
         FieldKind   kind;
         const char* text;
         const char* id;
     };
-    for (const Option& option : {Option{FieldKind::SPEED, "Speed", "field:speed"},
-                                 Option{FieldKind::U, "u", "field:u"},
-                                 Option{FieldKind::V, "v", "field:v"},
-                                 Option{FieldKind::W, "w", "field:w"},
-                                 Option{FieldKind::PRESSURE, "Pressure", "field:pressure"},
-                                 Option{FieldKind::VORTICITY, "Vorticity", "field:vorticity"},
-                                 Option{FieldKind::TEMPERATURE, "Temperature", "field:temperature"},
-                                 Option{FieldKind::EDDY_VISCOSITY, "Eddy viscosity", "field:eddy"}})
+    for (const Option& option :
+         {Option{FieldKind::SPEED, "Speed", "field:speed"},
+          Option{FieldKind::U, "Horizontal velocity, u", "field:u"},
+          Option{FieldKind::V, "Vertical velocity, v", "field:v"},
+          Option{FieldKind::W, "Velocity to the front, w", "field:w"},
+          Option{FieldKind::PRESSURE, "Pressure", "field:pressure"},
+          Option{FieldKind::VORTICITY, "Vorticity", "field:vorticity"},
+          Option{FieldKind::TEMPERATURE, "Temperature", "field:temperature"},
+          Option{FieldKind::EDDY_VISCOSITY, "Eddy viscosity", "field:eddy"}})
     {
-        auto* b = Widgets::button(option.text, QString());
-        b->setObjectName(option.id);
-        b->setProperty("kind", "seg");
-        b->setCheckable(true);
-        b->setProperty("field", static_cast<int>(option.kind));
-        b->setChecked(option.kind == FieldKind::SPEED);
-        b->setAccessibleName(QString("Show ") + option.text);
-        fields->addButton(b);
-        if (option.kind == FieldKind::SPEED)
-            m_speedButton = b;
-        if (option.kind == FieldKind::TEMPERATURE)
-            m_temperatureButton = b;
-        if (option.kind == FieldKind::EDDY_VISCOSITY)
-            m_eddyButton = b;
-        if (option.kind == FieldKind::W)
-            m_depthButton = b;
-        if (option.kind == FieldKind::VORTICITY)
-            m_vorticityButton = b;
-        tools->addWidget(b);
-        connect(b, &QPushButton::clicked, this, [this, kind = option.kind] {
-            m_flow->setField(kind);
-            m_volume->setField(kind);
-            m_fieldTitle->setText(m_flow->fieldTitle());
+        QAction* action = m_colourMenu->addAction(option.text);
+        action->setObjectName(option.id);
+        action->setCheckable(true);
+        action->setData(static_cast<int>(option.kind));
+        action->setVisible(option.kind != FieldKind::W && option.kind != FieldKind::TEMPERATURE
+                           && option.kind != FieldKind::EDDY_VISCOSITY);
+        group->addAction(action);
+        m_fields.push_back(action);
+        connect(action, &QAction::triggered, this, [this, kind = option.kind] {
+            layers().flow = true;
+            setField(kind);
+            apply();
         });
     }
-    m_temperatureButton->hide();
-    m_eddyButton->hide();
-    m_depthButton->hide();
-    tools->addSpacing(4);
+}
 
-    const auto toggle = [&](const char* text, const char* id, bool on, auto apply) {
-        auto* box = makeOwned<QCheckBox>(text);
-        box->setObjectName(id);
-        box->setChecked(on);
-        box->setFocusPolicy(Qt::TabFocus);
-        connect(box, &QCheckBox::toggled, this, apply);
-        extras->addWidget(box);
-        extras->addSpacing(2);
-        return box;
+void CentrePane::buildShowMenu()
+{
+    const auto toggle = [this](const char* text, const char* id, bool Layers::* layer) {
+        QAction* action = m_showMenu->addAction(text);
+        action->setObjectName(id);
+        action->setCheckable(true);
+        connect(action, &QAction::triggered, this, [this, layer](bool on) {
+            layers().*layer = on;
+            apply();
+            if (layer == &Layers::section)
+                emit sectionToggled();
+        });
+        return action;
     };
-    toggle("Streamlines", "streamlines", true, [this](bool on) {
-        m_flow->setStreamlines(on);
-        m_volume->setStreamlines(on);
-    });
-    toggle("Mesh", "mesh", false, [this](bool on) {
-        m_flow->setMesh(on);
-        m_volume->setMesh(on);
-    });
-    m_flatToggles.push_back(
-        toggle("Vectors", "vectors", false, [this](bool on) { m_flow->setVectors(on); }));
-    m_sectionToggle = toggle("Section plot", "sectionPlot", true,
-                             [this](bool on) { m_sectionPane->setVisible(on); });
-    m_flatToggles.push_back(m_sectionToggle);
-    extras->addStretch(1);
-    return m_toolbar;
+    m_streamlines = toggle("Streamlines", "streamlines", &Layers::streamlines);
+    m_mesh        = toggle("Mesh", "mesh", &Layers::mesh);
+    m_vectors     = toggle("Vectors", "vectors", &Layers::vectors);
+    m_showMenu->addSeparator();
+    m_sectionAction = toggle("Section plot", "sectionPlot", &Layers::section);
+}
+
+void CentrePane::setField(FieldKind field)
+{
+    m_field = field;
+    m_flow->setField(field);
+    m_volume->setField(field);
+}
+
+void CentrePane::setStage(Stage stage)
+{
+    m_stage = stage;
+    apply();
+}
+
+void CentrePane::apply()
+{
+    const Layers& now  = layers();
+    const bool    flow = now.flow && m_snapshot;
+    const bool    volume = flow ? m_snapshot->volume != nullptr : m_isVolume;
+
+    m_flow->setStreamlines(now.streamlines);
+    m_flow->setMesh(now.mesh);
+    m_flow->setVectors(now.vectors);
+    m_flow->setSnapshot(flow && !volume ? m_snapshot : nullptr, m_grid);
+    if (!flow || volume)
+        m_flow->setGeometryPreview(m_lx, m_ly, m_nx, m_ny);
+    m_flow->setHint(hint());
+    m_volume->setStreamlines(now.streamlines);
+    m_volume->setMesh(now.mesh);
+    m_volume->setDomain(flow && volume ? m_snapshot->volume->surface : m_volumeCase);
+    m_volume->setResult(flow && volume ? m_snapshot->volume : nullptr);
+    if (volume == m_volume->isHidden())
+    {
+        m_volume->setVisible(volume);
+        m_flow->setVisible(!volume);
+        m_probe->setText(volume && VolumeScene::isAvailable()
+                             ? "Drag to turn, scroll to zoom, click a side to select it"
+                             : QString());
+    }
+    if (showsSection())
+        m_flow->setSection(m_spec, m_sectionSelected);
+    else
+        m_flow->hideSection();
+    for (QAction* action : m_fields)
+    {
+        const auto kind = static_cast<FieldKind>(action->data().toInt());
+        if (kind == FieldKind::W)
+            offer(action, volume);
+        else if (kind == FieldKind::VORTICITY)
+            offer(action, !volume);
+    }
+    for (QAction* flat : {m_vectors, m_sectionAction})
+        flat->setVisible(!volume);
+    m_note->setVisible(m_stale && flow);
+    nameMenus();
+}
+
+QString CentrePane::hint() const
+{
+    if (!layers().flow || m_snapshot)
+        return {};
+    return m_waiting ? "Making the mesh…" : "Press Run to compute the flow";
+}
+
+void CentrePane::nameMenus()
+{
+    const Layers& now = layers();
+    m_noField->setChecked(!now.flow);
+    for (QAction* action : m_fields)
+        action->setChecked(now.flow && action->data().toInt() == static_cast<int>(m_field));
+    m_streamlines->setChecked(now.streamlines);
+    m_mesh->setChecked(now.mesh);
+    m_vectors->setChecked(now.vectors);
+    m_sectionAction->setChecked(now.section);
+
+    m_colourButton->setText((now.flow ? m_flow->fieldTitle() : QString("No colours")) + "  ▾");
+    m_colourButton->setAccessibleName("Colours: "
+                                      + (now.flow ? m_flow->fieldTitle() : QString("none")));
+    QStringList shown;
+    if (now.flow && now.streamlines)
+        shown << "streamlines";
+    if (now.mesh)
+        shown << "mesh";
+    if (now.flow && now.vectors && m_vectors->isVisible())
+        shown << "vectors";
+    m_showButton->setText((shown.empty() ? QString("Show") : "Show " + shown.join(", ")) + "  ▾");
+    m_showButton->setAccessibleName(shown.empty() ? QString("Show")
+                                                  : "Shown: " + shown.join(", "));
 }
 
 std::vector<std::pair<QString, QImage>> CentrePane::pictures()
@@ -214,16 +304,13 @@ std::vector<std::pair<QString, QImage>> CentrePane::pictures()
     if (!m_snapshot)
         return taken;
     std::vector<FieldKind> fields;
-    FieldKind              current = FieldKind::SPEED;
-    for (const QPushButton* button : m_fieldButtons->findChildren<QPushButton*>())
+    for (const QAction* action : m_fields)
     {
-        const auto kind = static_cast<FieldKind>(button->property("field").toInt());
+        const auto kind = static_cast<FieldKind>(action->data().toInt());
         // The components and the vorticity only when one of them is what the user looks at.
         const bool main = kind == FieldKind::SPEED || kind == FieldKind::PRESSURE
                           || kind == FieldKind::TEMPERATURE || kind == FieldKind::EDDY_VISCOSITY;
-        if (button->isChecked())
-            current = kind;
-        if (!button->isHidden() && (main || button->isChecked()))
+        if (action->isVisible() && (main || kind == m_field))
             fields.push_back(kind);
     }
 
@@ -234,6 +321,9 @@ std::vector<std::pair<QString, QImage>> CentrePane::pictures()
     view.setSection(m_spec, false);
     if (m_snapshot->volume)
     {
+        // Also when the stage shows the geometry only.
+        const bool flow = std::exchange(layers().flow, true);
+        apply();
         m_volume->setSide({});
         for (const FieldKind field : fields)
         {
@@ -241,8 +331,10 @@ std::vector<std::pair<QString, QImage>> CentrePane::pictures()
             m_volume->setField(field);
             taken.emplace_back(view.fieldTitle(), m_volume->canvas()->grab().toImage());
         }
-        m_volume->setField(current);
+        m_volume->setField(m_field);
         m_volume->setSide(m_side);
+        layers().flow = flow;
+        apply();
         return taken;
     }
     view.resize(FlowView::sizeFor(m_snapshot->lx, m_snapshot->ly, PICTURE_WIDTH));
@@ -252,19 +344,18 @@ std::vector<std::pair<QString, QImage>> CentrePane::pictures()
         view.setField(field);
         taken.emplace_back(view.fieldTitle(), sharpPicture(view));
     }
-    if (m_sectionToggle->isChecked())
+    if (m_layers[indexOf(Stage::RESULTS)].section)
+    {
+        if (!m_section->isVisible())
+            m_section->resize(SECTION_PICTURE);
         taken.emplace_back(m_sectionTitle->text(), sharpPicture(*m_section));
+    }
     return taken;
 }
 
 void CentrePane::wrap()
 {
-    const int needed = m_fieldButtons->sizeHint().width() + m_toggles->sizeHint().width() + 20;
-    const bool two = width() < needed;
-    m_tools->setDirection(two ? QBoxLayout::TopToBottom : QBoxLayout::LeftToRight);
-    m_toolbar->setFixedHeight(two ? 62 : 34);
-
-    // The plot heading: the note goes under the title when there is no room beside it.
+    // The note goes under the title when there is no room beside it.
     auto* heading = static_cast<QBoxLayout*>(m_sectionBar->layout());
     const bool under = m_sectionTitle->sizeHint().width()
                            + m_sectionNote->fontMetrics().horizontalAdvance(m_sectionNote->text())
@@ -279,28 +370,17 @@ void CentrePane::wrap()
 void CentrePane::setSnapshot(const SnapshotPtr& snapshot)
 {
     m_snapshot = snapshot;
-    chooseView();
-    m_volume->setDomain(snapshot && snapshot->volume ? snapshot->volume->surface : m_volumeCase);
-    m_volume->setResult(snapshot ? snapshot->volume : nullptr);
-    std::shared_ptr<const FlowGrid> grid;
     m_grid.reset();
     ReferenceCase facts;
-    if (snapshot && snapshot->volume)
+    if (snapshot && !snapshot->volume)
     {
-        m_flow->setSnapshot(nullptr, nullptr);
-        m_section->setData(nullptr, facts);
-        return;
+        m_grid = snapshot->grid ? snapshot->grid : std::make_shared<const FlowGrid>(*snapshot);
+        facts  = {snapshot->boundaries, snapshot->lx, snapshot->ly, snapshot->ny, snapshot->nu,
+                  snapshot->meshEdges != nullptr};
     }
-    if (snapshot)
-    {
-        grid  = snapshot->grid ? snapshot->grid : std::make_shared<const FlowGrid>(*snapshot);
-        facts = {snapshot->boundaries, snapshot->lx, snapshot->ly, snapshot->ny, snapshot->nu,
-                 snapshot->meshEdges != nullptr};
-    }
-    m_grid = grid;
-    m_flow->setSnapshot(snapshot, grid);
     // At the start the fluid is at rest, which is not worth a plot.
-    m_section->setData(snapshot && snapshot->step > 0 ? grid : nullptr, facts);
+    m_section->setData(snapshot && snapshot->step > 0 ? m_grid : nullptr, facts);
+    apply();
 }
 
 void CentrePane::setCompare(const SnapshotPtr& snapshot, const QString& name)
@@ -310,51 +390,69 @@ void CentrePane::setCompare(const SnapshotPtr& snapshot, const QString& name)
 
 void CentrePane::setGeometryPreview(double lx, double ly, int nx, int ny)
 {
+    m_lx = lx;
+    m_ly = ly;
+    m_nx = nx;
+    m_ny = ny;
     m_flow->setGeometryPreview(lx, ly, nx, ny);
 }
 
 void CentrePane::setVolume(bool volume, std::shared_ptr<const VolumeSurface> surface)
 {
+    if (m_isVolume == volume && m_volumeCase == surface)
+        return;
     m_isVolume   = volume;
     m_volumeCase = std::move(surface);
-    if (!m_snapshot)
-        m_volume->setDomain(m_volumeCase);
-    chooseView();
+    apply();
 }
 
-void CentrePane::chooseView()
+void CentrePane::offer(QAction* field, bool available)
+{
+    if (field->isVisible() == available)
+        return;
+    field->setVisible(available);
+    if (!available && field->data().toInt() == static_cast<int>(m_field))
+        setField(FieldKind::SPEED);
+    nameMenus();
+}
+
+void CentrePane::setHeat(bool heat)
+{
+    for (QAction* action : m_fields)
+        if (action->data().toInt() == static_cast<int>(FieldKind::TEMPERATURE))
+            offer(action, heat);
+}
+
+void CentrePane::setTurbulent(bool turbulent)
+{
+    for (QAction* action : m_fields)
+        if (action->data().toInt() == static_cast<int>(FieldKind::EDDY_VISCOSITY))
+            offer(action, turbulent);
+}
+
+void CentrePane::setWaiting(bool waiting)
+{
+    m_waiting = waiting;
+    m_flow->setHint(hint());
+}
+
+void CentrePane::setStale(bool stale)
+{
+    m_stale = stale;
+    m_note->setVisible(stale && layers().flow && m_snapshot);
+}
+
+QWidget* CentrePane::sectionPane() const { return m_sectionPane; }
+
+bool CentrePane::showsSection() const
 {
     const bool volume = m_snapshot ? m_snapshot->volume != nullptr : m_isVolume;
-    if (volume == !m_volume->isHidden())
-        return;
-    m_volume->setVisible(volume);
-    m_flow->setVisible(!volume);
-    m_sectionPane->setVisible(!volume && m_sectionToggle->isChecked());
-    for (QCheckBox* box : m_flatToggles)
-        box->setVisible(!volume);
-    offer(m_depthButton, volume);
-    offer(m_vorticityButton, !volume);
-    m_probe->setText(volume && VolumeScene::isAvailable()
-                         ? "Drag to turn, scroll to zoom, click a side to select it"
-                         : QString());
-    wrap();
+    return layers().section && !volume;
 }
 
-void CentrePane::offer(QPushButton* field, bool available)
-{
-    if (field->isHidden() == !available)
-        return;
-    if (!available && field->isChecked())
-        m_speedButton->click();
-    field->setVisible(available);
-    wrap();
-}
+QMenu* CentrePane::showMenu() const { return m_showMenu; }
 
-void CentrePane::setHeat(bool heat) { offer(m_temperatureButton, heat); }
-
-void CentrePane::setTurbulent(bool turbulent) { offer(m_eddyButton, turbulent); }
-
-void CentrePane::setShape(const QPolygonF& outline) 
+void CentrePane::setShape(const QPolygonF& outline)
 {
     m_shape = outline;
     m_flow->setShape(outline);
@@ -375,8 +473,10 @@ void CentrePane::setSelection(const QString& side, const QString& label)
 
 void CentrePane::setSection(const SectionSpec& spec, bool selected)
 {
-    m_spec = spec;
-    m_flow->setSection(spec, selected);
+    m_spec            = spec;
+    m_sectionSelected = selected;
+    if (showsSection())
+        m_flow->setSection(spec, selected);
     m_section->setSection(spec, selected);
 }
 
@@ -397,7 +497,9 @@ void CentrePane::refresh()
 
 void CentrePane::press(const QString& objectName)
 {
-    if (auto* b = findChild<QAbstractButton*>(objectName))
+    if (auto* action = findChild<QAction*>(objectName))
+        action->trigger();
+    else if (auto* b = findChild<QAbstractButton*>(objectName))
         b->click();
 }
 
@@ -405,24 +507,9 @@ FlowView* CentrePane::flow() const { return m_flow; }
 
 SectionPlot* CentrePane::sectionPlot() const { return m_section; }
 
-void CentrePane::setSectionShare(double share)
+bool CentrePane::eventFilter(QObject* watched, QEvent* event)
 {
-    m_sectionShare = share;
-    arrange();
-}
-
-void CentrePane::arrange()
-{
-    const Qt::Orientation wanted = width() < STACK_BELOW ? Qt::Vertical : Qt::Horizontal;
-    m_views->setOrientation(wanted);
-    const int total = wanted == Qt::Horizontal ? width() : m_views->height();
-    const int section = static_cast<int>(total * m_sectionShare);
-    m_views->setSizes({total - section, section});
-    wrap();
-}
-
-void CentrePane::resizeEvent(QResizeEvent* event)
-{
-    QWidget::resizeEvent(event);
-    arrange();
+    if (watched == m_sectionPane && event->type() == QEvent::Resize)
+        wrap();
+    return QWidget::eventFilter(watched, event);
 }

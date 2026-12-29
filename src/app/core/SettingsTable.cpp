@@ -191,14 +191,14 @@ std::vector<Setting> buildSettings()
         derived("=re", "fluid", "Flow", "Reynolds number", "",
                 "Largest boundary speed times the height of the domain, or of the shape if there "
                 "is one, over kinematic viscosity."),
-        choice("solver.turbulence", "fluid", "Turbulence", "Model", "laminar",
+        choice("solver.turbulence", "turbulence", "Turbulence", "Model", "laminar",
                {{"laminar", "None, laminar"}, {"SA", "Spalart-Allmaras"}, {"SST", "k-omega SST"}},
                "For steady flow at high Reynolds numbers. It needs thin cells at the walls and "
                "does not work together with heat."),
-        real("turbulence.inlet_ratio", "fluid", "Turbulence", "At inlets", "", "3", 0.0, UNBOUNDED,
+        real("turbulence.inlet_ratio", "turbulence", "Turbulence", "At inlets", "", "3", 0.0, UNBOUNDED,
              false, "How turbulent the incoming flow is: with Spalart-Allmaras its variable over "
              "kinematic viscosity, with SST the eddy viscosity over kinematic viscosity."),
-        positive("turbulence.intensity", "fluid", "Turbulence", "Intensity", "", "0.01",
+        positive("turbulence.intensity", "turbulence", "Turbulence", "Intensity", "", "0.01",
                  "Speed fluctuations of the incoming flow over its speed; 0.01 is 1 %."),
 
         choice("heat.enabled", "heat", "Heat", "Temperature", "false",
@@ -315,6 +315,11 @@ std::vector<Setting> buildSettings()
                              "Text file with two columns in the order of the plot: the value "
                              "across, then the one upwards. Lines that do not start with two "
                              "numbers are skipped.")));
+    for (Setting& setting : rows)
+        setting.more = setting.key == "solver.pressure_corrections_per_step"
+                       || setting.key.startsWith("solver.max_cfl")
+                       || setting.key == "rotor.inner_radius" || setting.key == "case.title"
+                       || setting.key.startsWith("output.vtk");
     return rows;
 }
 }  // namespace
@@ -327,6 +332,8 @@ const std::vector<SettingObject>& SettingsTable::objects()
         {"shape", "Geometry and mesh", "Shape", "A solid body in the domain.", "", "shape"},
         {"fluid", "Physics", "Fluid", "Incompressible, with constant properties.", "",
          "fluid"},
+        {"turbulence", "Physics", "Turbulence", "Small eddies that the mesh cannot show.", "",
+         "turbulence"},
         {"rotor", "Physics", "Rotor", "A part of the flow that turns, such as the wheel of a fan.",
          "", "rotor"},
         {"heat", "Physics", "Heat", "Temperature and buoyancy.", "", "heat"},
@@ -336,17 +343,17 @@ const std::vector<SettingObject>& SettingsTable::objects()
         {"bottom", "Boundaries", "Bottom", "The lower side of the domain.", "bottom", "bottom"},
         {"back", "Boundaries", "Back", "The far side, z = 0.", "back", "back"},
         {"front", "Boundaries", "Front", "The near side, z = depth.", "front", "front"},
-        {"schemes", "Solution", "Schemes", "How the equations are put on the mesh.", "",
+        {"schemes", "Solution", "Accuracy", "How the equations are put on the mesh.", "",
          "schemes"},
         {"relaxation", "Solution", "Relaxation", "How much of each update is kept.", "",
          "relaxation"},
-        {"timestep", "Solution", "Time step", "How the solution moves on from step to step.", "",
+        {"timestep", "Solution", "Time", "How the solution moves on from step to step.", "",
          "timestep"},
-        {"stopping", "Solution", "Stopping", "The run ends at whichever comes first.", "",
+        {"stopping", "Solution", "When to stop", "The run ends at whichever comes first.", "",
          "stopping"},
-        {"section", "Results", "Section", "Drag the line in the flow view to move it.", "",
+        {"section", "Results", "Section line", "Drag the line in the flow view to move it.", "",
          "section"},
-        {"export", "Results", "Export", "Result files. lgflow writes them when a run ends; here, use Export results.", "",
+        {"export", "Results", "Export and report", "Files with the results. lgflow writes them when a run ends; here, use the buttons.", "",
          "table"},
     };
     return table;

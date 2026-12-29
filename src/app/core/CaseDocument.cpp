@@ -221,7 +221,7 @@ QString CaseDocument::defaultValue(const Setting& setting) const
     if (setting.key != "section.position")
         return setting.defaultValue;
     const double length = value("section.axis") == "horizontal" ? height() : width();
-    return QString::number(length > 0.0 ? length / 2.0 : 0.5, 'g', 10);
+    return QString::number(length > 0.0 ? length / 2.0 : 0.5, 'g', 6);
 }
 
 QString CaseDocument::loadedValue(const QString& key) const
@@ -781,24 +781,108 @@ QString CaseDocument::objectName(const SettingObject& object) const
     return object.name + " symmetry";
 }
 
-QString CaseDocument::objectTag(const SettingObject& object) const
+QString CaseDocument::choiceLabel(const QString& key) const
 {
-    if (object.side.isEmpty())
-        return {};
-    const QString current = value("bc." + object.side + ".type");
-    const auto    type    = parseType(current);
-    if (type == BoundaryType::WALL)
-    {
-        const double u = number("bc." + object.side + ".value_x");
-        const double v = number("bc." + object.side + ".value_y");
-        const double w = is3D() ? number("bc." + object.side + ".value_z") : 0.0;
-        return std::hypot(u, v, w) > 0.0 ? "Moving wall" : "Wall";
-    }
-    const Setting* setting = find("bc." + object.side + ".type");
-    for (const Choice& c : setting->choices)
-        if (c.value.compare(current, Qt::CaseInsensitive) == 0)
-            return c.label;
+    const QString  current = value(key);
+    const Setting* setting = find(key);
+    if (setting)
+        for (const Choice& c : setting->choices)
+            if (c.value.compare(current, Qt::CaseInsensitive) == 0)
+                return c.label;
     return current;
+}
+
+QString CaseDocument::sideSummary(const QString& side) const
+{
+    const QString prefix = "bc." + side + ".";
+    const auto    type   = parseType(value(prefix + "type"));
+    const double  speed  = std::hypot(number(prefix + "value_x"), number(prefix + "value_y"),
+                                      is3D() ? number(prefix + "value_z") : 0.0);
+    QString text = choiceLabel(prefix + "type");
+    if (type == BoundaryType::WALL && speed > 0.0)
+        text = QString("Moving wall, %1 m/s").arg(speed, 0, 'g', 4);
+    else if (type == BoundaryType::INLET || type == BoundaryType::PARABOLIC_INLET)
+        text += QString(", %1 m/s").arg(speed, 0, 'g', 4);
+    else if (type == BoundaryType::PRESSURE_INLET || type == BoundaryType::OUTLET)
+        text += ", " + value(prefix + "pressure") + " Pa";
+    const auto given = [&](const char* key) {
+        const Setting* setting = find(prefix + key);
+        return setting && isVisible(*setting);
+    };
+    if (given("temperature"))
+        text += ", " + value(prefix + "temperature") + " K";
+    else if (given("heat_flux"))
+        text += ", " + value(prefix + "heat_flux") + " W/m²";
+    return text;
+}
+
+QString CaseDocument::summary(const SettingObject& object) const
+{
+    const auto with = [this](const QString& key, const QString& unit) {
+        return value(key) + ' ' + unit;
+    };
+    const QString& id = object.id;
+    if (!object.side.isEmpty())
+        return sideSummary(object.side);
+    if (id == "domain")
+    {
+        if (usesMeshFile())
+            return is3D() ? QString("From the mesh file")
+                          : QString("%1 by %2 m").arg(width(), 0, 'g', 4).arg(height(), 0, 'g', 4);
+        return value("mesh.Lx") + " by " + value("mesh.Ly")
+               + (is3D() ? " by " + value("mesh.Lz") : QString()) + " m";
+    }
+    if (id == "mesh")
+    {
+        if (usesMeshFile())
+            return QFileInfo(value("mesh.file")).fileName() + ", " + value("=cells") + " cells";
+        return value("mesh.Nx") + " by " + value("mesh.Ny")
+               + (is3D() ? " by " + value("mesh.Nz") : QString()) + " cells";
+    }
+    if (id == "shape")
+    {
+        const QString type = value("shape.type");
+        if (type == "circle")
+            return "Circle, " + with("shape.width", "m");
+        if (type == "rectangle")
+            return "Rectangle, " + value("shape.width") + " by " + with("shape.height", "m");
+        if (hasShape())
+            return QFileInfo(value("shape.file")).fileName();
+        return choiceLabel("shape.type");
+    }
+    if (id == "fluid")
+        return with("solver.rho", "kg/m³") + ", " + with("solver.nu", "m²/s");
+    if (id == "turbulence")
+        return choiceLabel("solver.turbulence");
+    if (id == "rotor")
+        return hasRotor() ? with("rotor.speed", "rad/s") : QString("None");
+    if (id == "heat")
+        return hasHeat() ? "On, Ra " + value("=ra") : QString("Off");
+    if (id == "schemes")
+        return choiceLabel("solver.convection_scheme");
+    if (id == "relaxation")
+        return value("solver.alpha_u") + " for velocity, " + value("solver.alpha_p")
+               + " for pressure";
+    if (id == "timestep")
+    {
+        const Setting* scheme = find("solver.time_scheme");
+        const Setting* step   = find("solver.dt");
+        if (!isVisible(*step))
+            return choiceLabel("solver.time_scheme");
+        return (isVisible(*scheme) ? choiceLabel("solver.time_scheme") + ", steps"
+                                   : QString("Steps"))
+               + " of " + with("solver.dt", "s");
+    }
+    if (id == "stopping")
+        return "After " + value("solver.max_iter") + " steps or below "
+               + value("solver.tolerance");
+    if (id == "section")
+    {
+        const bool across = value("section.axis") == "horizontal";
+        return choiceLabel("section.quantity") + (across ? " at y = " : " at x = ")
+               + with("section.position", "m");
+    }
+    return "ParaView, CSV and a page to print";  // export
 }
 
 double CaseDocument::number(const QString& key) const

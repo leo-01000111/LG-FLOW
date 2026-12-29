@@ -86,7 +86,8 @@ VolumeView::VolumeView(QWidget* parent) : QWidget(parent)
     m_position->setMinimumWidth(80);
     row->addWidget(m_position);
     layout->addWidget(bar);
-    bar->setVisible(VolumeScene::isAvailable());
+    bar->hide();  // until there is something to slice
+    m_sliceBar = bar;
     placeSlice();
 }
 
@@ -156,7 +157,10 @@ QString VolumeView::sideAt(const QPointF& point) const
 
 void VolumeView::setResult(std::shared_ptr<const VolumeResult> result)
 {
-    m_hasResult = result != nullptr;
+    if (result == m_result)
+        return;
+    m_result = result;
+    m_sliceBar->setVisible(m_result && VolumeScene::isAvailable());
     m_scene.setResult(std::move(result));
     redraw();
 }
@@ -304,7 +308,7 @@ void VolumeView::paintCanvas()
     }
     painter.drawImage(QPoint(0, 0), m_image);
     paintAxes(painter);
-    if (m_hasResult)
+    if (m_result)
         paintColourBar(painter);
     if (m_canvas->hasFocus())
     {

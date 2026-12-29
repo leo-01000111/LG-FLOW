@@ -844,14 +844,19 @@ of the sphere. CTest `Sphere`, slow, runs the coarse one, which is `cases/sphere
 and runs the solver on a worker thread with a live flow view and
 residual plot.
 
-- **Settings:** a tree and a form with the config key of every setting. Invalid values
-  are explained next to the field and have to be fixed before a run. Changes can be
-  undone, and the case saved as a new file. New ones end in `.lgflow`, which the Windows
-  installer links to the app, so a double-click opens them. `.cfg` files hold the same text.
-- **Flow:** speed, u, v, pressure or vorticity, with streamlines, mesh and vectors. In 2D the
+- **Four stages:** Geometry, Physics, Solve and Results in the title bar (Ctrl+1 to 4). Each has
+  its own settings on the left and remembers what its picture shows. Under its name stands how it
+  is doing: the number of cells, the Reynolds number, the step of a run, or what has to be fixed.
+- **Settings:** one row for each thing, such as the fluid or a side, with a line on what it is set
+  to. Click it for its fields. Invalid values are explained next to the field and have to be fixed
+  before a run. Changes can be undone, and the case saved as a new file. New ones end in
+  `.lgflow`, which the Windows installer links to the app, so a double-click opens them. `.cfg`
+  files hold the same text.
+- **Flow:** speed, u, v, pressure or vorticity from one menu, and streamlines, mesh, vectors and
+  plots from another. The plots stand beside a square case and below a long one. In 2D the
   wheel zooms, dragging moves the view, and a double-click shows everything again (keys +, - and 0).
-- **Meshes from Gmsh**, in 2D and 3D: choose the file under Mesh, and its sides appear in the
-  tree. Lengths in the 2D view start at the lower left corner of the mesh.
+- **Meshes from Gmsh**, in 2D and 3D: choose the file under Mesh, and its sides appear under
+  Physics. Lengths in the 2D view start at the lower left corner of the mesh.
 - **3D:** boxes, solids from STL files and Gmsh mesh files, with a slice, streamlines and the pressure on bodies.
   Clicking a side in the view shows its settings; a second click takes the side behind it.
 - **Section:** a line that can be dragged through the flow, with the profile along it.
@@ -868,8 +873,8 @@ residual plot.
 - **Write a report** saves one HTML page with the pictures, residuals, forces and the case file.
   A browser can print it to PDF.
 
-F5 starts a run and Shift+F5 stops it. Ctrl+B, Ctrl+J and Ctrl+Alt+B hide the tree, the
-lower pane and the settings. A case file can be dropped on the window. On Windows the
+F5 starts a run and Shift+F5 stops it. Ctrl+B hides the settings, Ctrl+J the residual, forces and
+runs, and F11 all but the picture. A case file can be dropped on the window. On Windows the
 toolbar doubles as the title bar; elsewhere the window manager draws its own. Preferences has a light and a dark appearance and
 two colour sets, Cool and Warm. The fonts are Atkinson Hyperlegible Next and Mono, under
 the SIL Open Font License (`src/app/fonts/`).

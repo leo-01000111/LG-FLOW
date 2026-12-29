@@ -72,6 +72,8 @@ void FlowView::setGeometryPreview(double lx, double ly, int nx, int ny)
 void FlowView::setSnapshot(std::shared_ptr<const FlowSnapshot> snapshot,
                            std::shared_ptr<const FlowGrid> grid)
 {
+    if (snapshot == m_snapshot && (!snapshot || grid == m_grid))
+        return;
     m_snapshot = std::move(snapshot);
     m_grid     = m_snapshot ? std::move(grid) : nullptr;
     m_streams.clear();
@@ -152,6 +154,18 @@ void FlowView::setSection(const SectionSpec& spec, bool selected)
 {
     m_section         = spec;
     m_sectionSelected = selected;
+    update();
+}
+
+void FlowView::hideSection()
+{
+    m_section.reset();
+    update();
+}
+
+void FlowView::setHint(const QString& hint)
+{
+    m_hint = hint;
     update();
 }
 
@@ -328,7 +342,7 @@ void FlowView::drawBase(QPainter& painter) const
 
     if (m_showMesh)
     {
-        painter.setPen(QPen(!m_grid ? theme.soft
+        painter.setPen(QPen(!m_grid ? theme.line
                             : dim   ? QColor(0, 0, 0, 64)
                                     : QColor(255, 255, 255, 72), 0.8));
         const std::vector<QLineF>* edges =
@@ -493,17 +507,16 @@ void FlowView::paintEvent(QPaintEvent*)
     painter.setRenderHint(QPainter::Antialiasing);
     if (m_section)
         drawSection(painter, domain);
-    if (!m_grid)
+    if (!m_grid && !m_hint.isEmpty())
     {
-        const QString hint = "Press Run to compute the flow";
         const QRectF  area = domain.adjusted(8, 8, -8, -8);
         constexpr int FLAGS = Qt::AlignCenter | Qt::TextWordWrap;
         painter.setFont(Style::uiFont());
         // Interrupts the section line, which would cross the text.
-        painter.fillRect(painter.boundingRect(area, FLAGS, hint).adjusted(-6, -4, 6, 4),
+        painter.fillRect(painter.boundingRect(area, FLAGS, m_hint).adjusted(-6, -4, 6, 4),
                          theme.field);
         painter.setPen(theme.ink2);
-        painter.drawText(area, FLAGS, hint);
+        painter.drawText(area, FLAGS, m_hint);
     }
     painter.save();
     if (m_zoom > 1.0)
@@ -598,22 +611,6 @@ void FlowView::drawSelection(QPainter& painter, const QRectF& r) const
         painter.setPen(QPen(theme.dye, inner, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
         shape();
     };
-    if (m_side == "all")
-    {
-        stroke(9, 4, [&] {
-            if (!m_plane)
-                painter.drawRect(r);
-            else
-                for (const QPolygonF& loop : m_plane->loops())
-                {
-                    QPolygonF pixels;
-                    for (const QPointF& p : loop)
-                        pixels << transform().toPixel(p);
-                    painter.drawPolygon(pixels);
-                }
-        });
-        return;
-    }
     if (m_plane)
     {
         const ViewTransform view = transform();

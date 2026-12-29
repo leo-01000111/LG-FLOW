@@ -31,6 +31,8 @@ add_library(lgflow_app_core STATIC
     core/SettingsTable.cpp
     core/SettingsTable.hpp
     core/SolverWorker.cpp
+    core/Stage.cpp
+    core/Stage.hpp
     core/SolverWorker.hpp
     core/VolumeResult.hpp
     core/VolumeSurface.cpp
@@ -52,8 +54,6 @@ target_link_libraries(lgflow_app_core PUBLIC flowcore_lib Qt6::Core Qt6::Gui)
 add_library(lgflow_app_ui STATIC
     ui/BottomPane.cpp
     ui/BottomPane.hpp
-    ui/CaseTree.cpp
-    ui/CaseTree.hpp
     ui/CentrePane.cpp
     ui/CentrePane.hpp
     ui/CommandPalette.cpp
@@ -80,6 +80,8 @@ add_library(lgflow_app_ui STATIC
     ui/ResidualPlot.hpp
     ui/SettingsForm.cpp
     ui/SettingsForm.hpp
+    ui/StageBar.cpp
+    ui/StageBar.hpp
     ui/Style.cpp
     ui/Style.hpp
     ui/Updater.cpp

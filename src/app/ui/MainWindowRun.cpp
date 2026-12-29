@@ -64,7 +64,7 @@ void MainWindow::startRun()
     request.cancel        = m_cancel;
 
     m_pending          = {};
-    m_pending.caseName = m_cases->currentText();
+    m_pending.caseName = caseTitle();
     for (const Setting& s : m_document.settings())
         if (!s.view && m_document.isEdited(s.key))
             m_pending.changes << s.key + " = " + m_document.value(s.key);
@@ -85,7 +85,9 @@ void MainWindow::startRun()
     m_state = "Solving";
     m_clock.start();
     m_centre->hideError();
+    setStage(Stage::SOLVE);
     m_dock->residuals()->clear();
+    m_centre->setWaiting(true);
     m_centre->setSnapshot(nullptr);
     m_centre->setGeometryPreview(request.lx, request.ly, request.nx, request.ny);
     m_dock->say("Run started, Re " + m_document.value("=re"));
@@ -108,6 +110,7 @@ void MainWindow::onSnapshot(SnapshotPtr snapshot)
         return;
     m_snapshot = std::move(snapshot);
     m_step     = m_snapshot->step;
+    m_centre->setWaiting(false);
     m_pending.residuals.insert(m_pending.residuals.end(), m_snapshot->newResiduals.begin(),
                                m_snapshot->newResiduals.end());
     for (const std::string& warning : m_snapshot->warnings)
@@ -125,6 +128,7 @@ void MainWindow::onFinished(int run, RunOutcome outcome, int step, const QString
         return;
     m_cancel.reset();
     m_step = step;
+    m_centre->setWaiting(false);
     // Flashes the taskbar button when the user has turned to another window.
     if (m_persistent)
         QApplication::alert(this);
@@ -134,7 +138,7 @@ void MainWindow::onFinished(int run, RunOutcome outcome, int step, const QString
         m_state = "Converged";
         break;
     case RunOutcome::STEP_LIMIT:
-        m_state = "Stopped at the step limit";
+        m_state = STEP_LIMIT;
         break;
     case RunOutcome::STOPPED:
         m_state = "Stopped";

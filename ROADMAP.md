@@ -115,8 +115,11 @@ a sketch editor that works like the ones in Ansys and CAD programs.
 - [x] **Sketches underneath** (`src/sketch/`): done 2026-12-26. Lines, arcs and circles held
       together by constraints and dimensions, sizes with names and formulas, sides that can be
       renamed, copies around a point, and `.sketch` files that a case can use as its mesh file.
-- [ ] **Four stages in the title bar:** Geometry, Physics, Solve and Results, one settings panel
-      with summaries, colour and layers remembered per stage. **L**
+- [x] **Four stages in the title bar:** done 2026-12-29. Geometry, Physics, Solve and Results, one
+      settings panel with a line on what each thing is set to, colours and layers remembered per
+      stage, plots beside or below the picture.
+- [ ] **Rest of the layout:** names of the sides on the picture, a colour range that can be set, and
+      a choice of where the plots go. **S**
 - [ ] **The sketch editor** in the Geometry stage. **L**
       - Draw lines, arcs, circles and rectangles, which snap to points, horizontal and vertical.
       - Constraints and dimensions shown on the drawing; click one to change or delete it.

@@ -2,22 +2,25 @@
 #include "mesh/ShapeMesher.hpp"
 #include "core/ConsoleCommand.hpp"
 #include "ui/BottomPane.hpp"
-#include "ui/CaseTree.hpp"
+#include "ui/CentrePane.hpp"
 #include "ui/FlowView.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/SectionPlot.hpp"
+#include "ui/SettingsForm.hpp"
+#include "ui/StageBar.hpp"
 #include "ui/PreferencesDialog.hpp"
 #include "ui/Style.hpp"
 #include "ui/VolumeView.hpp"
 
+#include <QAction>
 #include <QApplication>
-#include <QCheckBox>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMimeData>
 #include <QPushButton>
 #include <QRegularExpression>
@@ -70,11 +73,30 @@ bool showsText(const QWidget& window, const QString& text)
     return false;
 }
 
+QAction* menuEntry(const QWidget& window, const QString& name)
+{
+    return window.findChild<QAction*>(name);
+}
+
+/// The row of an object in the settings, open or not.
+QAbstractButton* row(const QWidget& window, const QString& object)
+{
+    return window.findChild<QAbstractButton*>("object:" + object);
+}
+
 void retype(QLineEdit* input, const QString& text)
 {
     QTest::mouseClick(input, Qt::LeftButton);
     QTest::keyClick(input, Qt::Key_A, Qt::ControlModifier);
     QTest::keyClicks(input, text);
+}
+/// Runs the open case for a number of steps and waits for the end.
+void runSteps(MainWindow& window, int steps)
+{
+    QSignalSpy ended(&window, &MainWindow::runEnded);
+    window.limitSteps(steps);
+    window.startRun();
+    ASSERT_TRUE(ended.count() > 0 || ended.wait(RUN_TIMEOUT_MS));
 }
 }  // namespace
 
@@ -141,20 +163,182 @@ TEST(AppWindow, F5_WhileEditing_UsesTheTypedValue)
     EXPECT_TRUE(showsText(*window, "Stopped at the step limit"));
 }
 
-TEST(AppWindow, Tree_DownKey_ChangesTheForm)
+TEST(AppWindow, Stages_KeysAndClicks_ShowTheirSettings)
 {
     const auto window = openWindow();
-    window->selectObject("top");
-    auto* tree = window->findChild<CaseTree*>();
-    ASSERT_NE(tree, nullptr);
-    tree->setFocus();
-    QTest::keyClick(tree, Qt::Key_Down);
-    EXPECT_TRUE(showsText(*window, "Left wall"));
+    EXPECT_EQ(window->stage(), Stage::GEOMETRY);
+    EXPECT_NE(row(*window, "mesh"), nullptr);
+    EXPECT_EQ(row(*window, "fluid"), nullptr);
+
+    QTest::keyClick(window.get(), Qt::Key_3, Qt::ControlModifier);
+    EXPECT_EQ(window->stage(), Stage::SOLVE);
+    EXPECT_NE(row(*window, "stopping"), nullptr);
+    QTest::mouseClick(window->findChild<QAbstractButton*>("stage:physics"), Qt::LeftButton);
+    EXPECT_EQ(window->stage(), Stage::PHYSICS);
+    EXPECT_NE(window->findChild<QLineEdit*>("solver.nu"), nullptr);
+    QTest::mouseClick(window->findChild<QPushButton*>("next"), Qt::LeftButton);
+    EXPECT_EQ(window->stage(), Stage::SOLVE);
+
+    // A stage is found as it was left.
+    window->selectObject("left");
+    window->setStage(Stage::RESULTS);
+    window->setStage(Stage::PHYSICS);
+    EXPECT_EQ(window->selectedObject(), "left");
+}
+
+TEST(AppWindow, StageBar_ProblemAndRun_AreNamed)
+{
+    const auto window = openWindow();
+    const auto* bar   = window->findChild<StageBar*>();
+    EXPECT_EQ(bar->state(Stage::GEOMETRY), "64 × 64");
+    EXPECT_EQ(bar->state(Stage::PHYSICS), "Re 100");
+    EXPECT_EQ(bar->state(Stage::RESULTS), "Nothing yet");
+    window->setSetting("solver.alpha_u", "7");
+    EXPECT_EQ(bar->state(Stage::SOLVE), "1 to fix");
+    window->undo();
+    EXPECT_EQ(bar->state(Stage::SOLVE), "Ready");
+}
+
+TEST(AppWindow, ObjectRow_Clicked_OpensAndCloses)
+{
+    const auto window = openWindow();
+    window->setStage(Stage::PHYSICS);
+    QTest::mouseClick(row(*window, "top"), Qt::LeftButton);
+    EXPECT_EQ(window->selectedObject(), "top");
+    EXPECT_NE(window->findChild<QLineEdit*>("bc.top.value_x"), nullptr);
+    EXPECT_EQ(window->findChild<QLineEdit*>("solver.nu"), nullptr) << "one row is open at a time";
+    QTest::mouseClick(row(*window, "top"), Qt::LeftButton);
+    EXPECT_EQ(window->selectedObject(), "");
+    EXPECT_EQ(window->findChild<QLineEdit*>("bc.top.value_x"), nullptr);
+}
+
+TEST(AppWindow, ObjectRow_ArrowKeys_GoFromRowToRow)
+{
+    const auto window = openWindow();
+    window->setStage(Stage::SOLVE);
+    row(*window, "schemes")->setFocus();
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Down);
+    EXPECT_EQ(QApplication::focusWidget(), row(*window, "relaxation"));
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Space);
+    EXPECT_NE(window->findChild<QLineEdit*>("solver.alpha_u"), nullptr);
+    EXPECT_EQ(QApplication::focusWidget(), row(*window, "relaxation"));
+    QTest::keyClick(QApplication::focusWidget(), Qt::Key_Up);
+    EXPECT_EQ(QApplication::focusWidget(), row(*window, "schemes"));
+}
+
+TEST(AppWindow, SeldomSettings_MoreOrSearch_ShowsThem)
+{
+    const auto window = openWindow();
+    window->selectObject("schemes");
+    const QString key = "solver.pressure_corrections_per_step";
+    EXPECT_EQ(window->findChild<QLineEdit*>(key), nullptr);
+    QTest::mouseClick(window->findChild<QPushButton*>("more"), Qt::LeftButton);
+    EXPECT_NE(window->findChild<QLineEdit*>(key), nullptr);
+    EXPECT_EQ(window->findChild<QPushButton*>("more"), nullptr);
+
+    // A changed one is shown without asking.
+    window->setSetting("solver.max_cfl_conv", "0.4");
+    window->selectObject("timestep");
+    EXPECT_NE(window->findChild<QLineEdit*>("solver.max_cfl_conv"), nullptr);
+    EXPECT_EQ(window->findChild<QLineEdit*>("solver.max_cfl_diff"), nullptr);
+}
+
+TEST(AppWindow, Layers_SetInOneStage_StayThere)
+{
+    const auto window = openWindow();
+    runSteps(*window, 3);
+    EXPECT_EQ(window->stage(), Stage::SOLVE);
+    EXPECT_TRUE(menuEntry(*window, "field:speed")->isChecked());
+    menuEntry(*window, "vectors")->trigger();
+    window->setStage(Stage::GEOMETRY);
+    EXPECT_TRUE(menuEntry(*window, "field:none")->isChecked());
+    EXPECT_FALSE(menuEntry(*window, "vectors")->isChecked());
+    menuEntry(*window, "field:pressure")->trigger();
+    EXPECT_FALSE(menuEntry(*window, "field:none")->isChecked());
+    window->setStage(Stage::SOLVE);
+    EXPECT_TRUE(menuEntry(*window, "vectors")->isChecked());
+}
+
+TEST(AppWindow, MenuButtons_Clicked_OpenTheirMenus)
+{
+    const auto window = openWindow();
+    for (const char* name : {"case", "colour", "show"})
+    {
+        auto* button = window->findChild<QPushButton*>(name);
+        ASSERT_NE(button, nullptr);
+        QTest::mouseClick(button, Qt::LeftButton);
+        auto* menu = button->findChild<QMenu*>();
+        ASSERT_NE(menu, nullptr);
+        EXPECT_TRUE(menu->isVisible()) << name;
+        EXPECT_GT(menu->actions().size(), 3) << name;
+        menu->close();
+    }
+}
+
+TEST(AppWindow, CaseMenu_OtherCase_OpensIt)
+{
+    const auto window = openWindow();
+    window->setStage(Stage::RESULTS);
+    QAction* other = nullptr;
+    const auto* button = window->findChild<QPushButton*>("case");
+    for (QAction* action : button->findChild<QMenu*>()->actions())
+        if (action->isCheckable() && !action->isChecked())
+            other = action;
+    ASSERT_NE(other, nullptr);
+    const QString name = other->text();
+    other->trigger();
+    QCoreApplication::processEvents();
+    EXPECT_EQ(button->accessibleName(), "Case: " + name);
+    EXPECT_EQ(window->stage(), Stage::GEOMETRY) << "nothing is computed yet";
+}
+
+TEST(AppWindow, StaleResult_AfterAChange_OffersToRunAgain)
+{
+    const auto window = openWindow();
+    runSteps(*window, 3);
+    const auto* note = window->findChild<QWidget*>("note");
+    EXPECT_FALSE(note->isVisible());
+    window->setSetting("solver.nu", "0.02");
+    window->setStage(Stage::RESULTS);
+    EXPECT_TRUE(note->isVisible());
+    window->undo();
+    window->setStage(Stage::RESULTS);
+    EXPECT_FALSE(note->isVisible());
+}
+
+TEST(AppWindow, Plots_LongAndSquareCase_AreBelowAndBeside)
+{
+    const auto window = openWindow();
+    window->setStage(Stage::RESULTS);
+    const auto* centre = window->findChild<CentrePane*>();
+    const auto* dock   = window->findChild<BottomPane*>();
+    const auto left = [&](const QWidget* w) { return w->mapTo(window.get(), QPoint(0, 0)).x(); };
+    EXPECT_GT(left(dock), left(centre));
+    ASSERT_TRUE(window->openCase(casesRoot() + "/channel_flow/case.cfg"));
+    window->setStage(Stage::RESULTS);
+    EXPECT_GT(dock->mapTo(window.get(), QPoint(0, 0)).y(),
+              centre->mapTo(window.get(), QPoint(0, 0)).y());
+    EXPECT_GT(centre->height(), dock->height());
+}
+
+TEST(AppWindow, OnlyPicture_F11Twice_HidesAndBringsBack)
+{
+    const auto window = openWindow();
+    window->setStage(Stage::RESULTS);
+    QTest::keyClick(window.get(), Qt::Key_F11);
+    EXPECT_FALSE(window->findChild<SettingsForm*>()->isVisible());
+    EXPECT_FALSE(window->findChild<BottomPane*>()->isVisible());
+    EXPECT_FALSE(window->findChild<SectionPlot*>()->isVisible());
+    QTest::keyClick(window.get(), Qt::Key_F11);
+    EXPECT_TRUE(window->findChild<SettingsForm*>()->isVisible());
+    EXPECT_TRUE(window->findChild<BottomPane*>()->isVisible());
+    EXPECT_TRUE(window->findChild<SectionPlot*>()->isVisible());
 }
 
 TEST(AppWindow, TabKey_Repeated_ReachesEveryPane)
 {
     const auto window = openWindow();
+    window->selectObject("top");
     buttonNamed(*window, "Preferences")->setFocus();
     std::set<const QWidget*> reached;
     for (int k = 0; k < 60; ++k)
@@ -164,16 +348,17 @@ TEST(AppWindow, TabKey_Repeated_ReachesEveryPane)
         reached.insert(focus);
         QTest::keyClick(focus, Qt::Key_Tab);
     }
-    EXPECT_TRUE(reached.contains(window->findChild<CaseTree*>()));
+    EXPECT_TRUE(reached.contains(window->findChild<QAbstractButton*>("stage:physics")));
+    EXPECT_TRUE(reached.contains(row(*window, "fluid")));
     EXPECT_TRUE(reached.contains(buttonNamed(*window, "Run")));
     EXPECT_TRUE(reached.contains(buttonNamed(*window, "Show keys")));
-    EXPECT_TRUE(reached.contains(window->findChild<QCheckBox*>()));
     EXPECT_TRUE(reached.contains(window->findChild<QLineEdit*>("bc.top.value_x")));
 }
 
 TEST(AppWindow, TabKey_Repeated_ReachesTheNewControls)
 {
     const auto window = openWindow();
+    window->setStage(Stage::RESULTS);
     buttonNamed(*window, "Preferences")->setFocus();
     std::set<QString> reached;
     for (int k = 0; k < 90; ++k)
@@ -186,7 +371,7 @@ TEST(AppWindow, TabKey_Repeated_ReachesTheNewControls)
         reached.insert(focus->inherits("QTabBar") ? QString("tabs") : focus->objectName());
         QTest::keyClick(focus, Qt::Key_Tab);
     }
-    for (const char* name : {"find", "tabs", "vectors", "sectionPlot", "field:speed"})
+    for (const char* name : {"find", "tabs", "colour", "show", "case", "stage:geometry"})
         EXPECT_TRUE(reached.contains(name)) << name;
 }
 
@@ -214,16 +399,20 @@ TEST(AppWindow, Close_DuringRun_Finishes)
 TEST(AppWindow, PanelToggles_ClickAndShortcut_HideAndShow)
 {
     const auto window = openWindow();
-    auto* tree = window->findChild<CaseTree*>();
+    auto* form = window->findChild<SettingsForm*>();
     auto* dock = window->findChild<BottomPane*>();
-    QTest::mouseClick(buttonNamed(*window, "Case tree"), Qt::LeftButton);
-    EXPECT_FALSE(tree->isVisible());
+    QTest::mouseClick(buttonNamed(*window, "Settings"), Qt::LeftButton);
+    EXPECT_FALSE(form->isVisible());
     QTest::keyClick(window.get(), Qt::Key_B, Qt::ControlModifier);
-    EXPECT_TRUE(tree->isVisible());
+    EXPECT_TRUE(form->isVisible());
+
+    QTest::mouseClick(buttonNamed(*window, "Console"), Qt::LeftButton);
+    EXPECT_TRUE(dock->isVisible());
+    EXPECT_EQ(dock->currentIndex(), BottomPane::CONSOLE);
+    QTest::mouseClick(buttonNamed(*window, "Console"), Qt::LeftButton);
+    EXPECT_FALSE(dock->isVisible());
 
     // Asking for something in a hidden pane brings the pane back.
-    QTest::mouseClick(buttonNamed(*window, "Lower pane"), Qt::LeftButton);
-    EXPECT_FALSE(dock->isVisible());
     window->setSetting("solver.alpha_u", "7");
     window->startRun();
     EXPECT_TRUE(dock->isVisible());
@@ -290,13 +479,12 @@ TEST(AppWindow, Close_NewWindow_RemembersPanesAndCase)
     {
         const auto window = openWindow(true);
         window->openCase(casesRoot() + "/lid_driven_cavity/case_validate_re1000.cfg");
-        QTest::mouseClick(buttonNamed(*window, "Settings pane"), Qt::LeftButton);
+        QTest::mouseClick(buttonNamed(*window, "Settings"), Qt::LeftButton);
         window->close();
     }
     const auto window = openWindow(true);
     EXPECT_TRUE(window->windowTitle().startsWith("case_validate_re1000.cfg"));
     EXPECT_FALSE(window->findChild<QPushButton*>("showKeys")->isVisible());
-    EXPECT_TRUE(window->findChild<CaseTree*>()->isVisible());
 }
 
 TEST(AppWindow, Preferences_NewWindow_KeepsTheChoice)
@@ -328,15 +516,6 @@ TEST(AppWindow, Preferences_NewWindow_KeepsTheChoice)
 
 namespace
 {
-/// Runs the open case for a number of steps and waits for the end.
-void runSteps(MainWindow& window, int steps)
-{
-    QSignalSpy ended(&window, &MainWindow::runEnded);
-    window.limitSteps(steps);
-    window.startRun();
-    ASSERT_TRUE(ended.count() > 0 || ended.wait(RUN_TIMEOUT_MS));
-}
-
 void sendMouse(QWidget* widget, QEvent::Type type, const QPointF& at, Qt::MouseButtons held)
 {
     QMouseEvent event(type, at, widget->mapToGlobal(at),
@@ -358,6 +537,7 @@ TEST(AppWindow, SectionLine_DraggedWithTheMouse_MovesAndIsNotSaved)
 {
     const auto window = openWindow();
     runSteps(*window, 20);
+    window->setStage(Stage::RESULTS);
     auto* flow = window->findChild<FlowView*>();
     ASSERT_NE(flow, nullptr);
     auto* plot = window->findChild<SectionPlot*>();
@@ -395,8 +575,10 @@ TEST(AppWindow, SectionPlot_Toggle_HidesThePlot)
 {
     const auto window = openWindow();
     auto* plot = window->findChild<SectionPlot*>();
+    EXPECT_FALSE(plot->isVisible());
+    window->setStage(Stage::RESULTS);
     EXPECT_TRUE(plot->isVisible());
-    window->findChild<QCheckBox*>("sectionPlot")->click();
+    menuEntry(*window, "sectionPlot")->trigger();
     EXPECT_FALSE(plot->isVisible());
 }
 
@@ -470,6 +652,7 @@ TEST(AppWindow, FlowView_Zoom_KeepsThePointAndCanBeDraggedAndUndone)
 TEST(AppWindow, Undo_AfterDrag_PutsTheLineBack)
 {
     const auto window = openWindow();
+    window->setStage(Stage::RESULTS);
     auto* flow = window->findChild<FlowView*>();
     auto* plot = window->findChild<SectionPlot*>();
     drag(flow, flow->pixelOf({0.5, 0.5}), flow->pixelOf({0.2, 0.5}));
@@ -627,7 +810,7 @@ TEST(AppWindow, CubeCase_AfterARun_ShowsTheVolumeAndItsForces)
     ASSERT_NE(volume, nullptr);
     EXPECT_TRUE(volume->isVisible());
     EXPECT_FALSE(flow->isVisible());
-    EXPECT_TRUE(window->findChild<QPushButton*>("field:w")->isVisible());
+    EXPECT_TRUE(menuEntry(*window, "field:w")->isVisible());
     for (const char* n : {"mesh.Nx", "mesh.Ny", "mesh.Nz"})
         window->setSetting(n, "6");
     EXPECT_TRUE(showsText(*window, "6 × 6 × 6 cells"));
@@ -657,7 +840,7 @@ TEST(AppWindow, CubeCase_AfterARun_ShowsTheVolumeAndItsForces)
     ASSERT_TRUE(window->openCase(casesRoot() + "/channel_flow/case.cfg"));
     EXPECT_FALSE(volume->isVisible());
     EXPECT_TRUE(flow->isVisible());
-    EXPECT_FALSE(window->findChild<QPushButton*>("field:w")->isVisible());
+    EXPECT_FALSE(menuEntry(*window, "field:w")->isVisible());
 }
 
 TEST(AppWindow, HeatedCube_AfterARun_OffersTheTemperatureAndTheHeat)
@@ -667,9 +850,9 @@ TEST(AppWindow, HeatedCube_AfterARun_OffersTheTemperatureAndTheHeat)
     for (const char* n : {"mesh.Nx", "mesh.Ny", "mesh.Nz"})
         window->setSetting(n, "6");
     runSteps(*window, 5);
-    auto* temperature = window->findChild<QPushButton*>("field:temperature");
+    auto* temperature = menuEntry(*window, "field:temperature");
     ASSERT_TRUE(temperature->isVisible());
-    temperature->click();
+    temperature->trigger();
     auto* forces = window->findChild<QTreeWidget*>("forces");
     EXPECT_EQ(forces->headerItem()->text(7), "Heat, W");
     EXPECT_FALSE(forces->isColumnHidden(7));
@@ -693,9 +876,9 @@ TEST(AppWindow, Report_AfterARun_HoldsPicturesForcesAndSettings)
     window->setSetting("mesh.Nx", "8");
     window->setSetting("mesh.Ny", "8");
     runSteps(*window, 5);
-    window->findChild<QPushButton*>("field:v")->click();
+    menuEntry(*window, "field:v")->trigger();
     ASSERT_TRUE(window->reportTo(path));
-    EXPECT_TRUE(window->findChild<QPushButton*>("field:v")->isChecked());  // as it was
+    EXPECT_TRUE(menuEntry(*window, "field:v")->isChecked());  // as it was
 
     QFile file(path);
     ASSERT_TRUE(file.open(QIODevice::ReadOnly));
@@ -715,26 +898,23 @@ TEST(AppWindow, SphereCase_ClickInTheView_SelectsTheSide)
 {
     const auto window = openWindow();
     ASSERT_TRUE(window->openCase(casesRoot() + "/sphere/case_re100.cfg"));
-    auto* tree = window->findChild<CaseTree*>();
-    ASSERT_NE(tree->currentItem(), nullptr);
-    EXPECT_EQ(tree->currentItem()->text(0), "Domain");  // the cavity had a lid selected
     auto*       volume = window->findChild<VolumeView*>();
     auto*       canvas = window->findChild<QWidget*>("volumeCanvas");
     const QPoint middle = canvas->rect().center();
     if (VolumeScene::isAvailable())
     {
-        const QString first = volume->sideAt(middle);
-        ASSERT_FALSE(first.isEmpty());
+        const QString first = "patch:" + volume->sideAt(middle);
+        ASSERT_NE(first, "patch:");
         QTest::mouseClick(canvas, Qt::LeftButton, {}, middle);
-        EXPECT_EQ(tree->currentItem()->text(0), first);
+        EXPECT_EQ(window->selectedObject(), first);
         QTest::mouseClick(canvas, Qt::LeftButton, {}, middle);  // the one behind
-        EXPECT_NE(tree->currentItem()->text(0), first);
+        EXPECT_NE(window->selectedObject(), first);
         // A drag turns the view and selects nothing.
-        const QString now = tree->currentItem()->text(0);
+        const QString now = window->selectedObject();
         QTest::mousePress(canvas, Qt::LeftButton, {}, middle);
         QTest::mouseMove(canvas, middle + QPoint(60, 0));
         QTest::mouseRelease(canvas, Qt::LeftButton, {}, middle + QPoint(60, 0));
-        EXPECT_EQ(tree->currentItem()->text(0), now);
+        EXPECT_EQ(window->selectedObject(), now);
     }
     window->findChild<BottomPane*>()->setCurrentIndex(BottomPane::CONSOLE);
     typeLine(*window, "bc.inlet.value_x = 0.5");
@@ -744,9 +924,10 @@ TEST(AppWindow, SphereCase_ClickInTheView_SelectsTheSide)
     EXPECT_EQ(forces->topLevelItem(0)->text(0), "sphere");
 
     ASSERT_TRUE(window->openCase(casesRoot() + "/cube_cavity/case.cfg"));
-    for (int g = 0; g < tree->topLevelItemCount(); ++g)
-        for (int k = 0; k < tree->topLevelItem(g)->childCount(); ++k)
-            EXPECT_NE(tree->topLevelItem(g)->child(k)->text(0), "sphere");
+    window->setStage(Stage::PHYSICS);
+    EXPECT_FALSE(window->selectedObject().startsWith("patch:")) << "the box has no such side";
+    EXPECT_EQ(row(*window, "patch:sphere"), nullptr);
+    EXPECT_NE(row(*window, "front"), nullptr);
 }
 
 TEST(AppWindow, PlaneMeshCase_ClickOnASide_SelectsItAndRuns)
@@ -754,11 +935,10 @@ TEST(AppWindow, PlaneMeshCase_ClickOnASide_SelectsItAndRuns)
     const auto window = openWindow();
     ASSERT_TRUE(window->openCase(casesRoot() + "/channel_unstruct/case.cfg"));
     auto* flow = window->findChild<FlowView*>();
-    auto* tree = window->findChild<CaseTree*>();
     sendMouse(flow, QEvent::MouseButtonPress, flow->pixelOf({0.0, 0.25}), Qt::LeftButton);
-    EXPECT_EQ(tree->currentItem()->text(0), "inlet");
+    EXPECT_EQ(window->selectedObject(), "patch:inlet");
     sendMouse(flow, QEvent::MouseButtonPress, flow->pixelOf({0.7, 0.5}), Qt::LeftButton);
-    EXPECT_EQ(tree->currentItem()->text(0), "wall_top");
+    EXPECT_EQ(window->selectedObject(), "patch:wall_top");
     runSteps(*window, 2);
     auto* forces = window->findChild<QTreeWidget*>("forces");
     ASSERT_GE(forces->topLevelItemCount(), 2);

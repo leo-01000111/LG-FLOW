@@ -122,6 +122,8 @@ void ResidualPlot::paintEvent(QPaintEvent*)
     // Legend.
     painter.setFont(Style::uiFont(12));
     double x = area.left();
+    constexpr double FULL_LEGEND = 400.0;  ///< Width from which both limits fit [px].
+    const QString limit = width() < FULL_LEGEND ? " to %1" : ", stop below %1";
     for (std::size_t k = 0; k < 2; ++k)
     {
         QPen pen(k == 0 ? theme.ink : theme.ink2, k == 0 ? 1.8 : 1.4);
@@ -131,7 +133,7 @@ void ResidualPlot::paintEvent(QPaintEvent*)
         painter.drawLine(QPointF(x, 11), QPointF(x + 22, 11));
         QString name = k == 0 ? "Velocity" : "Continuity";
         if (m_tolerance[k] > 0.0)
-            name += QString(", stop below %1").arg(m_tolerance[k], 0, 'g', 2);
+            name += limit.arg(m_tolerance[k], 0, 'g', 2);
         painter.setPen(theme.ink2);
         painter.drawText(QRectF(x + 28, 2, 260, 18), Qt::AlignLeft | Qt::AlignVCenter, name);
         x += 40 + painter.fontMetrics().horizontalAdvance(name) + 6;

@@ -2,26 +2,26 @@
 
 #include "core/Section.hpp"
 #include "core/SolverWorker.hpp"
+#include "core/Stage.hpp"
 
 #include <QImage>
 #include <QPolygonF>
 #include <QWidget>
 
+#include <array>
 #include <utility>
 #include <vector>
 
 class FlowView;
-class QBoxLayout;
-class QCheckBox;
+class QAction;
 class QLabel;
+class QMenu;
 class QPushButton;
-class QSplitter;
-class QHBoxLayout;
 class PlaneMesh;
 class SectionPlot;
 class VolumeView;
 
-/** @brief The view toolbar, the error banner, the flow and the section plot beside it. */
+/** @brief The picture with its menus and messages, and the section plot that goes with it. */
 class CentrePane : public QWidget
 {
     Q_OBJECT
@@ -60,8 +60,22 @@ public:
     /** @brief Places the section line. @param selected The Section object is selected. */
     void setSection(const SectionSpec& spec, bool selected);
 
-    /** @brief Gives the section plot this part of the width, between 0 and 1. */
-    void setSectionShare(double share);
+    /** @brief Shows what was last chosen to be seen in this stage. */
+    void setStage(Stage stage);
+
+    /** @brief The section plot with its heading, for the window to place. */
+    [[nodiscard]] QWidget* sectionPane() const;
+    /** @brief Whether the section plot is to be seen now. */
+    [[nodiscard]] bool showsSection() const;
+
+    /** @brief The menu of what is shown, to which the window adds its own plots. */
+    [[nodiscard]] QMenu* showMenu() const;
+
+    /** @brief A run has started that has no result yet. */
+    void setWaiting(bool waiting);
+
+    /** @brief Says that the result on screen is of other settings than the present ones. */
+    void setStale(bool stale);
 
     void showError(const QString& message);
     void hideError();
@@ -69,7 +83,7 @@ public:
     /** @brief Redraws after a theme change. */
     void refresh();
 
-    /** @brief Presses the field button or toggle of that name. */
+    /** @brief Triggers the menu entry or button of that name. */
     void press(const QString& objectName);
 
     /** @brief The view with each main field in turn, and the section plot if it is shown.
@@ -80,6 +94,10 @@ public:
     [[nodiscard]] SectionPlot* sectionPlot() const;
 
 signals:
+    /** @brief The section plot was asked for or hidden. */
+    void sectionToggled();
+    /** @brief The user wants the present settings computed. */
+    void runRequested();
     void sideClicked(const QString& side);
     /** @brief The section line was pressed. */
     void sectionPressed();
@@ -89,32 +107,57 @@ signals:
     void sectionReleased();
 
 protected:
-    void resizeEvent(QResizeEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    void offer(QPushButton* field, bool available);
-    /** @brief Shows the 3D or the 2D view, whichever the result or else the case needs. */
-    void chooseView();
+    /// What is drawn in a stage.
+    struct Layers
+    {
+        bool flow{false};
+        bool streamlines{true};
+        bool mesh{false};
+        bool vectors{false};
+        bool section{false};
+    };
+
     [[nodiscard]] QWidget* buildToolbar();
-    void arrange();
-    /** @brief Breaks the toolbar and the plot heading in two when they do not fit. */
+    void buildColourMenu();
+    void buildShowMenu();
+    [[nodiscard]] Layers& layers() { return m_layers[indexOf(m_stage)]; }
+    [[nodiscard]] const Layers& layers() const { return m_layers[indexOf(m_stage)]; }
+    void offer(QAction* field, bool available);
+    void setField(FieldKind field);
+    /** @brief Gives both views what the stage shows, and the 3D or the 2D one the room. */
+    void apply();
+    /** @brief Writes on the buttons what their menus are set to. */
+    void nameMenus();
+    [[nodiscard]] QString hint() const;
+    /** @brief Breaks the heading of the section plot in two when it does not fit. */
     void wrap();
 
+    Stage        m_stage{Stage::GEOMETRY};
+    std::array<Layers, STAGES.size()> m_layers{{{false, true, true, false, false},
+                                                {false, true, false, false, false},
+                                                {true, true, false, false, false},
+                                                {true, true, false, false, true}}};
+    FieldKind    m_field{FieldKind::SPEED};
+    bool         m_waiting{false};
+    bool         m_stale{false};
     FlowView*    m_flow{nullptr};
     VolumeView*  m_volume{nullptr};
     SectionPlot* m_section{nullptr};
-    QSplitter*   m_views{nullptr};
     QWidget*     m_sectionPane{nullptr};
-    QWidget*     m_toolbar{nullptr};
-    QBoxLayout*  m_tools{nullptr};
-    QWidget*     m_fieldButtons{nullptr};
-    QPushButton* m_speedButton{nullptr};
-    QPushButton* m_temperatureButton{nullptr};
-    QPushButton* m_eddyButton{nullptr};
-    QPushButton* m_depthButton{nullptr};      ///< Velocity in z.
-    QPushButton* m_vorticityButton{nullptr};
-    std::vector<QCheckBox*> m_flatToggles;    ///< Only for the 2D view.
-    QCheckBox*   m_sectionToggle{nullptr};
+    QWidget*     m_sectionBar{nullptr};
+    QPushButton* m_colourButton{nullptr};
+    QPushButton* m_showButton{nullptr};
+    QMenu*       m_colourMenu{nullptr};
+    QMenu*       m_showMenu{nullptr};
+    QAction*     m_noField{nullptr};
+    std::vector<QAction*> m_fields;
+    QAction*     m_streamlines{nullptr};
+    QAction*     m_mesh{nullptr};
+    QAction*     m_vectors{nullptr};
+    QAction*     m_sectionAction{nullptr};
     bool         m_isVolume{false};
     std::shared_ptr<const VolumeSurface> m_volumeCase;  ///< Outside of the open case, if 3D.
     SnapshotPtr  m_snapshot;
@@ -122,14 +165,14 @@ private:
     QPolygonF    m_shape;
     std::shared_ptr<const PlaneMesh> m_plane;
     QString      m_side;                      ///< Selected.
-    QWidget*     m_toggles{nullptr};
-    QWidget*     m_sectionBar{nullptr};
+    double       m_lx{1.0}, m_ly{1.0};        ///< Of the open case.
+    int          m_nx{1}, m_ny{1};
     QWidget*     m_banner{nullptr};
     QLabel*      m_bannerText{nullptr};
-    QLabel*      m_fieldTitle{nullptr};
+    QWidget*     m_note{nullptr};
     QLabel*      m_probe{nullptr};
     QLabel*      m_sectionTitle{nullptr};
     QLabel*      m_sectionNote{nullptr};
     SectionSpec  m_spec;
-    double       m_sectionShare{100.0 / 235.0};
+    bool         m_sectionSelected{false};
 };

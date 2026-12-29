@@ -37,6 +37,10 @@ public:
      * @param selected Highlight it; arrow keys across it then move it.
      */
     void setSection(const SectionSpec& spec, bool selected);
+    /** @brief Takes the section line away. */
+    void hideSection();
+    /** @brief Text in the middle while there is no result; empty for none. */
+    void setHint(const QString& hint);
 
     /** @brief Solid shape to draw over the field. @param outline Physical coordinates. */
     void setShape(const QPolygonF& outline);
@@ -132,6 +136,7 @@ private:
     QPixmap                             m_base;     ///< Cache of all but the overlays.
     std::optional<SectionSpec>          m_section;
     bool                                m_sectionSelected{false};
+    QString                             m_hint;
     bool                                m_dragging{false};
     std::vector<QLineF>                 m_streams;  ///< Physical coordinates.
     QPolygonF                           m_shape;    ///< Physical coordinates.

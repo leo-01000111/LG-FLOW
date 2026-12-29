@@ -58,7 +58,8 @@ private:
     VolumeScene           m_scene;
     QImage                m_image;
     bool                  m_stale{true};
-    bool                  m_hasResult{false};
+    std::shared_ptr<const VolumeResult> m_result;
+    QWidget*              m_sliceBar{nullptr};
     std::array<double, 3> m_low{0.0, 0.0, 0.0};
     std::array<double, 3> m_size{1.0, 1.0, 1.0};
     std::shared_ptr<const VolumeSurface> m_surface;

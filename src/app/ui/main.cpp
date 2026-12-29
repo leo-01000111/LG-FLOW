@@ -19,13 +19,13 @@
  * Objects: domain, mesh, fluid, top, left, right, bottom, schemes, relaxation,
  * timestep, stopping, export.
  */
-#include "ui/CentrePane.hpp"
 #include "ui/FlowView.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/ProgramFolder.hpp"
 #include "ui/Style.hpp"
 #include "ui/Updater.hpp"
 
+#include <QAction>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
@@ -92,11 +92,13 @@ int screenshot(const QCommandLineParser& options)
         window.selectObject(options.value("select"));
     const auto pressButtons = [&](const QStringList& names) {
         for (const QString& name : names)
-            if (auto* button = window.findChild<QAbstractButton*>(name))
+            if (auto* action = window.findChild<QAction*>(name))
+                action->trigger();
+            else if (auto* button = window.findChild<QAbstractButton*>(name))
                 button->click();
     };
-    if (options.isSet("section-share"))
-        window.findChild<CentrePane*>()->setSectionShare(options.value("section-share").toDouble());
+    if (options.isSet("plot-share"))
+        window.setPlotShare(options.value("plot-share").toDouble());
     if (const QStringList zoom = options.value("zoom").split(','); zoom.size() == 3)
     {
         auto* flow = window.findChild<FlowView*>();
@@ -149,12 +151,15 @@ int screenshot(const QCommandLineParser& options)
     if (auto* dock = window.findChild<QTabWidget*>("dock"); dock && options.isSet("tab"))
         for (int k = 0; k < dock->count(); ++k)
             if (dock->tabText(k).startsWith(options.value("tab"), Qt::CaseInsensitive))
-                dock->setCurrentIndex(k);
+                window.showTab(k);
     if (auto* runs = window.findChild<QTreeWidget*>("runs"); runs && options.isSet("compare"))
         for (int k = 0; k < runs->topLevelItemCount(); ++k)
             if (runs->topLevelItem(k)->text(0) == options.value("compare"))
                 runs->topLevelItem(k)->setCheckState(0, Qt::Checked);
 
+    for (const Stage stage : STAGES)
+        if (options.value("stage").compare(stageName(stage), Qt::CaseInsensitive) == 0)
+            window.setStage(stage);
     // Press the named view buttons, as a user would.
     QStringList press = folder.isEmpty() ? options.values("press") : QStringList();
     if (options.isSet("field"))
@@ -212,7 +217,8 @@ int main(int argc, char* argv[])
     options.addOption({"screenshot", "Developer: render the window to a PNG and exit.", "file"});
     options.addOption({"case", "Case file to open.", "cfg"});
     options.addOption({"run", "With --screenshot: run up to this many steps.", "steps"});
-    options.addOption({"select", "With --screenshot: tree object to select.", "object"});
+    options.addOption({"select", "With --screenshot: object to open.", "object"});
+    options.addOption({"stage", "With --screenshot: geometry, physics, solve or results.", "name"});
     options.addOption({"set", "With --screenshot: change a setting.", "key=value"});
     options.addOption({"theme", "With --screenshot: light or dark.", "theme", "light"});
     options.addOption({"colours", "With --screenshot: cool or warm.", "set", "cool"});
@@ -220,7 +226,7 @@ int main(int argc, char* argv[])
     options.addOption({"field", "With --screenshot: speed, u, v, pressure or vorticity.", "name"});
     options.addOption({"zoom", "With --screenshot: zoom in on a point.", "x,y,factor"});
     options.addOption({"press", "With --screenshot: press a view toggle or field button.", "name"});
-    options.addOption({"section-share", "With --screenshot: width of the section plot, 0 to 1.", "fraction"});
+    options.addOption({"plot-share", "With --screenshot: part of the room for the plots, 0 to 1.", "fraction"});
     options.addOption({"record", "With --screenshot: save every step in both colour sets.", "folder"});
     options.addOption({"from", "With --record: first step to save.", "step", "1"});
     options.addOption({"keys", "With --screenshot: show the case-file keys."});

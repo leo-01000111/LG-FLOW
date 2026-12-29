@@ -1,4 +1,5 @@
 #include "core/CaseDocument.hpp"
+#include "core/Stage.hpp"
 #include "mesh/ShapeMesher.hpp"
 
 #include <QDir>
@@ -8,6 +9,7 @@
 #include <QTemporaryDir>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace
@@ -31,7 +33,7 @@ TEST(CaseDocument, Value_ShippedCavity_ReadsFileAliasAndDefaults)
     EXPECT_EQ(document.maxIterations(), 5000);
     EXPECT_EQ(document.value("=re"), "100");
     EXPECT_TRUE(document.problems().empty());
-    EXPECT_EQ(document.objectName(SettingsTable::objects()[6]), "Lid");
+    EXPECT_EQ(document.objectName(*std::ranges::find(SettingsTable::objects(), QString("top"), &SettingObject::id)), "Lid");
 }
 
 TEST(CaseDocument, SetValue_BackToLoaded_RemovesTheEdit)
@@ -534,4 +536,38 @@ TEST(CaseDocument, Drawing_WithARotor_ShowsItsWallsAndCells)
     EXPECT_TRUE(document.problems().empty());
     document.setValue("solver.time_scheme", "bdf2");
     EXPECT_FALSE(document.problem(*SettingsTable::find("rotor.speed")).isEmpty());
+}
+
+TEST(CaseDocument, Summary_CavityCase_SaysWhatIsSet)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/lid_driven_cavity/case.cfg");
+    const auto summary = [&](const QString& id) {
+        for (const SettingObject& object : document.objects())
+            if (object.id == id)
+                return document.summary(object);
+        return QString();
+    };
+    EXPECT_EQ(summary("domain"), "1.0 by 1.0 m");
+    EXPECT_EQ(summary("mesh"), "64 by 64 cells");
+    EXPECT_EQ(summary("top"), "Moving wall, 1 m/s");
+    EXPECT_EQ(summary("left"), "Wall");
+    EXPECT_EQ(summary("heat"), "Off");
+    document.setValue("bc.left.type", "PRESSURE_INLET");
+    document.setValue("bc.left.pressure", "4");
+    EXPECT_EQ(summary("left"), "Pressure inlet, 4 Pa");
+    document.setValue("shape.type", "circle");
+    document.setValue("shape.width", "0.3");
+    EXPECT_EQ(summary("shape"), "Circle, 0.3 m");
+}
+
+TEST(CaseDocument, StageOf_EveryObject_FollowsTheOrderOfWork)
+{
+    Stage last = Stage::GEOMETRY;
+    for (const SettingObject& object : SettingsTable::objects())
+    {
+        EXPECT_GE(indexOf(stageOf(object)), indexOf(last)) << object.id.toStdString();
+        last = stageOf(object);
+    }
+    EXPECT_EQ(last, Stage::RESULTS);
 }

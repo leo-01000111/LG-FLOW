@@ -2,26 +2,28 @@
 
 #include "io/CaseCatalog.hpp"
 #include "ui/BottomPane.hpp"
-#include "ui/CaseTree.hpp"
 #include "ui/CentrePane.hpp"
 #include "ui/CommandPalette.hpp"
+#include "ui/FlowView.hpp"
 #include "ui/ProgramFolder.hpp"
 #include "ui/ResidualPlot.hpp"
 #include "ui/SettingsForm.hpp"
+#include "ui/StageBar.hpp"
 #include "ui/Style.hpp"
 #include "ui/Updater.hpp"
 #include "ui/Widgets.hpp"
 
+#include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
-#include <QComboBox>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLineEdit>
+#include <QMenu>
 #include <QMimeData>
 #include <QMessageBox>
 #include <QPainter>
@@ -39,6 +41,7 @@
 #include <cmath>
 #include <exception>
 #include <filesystem>
+#include <string_view>
 
 using Widgets::button;
 using Widgets::column;
@@ -48,6 +51,12 @@ using Widgets::strip;
 
 namespace
 {
+constexpr int PANEL_WIDTH  = 320;
+constexpr int PANEL_MIN_WIDTH = 290;
+constexpr int BAR_HEIGHT   = 52;
+constexpr int NARROW       = 1300;  ///< Below this the title bar shortens its texts [px].
+constexpr double LONG_CASE = 2.0;   ///< Width over height from which plots go below.
+
 class LogoMark : public QWidget
 {
 public:
@@ -94,11 +103,10 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
     split->setHandleWidth(1);
     split->setChildrenCollapsible(false);
     QWidget* top = buildTopBar();
-    split->addWidget(buildTree());
-    split->addWidget(buildCentre());
-    split->addWidget(buildSettings());
+    split->addWidget(buildPanel());
+    split->addWidget(buildWork());
     split->setStretchFactor(1, 1);
-    split->setSizes({248, 796, 316});
+    split->setSizes({PANEL_WIDTH, 1040});
     m_columns = split;
 
     layout->addWidget(top);
@@ -127,8 +135,8 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
     setAppearance(m_appearance);
 
     scanCases();
-    m_tree->select(m_object);
-    m_tree->setFocus();
+    setStage(m_stage);
+    m_centre->flow()->setFocus();
 }
 
 MainWindow::~MainWindow()
@@ -144,70 +152,58 @@ MainWindow::~MainWindow()
 QWidget* MainWindow::buildTopBar()
 {
     QHBoxLayout* layout = nullptr;
-    QWidget* bar = strip("bar", 44, &layout);
-    layout->addWidget(makeOwned<LogoMark>());
-    auto* name = label("LG-Flow", "title");
-    name->setStyleSheet("font-size: 16px;");
-    layout->addWidget(name);
-    layout->addSpacing(14);
+    QWidget* bar = strip("bar", BAR_HEIGHT, &layout);
+    layout->setContentsMargins(0, 0, 10, 0);
+    layout->setSpacing(4);
 
-    m_cases = makeOwned<ComboBox>();
-    m_cases->setMinimumWidth(180);
-    m_cases->setMaximumWidth(340);
-    m_cases->setAccessibleName("Case");
-    m_cases->setToolTip("Case file");
-    connect(m_cases, &QComboBox::activated, this, [this](int index) {
-        const QString path = m_cases->itemData(index).toString();
-        if (path == m_document.path())
-            return;
-        if (!confirmDiscard() || !openCase(path))
-            m_cases->setCurrentIndex(m_cases->findData(m_document.path()));
+    m_who = makeOwned<QWidget>();
+    m_who->setFixedWidth(PANEL_WIDTH);
+    m_who->setProperty("movesWindow", true);
+    auto* who = makeOwned<QHBoxLayout>(m_who);
+    who->setContentsMargins(12, 0, 8, 0);
+    who->setSpacing(6);
+    who->addWidget(makeOwned<LogoMark>());
+    m_caseButton = button(QString(), "Open or save a case");
+    m_caseButton->setObjectName("case");
+    m_caseButton->setProperty("kind", "quiet");
+    m_caseMenu = makeOwned<QMenu>(m_caseButton);
+    connect(m_caseButton, &QPushButton::clicked, m_caseMenu, [this] {
+        m_caseMenu->popup(m_caseButton->mapToGlobal(QPoint(0, m_caseButton->height() + 2)));
     });
-    layout->addWidget(m_cases);
-    m_edited = label("Edited", "secondary");
+    who->addWidget(m_caseButton);
+    m_edited = label("●", "secondary");
     m_edited->setObjectName("edited");
+    m_edited->setAccessibleName("Edited");
     m_edited->setToolTip("The case has changes that are not saved");
     m_edited->hide();
-    layout->addWidget(m_edited);
-    auto* open = button("Open…", "Open a case file (Ctrl+O)");
-    connect(open, &QPushButton::clicked, this, &MainWindow::openFile);
-    layout->addWidget(open);
-    auto* save = button("Save as…", "Save the case to a file (Ctrl+S)");
-    connect(save, &QPushButton::clicked, this, &MainWindow::saveAs);
-    layout->addWidget(save);
+    who->addWidget(m_edited);
+    who->addStretch(1);
+    layout->addWidget(m_who);
+
+    m_stages = makeOwned<StageBar>();
+    connect(m_stages, &StageBar::chosen, this, &MainWindow::setStage);
+    layout->addWidget(m_stages, 8);
+    layout->addStretch(1);
+
+    m_findButton = button(QString(), "Find a setting, side or command (Ctrl+K)");
+    m_findButton->setObjectName("find");
+    m_findButton->setAccessibleName("Find a setting, side or command");
+    m_findButton->setMinimumWidth(64);
+    m_findButton->setMaximumWidth(360);
+    connect(m_findButton, &QPushButton::clicked, this, &MainWindow::openSearch);
+    layout->addWidget(m_findButton, 4);
+    layout->addSpacing(2);
     m_undoButton = iconButton("undo", "Undo", "Take back the last change (Ctrl+Z)");
     m_redoButton = iconButton("redo", "Redo", "Repeat the change just undone (Ctrl+Y)");
     connect(m_undoButton, &QPushButton::clicked, this, &MainWindow::undo);
     connect(m_redoButton, &QPushButton::clicked, this, &MainWindow::redo);
     layout->addWidget(m_undoButton);
     layout->addWidget(m_redoButton);
-    layout->addStretch(1);
-
-    auto* find = button(QString(), "Find a setting, object or command (Ctrl+K)");
-    m_findButton = find;
-    find->setObjectName("find");
-    find->setAccessibleName("Find a setting, object or command");
-    find->setMinimumWidth(130);
-    find->setMaximumWidth(360);
-    connect(find, &QPushButton::clicked, this, &MainWindow::openSearch);
-    layout->addWidget(find, 3);
-    layout->addStretch(1);
-
-    const auto toggle = [layout](const QString& icon, const QString& name, const QString& keys) {
-        auto* b = iconButton(icon, name, "Show or hide the " + name.toLower() + " (" + keys + ")");
-        b->setObjectName("toggle:" + icon);
-        b->setCheckable(true);
-        b->setChecked(true);
-        layout->addWidget(b);
-        return b;
-    };
-    m_treeToggle = toggle("panel-left", "Case tree", "Ctrl+B");
-    m_dockToggle = toggle("panel-bottom", "Lower pane", "Ctrl+J");
-    m_formToggle = toggle("panel-right", "Settings pane", "Ctrl+Alt+B");
     auto* preferences =
         iconButton("preferences", "Preferences", "Appearance and colours (Ctrl+,)");
     connect(preferences, &QPushButton::clicked, this, &MainWindow::choosePreferences);
     layout->addWidget(preferences);
+    layout->addSpacing(2);
     m_runButton = button("Run", "Run (F5)");
     m_runButton->setProperty("kind", "main");
     connect(m_runButton, &QPushButton::clicked, this,
@@ -217,98 +213,95 @@ QWidget* MainWindow::buildTopBar()
     return bar;
 }
 
-QWidget* MainWindow::buildTree()
+QWidget* MainWindow::buildPanel()
 {
     QVBoxLayout* layout = nullptr;
-    QWidget* pane = column("panel", &layout);
-    pane->setMinimumWidth(190);
+    m_panel = column("panel", &layout);
+    m_panel->setMinimumWidth(PANEL_MIN_WIDTH);
+    m_panel->installEventFilter(this);
 
-    QHBoxLayout* head = nullptr;
-    QWidget* bar = strip("bar", 34, &head);
-    head->setContentsMargins(8, 0, 8, 0);
-    head->setSpacing(6);
-    auto* filter = makeOwned<QLineEdit>();
-    filter->setPlaceholderText("Filter");
-    filter->setAccessibleName("Filter the tree");
-    filter->setClearButtonEnabled(true);
-    auto* changed = button("Edited", "Show only objects with edited settings");
-    changed->setProperty("kind", "small");
-    changed->setCheckable(true);
-    head->addWidget(filter, 1);
-    head->addWidget(changed);
-    layout->addWidget(bar);
-
-    m_tree = makeOwned<CaseTree>();
-    layout->addWidget(m_tree, 1);
-    const auto apply = [this, filter, changed] {
-        m_tree->setFilter(filter->text(), changed->isChecked());
-    };
-    connect(filter, &QLineEdit::textChanged, this, apply);
-    connect(changed, &QPushButton::toggled, this, apply);
-    connect(m_tree, &CaseTree::objectSelected, this, [this](const QString& id) {
+    m_form = makeOwned<SettingsForm>(m_document);
+    layout->addWidget(m_form, 1);
+    connect(m_form, &SettingsForm::objectOpened, this, [this](const QString& id) {
         seal();
-        m_object = id;
-        m_form->setObject(id);
+        m_open[indexOf(m_stage)] = id;
+        m_object                 = id;
+        m_form->showStage(m_stage, id);
         updateSelection();
     });
-    connect(m_treeToggle, &QPushButton::toggled, pane, &QWidget::setVisible);
-    return pane;
+    connect(m_form, &SettingsForm::changeRequested, this, &MainWindow::change);
+    connect(m_form, &SettingsForm::committed, this, &MainWindow::seal);
+    connect(m_form, &SettingsForm::exportRequested, this, &MainWindow::chooseExport);
+    connect(m_form, &SettingsForm::reportRequested, this, &MainWindow::chooseReport);
+
+    QHBoxLayout* foot = nullptr;
+    QWidget* bar = strip("panel", 40, &foot);
+    m_nextButton = button(QString(), "Go to the next stage");
+    m_nextButton->setObjectName("next");
+    m_nextButton->setProperty("kind", "small");
+    connect(m_nextButton, &QPushButton::clicked, this, [this] {
+        const std::size_t next = indexOf(m_stage) + 1;
+        if (next < STAGES.size())
+            setStage(STAGES[next]);
+    });
+    foot->addWidget(m_nextButton);
+    foot->addStretch(1);
+    auto* keys = button("Show keys", "Show the case-file key under each setting");
+    keys->setProperty("kind", "small");
+    keys->setObjectName("showKeys");
+    keys->setCheckable(true);
+    connect(keys, &QPushButton::toggled, m_form, &SettingsForm::setShowKeys);
+    foot->addWidget(keys);
+    layout->addWidget(bar);
+    return m_panel;
 }
 
-QWidget* MainWindow::buildCentre()
+QWidget* MainWindow::buildWork()
 {
     m_centre = makeOwned<CentrePane>();
     connect(m_centre, &CentrePane::sideClicked, this, &MainWindow::selectSide);
     connect(m_centre, &CentrePane::sectionPressed, this, [this] { selectObject("section"); });
     connect(m_centre, &CentrePane::sectionMoved, this, &MainWindow::moveSection);
     connect(m_centre, &CentrePane::sectionReleased, this, &MainWindow::seal);
+    connect(m_centre, &CentrePane::sectionToggled, this, &MainWindow::arrangePlots);
+    connect(m_centre, &CentrePane::runRequested, this, &MainWindow::startRun);
+    m_tablesAction = m_centre->showMenu()->addAction("Residual, forces and runs");
+    m_tablesAction->setObjectName("tables");
+    m_tablesAction->setCheckable(true);
+    m_tablesAction->setShortcut(Qt::CTRL | Qt::Key_J);
+    addAction(m_tablesAction);  // so that the keys work without the menu
+    connect(m_tablesAction, &QAction::triggered, this, &MainWindow::showTables);
 
     m_dock = makeOwned<BottomPane>();
     connect(m_dock, &BottomPane::commandEntered, this, &MainWindow::command);
     connect(m_dock, &BottomPane::runChosen, this, &MainWindow::showRun);
     connect(m_dock, &BottomPane::compareChosen, this, &MainWindow::compareRun);
     connect(m_dock, &BottomPane::problemChosen, this, &MainWindow::showSetting);
+    connect(m_dock, &QTabWidget::currentChanged, this, [this](int tab) {
+        m_tables[indexOf(m_stage)].tab = tab;
+        m_consoleToggle->setChecked(m_dock->isVisibleTo(this) && tab == BottomPane::CONSOLE);
+    });
 
-    auto* split = makeOwned<QSplitter>(Qt::Vertical);
-    split->setHandleWidth(1);
-    split->setChildrenCollapsible(false);
-    split->addWidget(m_centre);
-    split->addWidget(m_dock);
-    split->setStretchFactor(0, 1);
-    split->setSizes({560, 210});
-    split->setMinimumWidth(420);
-    m_rows = split;
-    connect(m_dockToggle, &QPushButton::toggled, m_dock, &QWidget::setVisible);
-    return split;
-}
-
-QWidget* MainWindow::buildSettings()
-{
-    QVBoxLayout* layout = nullptr;
-    QWidget* pane = column("panel", &layout);
-    pane->setMinimumWidth(290);
-
-    QHBoxLayout* head = nullptr;
-    QWidget* bar = strip("bar", 34, &head);
-    head->setContentsMargins(8, 0, 8, 0);
-    head->addWidget(label("Settings", "title"));
-    head->addStretch(1);
-    auto* keys = button("Show keys", "Show the case-file key under each setting");
-    keys->setProperty("kind", "small");
-    keys->setObjectName("showKeys");
-    keys->setCheckable(true);
-    head->addWidget(keys);
-    layout->addWidget(bar);
-
-    m_form = makeOwned<SettingsForm>(m_document);
-    layout->addWidget(m_form, 1);
-    connect(keys, &QPushButton::toggled, m_form, &SettingsForm::setShowKeys);
-    connect(m_form, &SettingsForm::changeRequested, this, &MainWindow::change);
-    connect(m_form, &SettingsForm::committed, this, &MainWindow::seal);
-    connect(m_form, &SettingsForm::exportRequested, this, &MainWindow::chooseExport);
-    connect(m_form, &SettingsForm::reportRequested, this, &MainWindow::chooseReport);
-    connect(m_formToggle, &QPushButton::toggled, pane, &QWidget::setVisible);
-    return pane;
+    m_plots = makeOwned<QSplitter>(Qt::Vertical);
+    m_plots->addWidget(m_centre->sectionPane());
+    m_plots->addWidget(m_dock);
+    m_work = makeOwned<QSplitter>(Qt::Horizontal);
+    m_work->addWidget(m_centre);
+    m_work->addWidget(m_plots);
+    m_work->setStretchFactor(0, 1);
+    m_centre->setMinimumSize(300, 220);
+    m_work->installEventFilter(this);
+    for (QSplitter* split : {m_plots, m_work})
+    {
+        split->setHandleWidth(1);
+        split->setChildrenCollapsible(false);
+    }
+    connect(m_work, &QSplitter::splitterMoved, this, [this] {
+        const QList<int> sizes = m_work->sizes();
+        if (const int all = sizes[0] + sizes[1]; all > 0)
+            m_plotShare[plotsBelow() ? 1 : 0] = static_cast<double>(sizes[1]) / all;
+    });
+    return m_work;
 }
 
 QWidget* MainWindow::buildFooter()
@@ -340,6 +333,25 @@ QWidget* MainWindow::buildFooter()
     layout->addWidget(m_updateLabel);
     layout->addWidget(m_meshLabel);
     layout->addWidget(m_reLabel);
+    m_consoleToggle = button("Console", "Show or hide the console");
+    m_consoleToggle->setObjectName("console:toggle");
+    m_consoleToggle->setCheckable(true);
+    connect(m_consoleToggle, &QPushButton::clicked, this, &MainWindow::toggleConsole);
+    m_panelToggle = button("Settings", "Show or hide the settings (Ctrl+B)");
+    m_panelToggle->setObjectName("toggle:panel");
+    m_panelToggle->setCheckable(true);
+    m_panelToggle->setChecked(true);
+    connect(m_panelToggle, &QPushButton::toggled, m_panel, &QWidget::setVisible);
+    auto* toggles = makeOwned<QHBoxLayout>();
+    toggles->setSpacing(2);
+    for (QPushButton* b : {m_consoleToggle, m_panelToggle})
+    {
+        b->setProperty("kind", "quiet");
+        b->setStyleSheet("font-size: 13px; min-height: 20px; padding: 0 8px;");
+        toggles->addWidget(b);
+    }
+    layout->addLayout(toggles);
+    layout->setContentsMargins(12, 0, 4, 0);
     for (QLabel* l : {m_stateLabel, m_stepLabel, m_residualLabel, m_timeLabel, m_meshLabel, m_reLabel,
                       m_updateLabel})
         l->setStyleSheet("font-size: 13px;");
@@ -359,17 +371,72 @@ void MainWindow::buildShortcuts()
     add(QKeySequence(Qt::CTRL | Qt::Key_S), [this] { saveAs(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_Comma), [this] { choosePreferences(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_K), [this] { openSearch(); });
-    add(QKeySequence(Qt::CTRL | Qt::Key_B), [this] { m_treeToggle->toggle(); });
-    add(QKeySequence(Qt::CTRL | Qt::Key_J), [this] { m_dockToggle->toggle(); });
-    add(QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_B), [this] { m_formToggle->toggle(); });
+    add(QKeySequence(Qt::CTRL | Qt::Key_B), [this] { m_panelToggle->toggle(); });
+    add(QKeySequence(Qt::Key_F11), [this] { toggleOnlyPicture(); });
+    for (const Stage stage : STAGES)
+        add(QKeySequence(Qt::CTRL | static_cast<Qt::Key>(Qt::Key_1 + indexOf(stage))),
+            [this, stage] { setStage(stage); });
     add(QKeySequence(Qt::CTRL | Qt::Key_Z), [this] { undo(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_Y), [this] { redo(); });
     add(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), [this] { redo(); });
 }
 
+void MainWindow::addCase(const QString& title, const QString& path)
+{
+    const auto taken = std::ranges::any_of(m_cases, [&](const auto& c) { return c.first == title; });
+    // Two of the same name, for example a saved copy.
+    m_cases.emplace_back(taken ? title + " (" + QFileInfo(path).fileName() + ")" : title, path);
+}
+
+QString MainWindow::caseTitle() const
+{
+    for (const auto& [title, path] : m_cases)
+        if (path == m_document.path())
+            return title;
+    return m_document.path().isEmpty() ? QString("No case")
+                                       : QFileInfo(m_document.path()).fileName();
+}
+
+void MainWindow::nameCase()
+{
+    const QString title = caseTitle();
+    // The mark, the arrow and the ring need some of the width.
+    m_caseButton->setText(m_caseButton->fontMetrics()
+                              .elidedText(title, Qt::ElideRight, m_who->width() - 104)
+                              .replace('&', "&&")
+                          + "  ▾");
+    m_caseButton->setAccessibleName("Case: " + title);
+}
+
+void MainWindow::buildCaseMenu()
+{
+    m_caseMenu->clear();
+    qDeleteAll(m_caseMenu->findChildren<QActionGroup*>());
+    m_caseMenu->addAction("Open…\tCtrl+O", this, &MainWindow::openFile);
+    m_caseMenu->addAction("Save as…\tCtrl+S", this, &MainWindow::saveAs);
+    m_caseMenu->addSeparator();
+    auto* open = makeOwned<QActionGroup>(m_caseMenu);
+    for (const auto& [title, path] : m_cases)
+    {
+        QString text = title;
+        QAction* action = m_caseMenu->addAction(text.replace('&', "&&"));
+        action->setCheckable(true);
+        open->addAction(action);
+        action->setChecked(path == m_document.path());
+        connect(action, &QAction::triggered, this, [this, path = path] {
+            // Opening makes the menu anew, which must not happen inside its own signal.
+            if (path != m_document.path())
+                QMetaObject::invokeMethod(this, [this, path] {
+                    if (!confirmDiscard() || !openCase(path))
+                        buildCaseMenu();
+                }, Qt::QueuedConnection);
+        });
+    }
+}
+
 void MainWindow::scanCases()
 {
-    m_cases->clear();
+    m_cases.clear();
     QString preferred;
     std::vector<CaseEntry> entries =
         CaseCatalog::scan(std::filesystem::path(m_casesRoot.toStdWString()), true);
@@ -380,27 +447,24 @@ void MainWindow::scanCases()
     for (const CaseEntry& entry : entries)
     {
         const QString path = QDir::cleanPath(QString::fromStdString(entry.path));
-        QString title = QString::fromStdString(entry.title);
-        if (m_cases->findText(title) >= 0)  // for example a saved copy
-            title += " (" + QFileInfo(path).fileName() + ")";
-        m_cases->addItem(title, path);
-        if (path.endsWith("lid_driven_cavity/case.cfg"))
+        addCase(QString::fromStdString(entry.title), path);
+        if (path == m_lastCase
+            || (path.endsWith("lid_driven_cavity/case.cfg") && preferred != m_lastCase)
+            || preferred.isEmpty())
             preferred = path;
     }
-    if (m_cases->findData(m_lastCase) >= 0)
-        preferred = m_lastCase;
     if (!m_document.path().isEmpty())
     {
-        if (m_cases->findData(m_document.path()) < 0)
-            m_cases->addItem(QFileInfo(m_document.path()).fileName(), m_document.path());
-        m_cases->setCurrentIndex(m_cases->findData(m_document.path()));
+        if (std::ranges::none_of(m_cases,
+                                 [&](const auto& c) { return c.second == m_document.path(); }))
+            addCase(QFileInfo(m_document.path()).fileName(), m_document.path());
+        buildCaseMenu();
     }
-    else if (m_cases->count() > 0)
-    {
-        openCase(preferred.isEmpty() ? m_cases->itemData(0).toString() : preferred);
-    }
+    else if (!m_cases.empty())
+        openCase(preferred);
     else
     {
+        buildCaseMenu();
         showError("No cases were found in " + m_casesRoot + ". Use Open to pick a case file.");
         documentChanged();
     }
@@ -441,26 +505,35 @@ bool MainWindow::openCase(const QString& path)
                 + QDir::toNativeSeparators(QFileInfo(clean).absolutePath()));
     m_centre->setSnapshot(nullptr);
     m_dock->setForces(nullptr);
-    if (m_cases->findData(clean) < 0)
-        m_cases->addItem(QFileInfo(clean).fileName(), clean);
-    m_cases->setCurrentIndex(m_cases->findData(clean));
-    m_form->setObject(m_object);
+    if (std::ranges::none_of(m_cases, [&](const auto& c) { return c.second == clean; }))
+        addCase(QFileInfo(clean).fileName(), clean);
+    buildCaseMenu();
+    // Nothing is computed yet, so the work starts again at the front.
+    if (m_stage == Stage::SOLVE || m_stage == Stage::RESULTS)
+        setStage(Stage::GEOMETRY);
+    m_form->showStage(m_stage, m_object);
     documentChanged();
     return true;
 }
 
 void MainWindow::documentChanged()
 {
-    m_tree->refresh(m_document);
-    // The selected side may not exist in this case.
+    // An open side may not exist in this case.
     const auto objects = m_document.objects();
-    if (std::ranges::none_of(objects, [&](const SettingObject& object) {
-            return object.id == m_object && m_document.isShown(object);
-        }))
-        selectObject("domain");
+    for (QString& open : m_open)
+        if (std::ranges::none_of(objects, [&](const SettingObject& object) {
+                return object.id == open && m_document.isShown(object);
+            }))
+            open.clear();
+    if (m_object != m_open[indexOf(m_stage)])
+    {
+        m_object.clear();
+        m_form->showStage(m_stage, m_object);
+    }
     m_form->refresh();
     const bool edits = m_document.hasEdits();
     m_edited->setVisible(edits);
+    nameCase();
     setWindowTitle(QString("%1%2 - LG-Flow")
                        .arg(QFileInfo(m_document.path()).fileName(), edits ? " (edited)" : ""));
     m_centre->setVolume(m_document.is3D(), m_document.surface());
@@ -476,6 +549,7 @@ void MainWindow::documentChanged()
     m_centre->setTurbulent(m_document.isTurbulent());
     m_dock->residuals()->setTolerances(m_document.value("solver.tolerance").toDouble(),
                           m_document.value("solver.tolerance_continuity").toDouble());
+    arrangePlots();
     updateSelection();
     updateStatus();
     m_dock->setProblems(m_document);
@@ -493,6 +567,8 @@ void MainWindow::moveSection(double position)
 void MainWindow::updateSelection()
 {
     m_centre->setSection(m_document.section(), m_object == "section");
+    if (m_object.isEmpty())
+        m_centre->setSelection({}, {});
     for (const SettingObject& object : m_document.objects())
     {
         if (object.id != m_object)
@@ -507,10 +583,7 @@ void MainWindow::updateSelection()
             m_centre->setSelection(object.side, text);
         }
         else
-        {
-            const bool whole = m_object == "domain" || m_object == "mesh" || m_object == "fluid";
-            m_centre->setSelection(whole ? "all" : "", {});
-        }
+            m_centre->setSelection(object.id == "shape" ? object.id : QString(), {});
     }
 }
 
@@ -527,10 +600,12 @@ void MainWindow::updateStatus()
                                        : QString("Run (F5)"));
     m_runButton->setEnabled(running || (problems == 0 && !m_document.path().isEmpty()));
 
+    const bool stale = !running && m_snapshot && !m_runText.empty()
+                       && m_document.toText() != m_runText;
     QString state = m_state;
     if (!running && problems > 0)
         state = QString("%1 problem%2 to fix").arg(problems).arg(problems > 1 ? "s" : "");
-    else if (!running && m_snapshot && !m_runText.empty() && m_document.toText() != m_runText)
+    else if (stale)
         state = "Settings changed, run again";
     m_stateLabel->setText(state);
 
@@ -563,7 +638,11 @@ void MainWindow::updateStatus()
         mesh += " before refining";
     else if (m_document.usesDrawing() && m_document.value("mesh.wall_cell").toDouble() > 0.0)
         mesh += " before thin ones at walls";
-    m_meshLabel->setText(meshOk ? mesh : QString("Mesh –"));
+    if (!meshOk)
+        mesh = "Mesh –";
+    m_meshLabel->setText(mesh);
+    m_centre->setStale(stale);
+    updateStages(stale);
     // With a result on screen, the Reynolds number it was computed at.
     QString reynolds = "Re " + m_document.value("=re");
     if (m_snapshot && m_snapshot->nu > 0.0)
@@ -589,6 +668,7 @@ void MainWindow::updateStatus()
         if (target > 0.0 && target < 1.0)
             progress = std::clamp(std::log10(residual) / std::log10(target), 0.0, 1.0);
     }
+    m_progress->setVisible(running);
     m_progress->setValue(static_cast<int>(progress * 1000));
 }
 
@@ -598,7 +678,147 @@ void MainWindow::showError(const QString& message)
     m_dock->warn(message);
 }
 
-void MainWindow::selectObject(const QString& objectId) { m_tree->select(objectId); }
+void MainWindow::updateStages(bool stale)
+{
+    QString mesh = m_document.value("mesh.Nx") + " × " + m_document.value("mesh.Ny");
+    if (m_document.is3D())
+        mesh += " × " + m_document.value("mesh.Nz");
+    if (m_snapshot && m_snapshot->meshCells > 0 && !stale
+        && (m_snapshot->meshEdges || m_document.hasShape()))
+        mesh = QLocale(QLocale::English).toString(m_snapshot->meshCells) + " cells";
+    else if (m_document.usesMeshFile())
+        mesh = m_document.value("=cells") + " cells";
+    std::array<int, STAGES.size()> toFix{};
+    for (const Problem& problem : m_document.problems())
+        for (const SettingObject& object : m_document.objects())
+            if (object.id == problem.setting->objectId)
+                ++toFix[indexOf(stageOf(object))];
+
+    const bool heat = m_document.hasHeat();
+    std::array<QString, STAGES.size()> states{
+        mesh, heat ? "Ra " + m_document.value("=ra") : "Re " + m_document.value("=re"),
+        isRunning() ? "Step " + QLocale(QLocale::English).toString(m_step)
+        : stale     ? QString("Settings changed")
+        : m_state == STEP_LIMIT ? QString("Out of steps")
+                                : m_state,
+        isRunning()   ? QString("Running")
+        : m_snapshot  ? QString("Run %1").arg(m_shownRun) + (stale ? ", old settings" : "")
+                      : QString("Nothing yet")};
+    for (const Stage stage : STAGES)
+    {
+        const std::size_t k = indexOf(stage);
+        if (toFix[k] > 0)
+            states[k] = QString("%1 to fix").arg(toFix[k]);
+        m_stages->setState(stage, states[k], toFix[k] > 0);
+    }
+}
+
+void MainWindow::setStage(Stage stage)
+{
+    seal();
+    m_stage  = stage;
+    m_object = m_open[indexOf(stage)];
+    m_stages->setCurrent(stage);
+    const std::size_t next = indexOf(stage) + 1;
+    m_nextButton->setVisible(next < STAGES.size());
+    if (next < STAGES.size())
+        m_nextButton->setText("Next: " + stageName(STAGES[next]).toLower());
+    m_form->showStage(stage, m_object);
+    m_centre->setStage(stage);
+    arrangePlots();
+    updateSelection();
+}
+
+void MainWindow::showTables(bool on)
+{
+    m_tables[indexOf(m_stage)].shown = on;
+    arrangePlots();
+}
+
+void MainWindow::showTab(int tab)
+{
+    m_onlyPicture = false;
+    m_tables[indexOf(m_stage)] = {true, tab};
+    arrangePlots();
+}
+
+void MainWindow::toggleConsole()
+{
+    const Tables& tables = m_tables[indexOf(m_stage)];
+    if (tables.shown && tables.tab == BottomPane::CONSOLE)
+        showTables(false);
+    else
+        showTab(BottomPane::CONSOLE);
+}
+
+void MainWindow::toggleOnlyPicture()
+{
+    m_onlyPicture = !m_onlyPicture;
+    m_panelToggle->setChecked(!m_onlyPicture);
+    arrangePlots();
+}
+
+bool MainWindow::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == m_work && event->type() == QEvent::Resize)
+        setPlotShare(m_plotShare[plotsBelow() ? 1 : 0]);
+    // The stages start where the panel ends.
+    if (watched == m_panel && event->type() == QEvent::Resize && m_panel->isVisible())
+    {
+        m_who->setFixedWidth(std::clamp(m_panel->width(), PANEL_MIN_WIDTH, PANEL_WIDTH + 40));
+        nameCase();
+    }
+    return QMainWindow::eventFilter(watched, event);
+}
+
+bool MainWindow::plotsBelow() const
+{
+    return !m_document.is3D() && m_document.width() > LONG_CASE * m_document.height();
+}
+
+void MainWindow::arrangePlots()
+{
+    const Tables tables  = m_tables[indexOf(m_stage)];
+    const bool   section = m_centre->showsSection() && !m_onlyPicture;
+    const bool   shown   = tables.shown && !m_onlyPicture;
+    m_dock->setCurrentIndex(tables.tab);
+    m_tablesAction->setChecked(shown);
+    m_consoleToggle->setChecked(shown && tables.tab == BottomPane::CONSOLE);
+
+    const Qt::Orientation wanted = plotsBelow() ? Qt::Vertical : Qt::Horizontal;
+    const bool same = m_work->orientation() == wanted && m_dock->isHidden() == !shown
+                      && m_centre->sectionPane()->isHidden() == !section
+                      && m_plots->isHidden() == !(section || shown);
+    if (same)
+        return;
+    m_work->setOrientation(wanted);
+    m_plots->setOrientation(wanted == Qt::Vertical ? Qt::Horizontal : Qt::Vertical);
+    m_centre->sectionPane()->setVisible(section);
+    m_dock->setVisible(shown);
+    m_plots->setVisible(section || shown);
+    setPlotShare(m_plotShare[plotsBelow() ? 1 : 0]);
+    m_plots->setSizes({500, 500});
+}
+
+void MainWindow::setPlotShare(double share)
+{
+    m_plotShare[plotsBelow() ? 1 : 0] = share;
+    const int whole = plotsBelow() ? m_work->height() : m_work->width();
+    const int plots = static_cast<int>(share * whole);
+    m_work->setSizes({whole - plots, plots});
+}
+
+void MainWindow::selectObject(const QString& objectId)
+{
+    for (const SettingObject& object : m_document.objects())
+    {
+        if (object.id != objectId || !m_document.isShown(object))
+            continue;
+        m_open[indexOf(stageOf(object))] = objectId;
+        setStage(stageOf(object));
+        return;
+    }
+}
 
 void MainWindow::selectSide(const QString& side)
 {
@@ -690,9 +910,10 @@ bool MainWindow::confirmDiscard()
 void MainWindow::resizeEvent(QResizeEvent* event)
 {
     QMainWindow::resizeEvent(event);
-    m_edited->setText(width() < 1250 ? "●" : "Edited");
-    m_findButton->setText(width() < 1450 ? "Find…   Ctrl K"
-                                         : "Find a setting, object or command   Ctrl K");
+    const bool narrow = width() < NARROW;
+    m_findButton->setText(width() < 1450 ? (narrow ? "Find…" : "Find…   Ctrl K")
+                                         : "Find a setting, side or command   Ctrl K");
+    nameCase();
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)
@@ -764,7 +985,7 @@ void MainWindow::addWindowButtons(QWidget& bar, QHBoxLayout& layout)
     }
     // Apart from Run, so that neither is pressed for the other.
     layout.addSpacing(8);
-    layout.setContentsMargins(10, 0, 0, 0);
+    layout.setContentsMargins(0, 0, 0, 0);
     auto* row = makeOwned<QHBoxLayout>();
     row->setSpacing(0);
     auto* minimize = makeOwned<WindowButton>(WindowButton::Kind::MINIMIZE);
@@ -786,29 +1007,26 @@ void MainWindow::restoreLayout()
         return;
     const QSettings settings;
     m_frame.restoreState(settings.value("window/placement").toByteArray());
-    m_columns->restoreState(settings.value("window/columns").toByteArray());
-    m_rows->restoreState(settings.value("window/rows").toByteArray());
-    m_treeToggle->setChecked(settings.value("window/tree", true).toBool());
-    m_dockToggle->setChecked(settings.value("window/dock", true).toBool());
-    m_formToggle->setChecked(settings.value("window/form", true).toBool());
+    // Another name than before 0.10, whose window had three columns.
+    m_columns->restoreState(settings.value("window/panelWidth").toByteArray());
+    m_panelToggle->setChecked(settings.value("window/panel", true).toBool());
+    for (const char* place : {"beside", "below"})
+    {
+        double& share = m_plotShare[place == std::string_view("below") ? 1 : 0];
+        share = std::clamp(settings.value(QString("window/plots/") + place, share).toDouble(),
+                           0.1, 0.8);
+    }
 }
 
 void MainWindow::saveLayout() const
 {
     QSettings settings;
     settings.setValue("window/placement", m_frame.saveState());
-    settings.setValue("window/columns", m_columns->saveState());
-    settings.setValue("window/rows", m_rows->saveState());
-    settings.setValue("window/tree", m_treeToggle->isChecked());
-    settings.setValue("window/dock", m_dockToggle->isChecked());
-    settings.setValue("window/form", m_formToggle->isChecked());
+    settings.setValue("window/panelWidth", m_columns->saveState());
+    settings.setValue("window/panel", m_panelToggle->isChecked() || m_onlyPicture);
+    settings.setValue("window/plots/beside", m_plotShare[0]);
+    settings.setValue("window/plots/below", m_plotShare[1]);
     settings.setValue("case", m_document.path());
-}
-
-void MainWindow::showTab(int tab)
-{
-    m_dockToggle->setChecked(true);
-    m_dock->setCurrentIndex(tab);
 }
 
 QString MainWindow::userFolder() const

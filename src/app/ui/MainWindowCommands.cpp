@@ -1,6 +1,5 @@
 // Changes of settings with undo, and the search box.
 #include "ui/BottomPane.hpp"
-#include "ui/CaseTree.hpp"
 #include "ui/CentrePane.hpp"
 #include "ui/CommandPalette.hpp"
 #include "ui/MainWindow.hpp"
@@ -8,7 +7,6 @@
 #include "ui/Updater.hpp"
 
 #include <QAbstractButton>
-#include <QComboBox>
 #include <QPushButton>
 
 void MainWindow::change(const QString& key, const QString& value)
@@ -73,7 +71,7 @@ void MainWindow::showSetting(const QString& key)
 {
     if (const Setting* setting = m_document.find(key))
     {
-        m_formToggle->setChecked(true);
+        m_panelToggle->setChecked(true);
         selectObject(setting->objectId);
         m_form->focusSetting(key);
     }
@@ -106,6 +104,10 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     command("Export results…", [this] { chooseExport(); }, "vtu vtk paraview history csv write");
     command("Write a report…", [this] { chooseReport(); }, "html pdf print page document");
     command("Open a case file…", [this] { openFile(); });
+    for (const Stage stage : STAGES)
+        command("Go to " + stageName(stage).toLower(), [this, stage] { setStage(stage); }, "stage");
+    command("Show only the picture", [this] { toggleOnlyPicture(); }, "full large panels");
+    command("Show no colours", press("field:none"), "field geometry");
     command("Show speed", press("field:speed"), "field velocity magnitude");
     command("Show horizontal velocity, u", press("field:u"), "field");
     command("Show vertical velocity, v", press("field:v"), "field");
@@ -135,20 +137,16 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     command("Show the forces", tab(BottomPane::FORCES), "tab drag lift walls friction");
     command("Show the runs", tab(BottomPane::RUNS), "tab compare history");
     command("Show the problems", tab(BottomPane::PROBLEMS), "tab errors");
-    command("Show or hide the case tree", [this] { m_treeToggle->toggle(); }, "panel left");
-    command("Show or hide the lower pane", [this] { m_dockToggle->toggle(); }, "panel bottom");
-    command("Show or hide the settings pane", [this] { m_formToggle->toggle(); }, "panel right");
+    command("Show or hide the residual, forces and runs", press("tables"), "panel plots");
+    command("Show or hide the settings", [this] { m_panelToggle->toggle(); }, "panel left");
     command("Look for a new version", [this] { m_updater->check(true); }, "update upgrade");
     command("Open preferences", [this] { choosePreferences(); }, "settings appearance");
 
-    for (int k = 0; k < m_cases->count(); ++k)
-    {
-        const QString path = m_cases->itemData(k).toString();
-        entries.push_back({m_cases->itemText(k), "Case", {}, {}, "open " + path, [this, path] {
+    for (const auto& [title, path] : m_cases)
+        entries.push_back({title, "Case", {}, {}, "open " + path, [this, path = path] {
                                if (path != m_document.path() && confirmDiscard())
                                    openCase(path);
                            }});
-    }
 
     for (const SettingObject& object : m_document.objects())
     {
@@ -157,7 +155,10 @@ std::vector<SearchEntry> MainWindow::searchEntries()
         const QString id = object.id;
         entries.push_back({m_document.objectName(object), "Object", {}, {},
                            object.name + ' ' + object.group,
-                           [this, id] { selectObject(id); }});
+                           [this, id] {
+                               m_panelToggle->setChecked(true);
+                               selectObject(id);
+                           }});
     }
 
     for (const Setting& setting : m_document.settings())

@@ -52,7 +52,7 @@ public:
     /** @brief File last loaded or saved. */
     [[nodiscard]] QString path() const;
 
-    /** @brief Tree objects of this case: those of the table, and the sides of a mesh file. */
+    /** @brief Objects of this case: those of the table, and the sides of a mesh file. */
     [[nodiscard]] std::vector<std::reference_wrapper<const SettingObject>> objects() const;
 
     /** @brief Settings of this case, in the order of objects(). They stay where they are. */
@@ -82,7 +82,7 @@ public:
     /** @brief False for boundary values that the boundary type ignores. */
     [[nodiscard]] bool isVisible(const Setting& setting) const;
 
-    /** @brief False for tree entries that do not exist in 2D, or not yet in 3D. */
+    /** @brief False for objects that do not exist in 2D, or not yet in 3D. */
     [[nodiscard]] bool isShown(const SettingObject& object) const;
 
     /** @brief Empty when the value is acceptable, else what to do. */
@@ -100,11 +100,11 @@ public:
     /** @brief Field label, which depends on the boundary type for some rows. */
     [[nodiscard]] QString label(const Setting& setting) const;
 
-    /** @brief Tree name; boundaries are named after what they are. */
+    /** @brief Name shown; boundaries are named after what they are. */
     [[nodiscard]] QString objectName(const SettingObject& object) const;
 
-    /** @brief Short note shown beside a tree entry. */
-    [[nodiscard]] QString objectTag(const SettingObject& object) const;
+    /** @brief What the settings of an object amount to, in a few words. */
+    [[nodiscard]] QString summary(const SettingObject& object) const;
 
     /** @brief The case file text with the edits applied. */
     [[nodiscard]] std::string toText() const;
@@ -175,6 +175,10 @@ public:
 
 private:
     [[nodiscard]] double number(const QString& key) const;
+    /// The value of a choice as shown.
+    [[nodiscard]] QString choiceLabel(const QString& key) const;
+    /// The condition of a side with its main values.
+    [[nodiscard]] QString sideSummary(const QString& side) const;
     /// The case names a shape, which 3D cases ignore if they have a mesh file.
     [[nodiscard]] bool namesShape() const;
     /// The unstructured solver runs this case: 3D, a mesh file, a shape, heat or turbulence.

@@ -77,10 +77,29 @@ QPushButton[kind="small"] { min-height: 22px; padding: 0 8px; }
 QPushButton[kind="small"]:focus { padding: 0 7px; }
 QPushButton[kind="seg"] { border-radius: 0; min-height: 22px; padding: 0 10px; margin: 0; }
 QPushButton[kind="seg"]:focus { padding: 0 9px; }
-QPushButton[kind="section"] { background: transparent; border: 2px solid transparent;
-                              text-align: left; font-weight: 700; padding: 0 10px; }
-QPushButton[kind="section"]:hover { background: @hover; }
-QPushButton[kind="section"]:focus { border-color: @dye; }
+QPushButton[kind="link"] { background: transparent; border: 1px solid transparent; color: @ink2;
+                           text-decoration: underline; padding: 0 2px; }
+QPushButton[kind="link"]:hover { color: @ink; }
+QPushButton[kind="link"]:focus { border: 2px solid @dye; padding: 0 1px; }
+QPushButton[kind="browse"] { background: transparent; border: 0; border-left: 1px solid @line;
+                             border-radius: 0; min-height: 22px; min-width: 26px; padding: 0; }
+QPushButton[kind="browse"]:hover { background: @hover; }
+QPushButton[kind="browse"]:focus { border: 2px solid @dye; padding: 0; }
+QPushButton[kind="quiet"] { background: transparent; border: 1px solid transparent; }
+QPushButton[kind="quiet"]:hover { background: @hover; }
+QPushButton[kind="quiet"]:checked { background: @hover; color: @ink; }
+QPushButton[kind="quiet"]:focus { border: 2px solid @dye; }
+QPushButton#case { font-size: 16px; font-weight: 700; text-align: left; padding: 0 8px;
+                   min-height: 32px; }
+QMenu { background: @panel; border: 1px solid @ink2; padding: 5px; }
+QMenu::item { padding: 6px 26px 6px 28px; border-radius: 3px; }
+QMenu::item:selected { background: @hover; color: @ink; }
+QMenu::item:disabled { color: @ink2; }
+QMenu::separator { height: 1px; background: @soft; margin: 5px 0; }
+QMenu::indicator { width: 10px; height: 10px; left: 9px; border: 1px solid @ink2;
+                   border-radius: 2px; }
+QMenu::indicator:exclusive { border-radius: 5px; }
+QMenu::indicator:checked { background: @ink; border-color: @ink; }
 QPushButton[kind="icon"] { background: transparent; border: 1px solid transparent; padding: 0;
                            min-width: 26px; max-width: 26px; }
 QPushButton[kind="icon"]:hover:enabled { background: @hover; }
@@ -118,7 +137,6 @@ QComboBox::down-arrow { image: none; }
 QComboBox QAbstractItemView { background: @field; border: 1px solid @line;
                               selection-background-color: @dyeWash; selection-color: @ink; }
 
-QTreeWidget { background: @panel; border: 0; outline: 0; }
 QWidget#palettePanel { background: @panel; border: 1px solid @ink2; border-radius: 4px; }
 QLineEdit#paletteInput { border: 0; border-bottom: 2px solid @dye; border-radius: 0;
                          background: @field; font-size: 18px; min-height: 46px; padding: 0 15px; }
@@ -128,7 +146,7 @@ QTabWidget#dock::pane { border: 0; }
 QTabWidget#dock QTabBar { background: @chrome; }
 QTabWidget#dock > QWidget { background: @field; }
 QTabWidget#dock QTabBar::tab { background: @chrome; color: @ink2; border: 0;
-    border-right: 1px solid @soft; border-bottom: 3px solid transparent; padding: 5px 13px 3px; }
+    border-right: 1px solid @soft; border-bottom: 3px solid transparent; padding: 5px 9px 3px; }
 QTabWidget#dock QTabBar::tab:selected { background: @panel; color: @ink; font-weight: 700;
     border-bottom: 3px solid @ink; }
 QTabWidget#dock QTabBar::tab:focus { border-bottom: 3px solid @dye; }
@@ -145,12 +163,14 @@ QTreeWidget#forces::item:selected, QTreeWidget#runs::item:selected, QListWidget#
 QTreeWidget#runs::indicator { width: 10px; height: 10px; border: 1px solid @ink2;
     border-radius: 2px; }
 QTreeWidget#runs::indicator:checked { background: @ink; border-color: @ink; }
+QHeaderView { background: @field; }
 QHeaderView::section { background: @field; color: @ink2; border: 0;
     border-bottom: 1px solid @soft; padding: 3px 8px; }
 QPushButton#find { background: @field; color: @ink2; text-align: left; }
 QPushButton#find:focus { border: 2px solid @dye; }
 
 QWidget#banner { background: @badWash; }
+QWidget#note { background: @dyeWash; }
 QWidget#banner QLabel { color: @ink; }
 QProgressBar { background: @soft; border: 0; max-height: 6px; min-height: 6px; }
 QProgressBar::chunk { background: @ink; }
@@ -282,6 +302,15 @@ void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& squa
             const double c = std::cos(angle), s = std::sin(angle);
             line(8 + 1.7 * c, 8 + 1.7 * s, 8 + 6 * c, 8 + 6 * s);
         }
+    }
+    else if (name == "turbulence")
+    {
+        // An eddy.
+        path.moveTo(13.8, 8);
+        path.cubicTo(13.8, 1.2, 2.2, 1.2, 2.2, 8);
+        path.cubicTo(2.2, 14.2, 11, 14.2, 11, 8.4);
+        path.cubicTo(11, 4, 5, 4, 5, 8.2);
+        path.cubicTo(5, 11, 8.4, 11, 8.4, 8.4);
     }
     else if (name == "fluid")
     {

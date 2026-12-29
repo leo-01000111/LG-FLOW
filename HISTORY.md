@@ -1738,3 +1738,24 @@ Rules:
   - `cases/fan` run from a sketch and from its drawing gives the same results. Both settle at a flow
     rate of either 12.0 or 12.5 m2/s, depending on small differences between meshes, so the change
     of 3 % with finer cells noted in the entry above is no larger than this scatter.
+
+## 2026-12-29 (Europe/Warsaw) - Four stages in the app
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - The title bar holds Geometry, Physics, Solve and Results, each with its state: cells, Reynolds
+    number, how the run stands, or what has to be fixed. A run goes to Solve, and opening a case
+    goes back to Geometry.
+  - The tree and the settings form are one panel now. Every object is a row with a line on what it is
+    set to, and opens to show its fields. Seldom needed settings wait behind "more", unless changed.
+    Turbulence is an object of its own.
+  - What the picture shows is chosen from two menus and remembered per stage. Geometry and Physics
+    show the case as it is set now, also when there is a result of older settings.
+  - Plots and tables stand beside a square case and below a long one, and only in Solve and Results.
+  - A result of older settings says so and offers to run again. F11 leaves only the picture.
+- Notes:
+  - `CaseTree` is gone, and with it its filter. The search (Ctrl+K) finds the same things.
+  - `--section-share` of the screenshot mode is `--plot-share` now, and `--stage` is new.
+  - Widths of panes saved by earlier versions are not taken over.
+- Validation:
+  - The window tests, with 11 new ones for the layout, and tests of the summaries.
