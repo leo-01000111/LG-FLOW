@@ -11,6 +11,7 @@ constexpr double TOLERANCE   = 1e-10;  ///< Largest error of an equation, relati
 constexpr double HOLDS       = 1e-7;   ///< The same for asking whether a rule is true already.
 constexpr double DIFFERENCE  = 1e-6;   ///< Step of the central differences.
 constexpr double RANK_LIMIT  = 1e-6;   ///< Smaller pivots count as 0.
+constexpr double FIRM        = 1e-3;   ///< The same for what should not be seen to move.
 constexpr double HELD        = 0.02;   ///< How easily what is held moves compared with the rest.
 constexpr double LARGEST     = 0.1;    ///< Change of a size per stage, relative to the sketch.
 constexpr double SHORTEST    = 1e-6;   ///< Curves may not shrink below this.
@@ -135,7 +136,7 @@ double measured(const View& v, const SketchRule& rule)
     case RuleKind::ANGLE:
     {
         const Eigen::Vector2d a = v.along(s.curve(rule.curves[0]));
-        const Eigen::Vector2d b = v.along(s.curve(rule.curves[1]));
+        const Eigen::Vector2d b = (rule.turned ? -1.0 : 1.0) * v.along(s.curve(rule.curves[1]));
         return std::atan2(cross(a, b), a.dot(b));
     }
     default:
@@ -430,6 +431,16 @@ bool SketchSolver::solveHolding(CurveId circle)
 {
     Eigen::VectorXd ease   = Eigen::VectorXd::Ones(m_size);
     ease[indexOf(circle)] = HELD;
+    return solve(ease);
+}
+
+bool SketchSolver::solveMoving(CurveId arc)
+{
+    Eigen::VectorXd    ease = Eigen::VectorXd::Constant(m_size, FIRM);
+    const SketchCurve& c    = m_sketch.curve(arc);
+    for (const PointId point : {c.centre, c.start, c.end})
+        if (const int at = indexOf(point); at >= 0)
+            ease.segment<2>(at).setOnes();
     return solve(ease);
 }
 

@@ -6,7 +6,9 @@
 #include <filesystem>
 #include <istream>
 #include <map>
+#include <optional>
 #include <ostream>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -70,7 +72,9 @@ struct SketchRule
     std::string          name{};          ///< Of a dimension; others can use it.
     std::string          size{};          ///< Of a dimension: a number or an expression.
     bool                 reference{false};  ///< Only shows its size, which follows from the rest.
+    bool                 turned{false};     ///< Of an ANGLE: the second line counts from its end.
     Eigen::Vector2d      place{0.0, 0.0};   ///< Where a FIXED point is.
+    std::optional<Eigen::Vector2d> label{};  ///< Of a dimension: its place on the drawing [m].
 
     /** @brief True if it has a size. */
     [[nodiscard]] bool isDimension() const { return kind >= Kind::DISTANCE; }
@@ -121,6 +125,8 @@ public:
     [[nodiscard]] const SketchCurve&     curve(CurveId id) const { return m_curves.at(id); }
     /** @brief Radius of an arc or a circle [m]. */
     [[nodiscard]] double radius(CurveId id) const;
+    /** @brief A curve as drawn from its start, or from its end. Not for circles. */
+    [[nodiscard]] DrawnCurve drawn(CurveId id, bool forward) const;
     /** @brief The size that a dimension has as drawn now [m or degrees]. */
     [[nodiscard]] double measure(const SketchRule& rule) const;
     /** @brief The size that a dimension asks for. @throws std::invalid_argument for a bad one. */
@@ -148,11 +154,18 @@ public:
     ///@{
     /**
      * @brief Adds a constraint or a dimension. A dimension without a size gets the one it has now,
-     *        and one without a name gets a free one.
+     *        and one without a name gets a free one. An angle is the one at the corner of its lines,
+     *        whichever way they were drawn.
      * @param added Set to its number, unless nothing changed.
      * @throws std::invalid_argument if it does not fit what it points at.
      */
     [[nodiscard]] SketchChange add(SketchRule rule, RuleId* added = nullptr);
+
+    /** @brief True if add() would accept what a rule points at. */
+    [[nodiscard]] bool fits(const SketchRule& rule) const;
+
+    /** @brief Puts the text of a dimension somewhere on the drawing. */
+    void placeLabel(RuleId id, const Eigen::Vector2d& place);
 
     /** @brief Gives a dimension another size. @throws std::invalid_argument for a bad one. */
     [[nodiscard]] SketchChange setSize(RuleId id, const std::string& size);
@@ -168,8 +181,22 @@ public:
      */
     [[nodiscard]] SketchChange fillet(PointId corner, const std::string& size);
 
+    /**
+     * @brief Cuts away the piece of a curve between its neighbouring crossings with others.
+     *
+     * The ends that this leaves stay on the curves that were crossed. A curve that crosses nothing
+     * goes as a whole, and a circle becomes an arc.
+     * @param at A place on the piece.
+     */
+    [[nodiscard]] SketchChange trim(CurveId id, const Eigen::Vector2d& at);
+
+    /** @brief Mirrors curves in a line, and keeps the two sides symmetric. */
+    [[nodiscard]] SketchChange mirror(const std::vector<CurveId>& curves, CurveId axis);
+
     /** @brief Copies the outline that a curve is part of around a point; 1 for no copies. */
     void setPattern(CurveId curve, PointId centre, const std::string& count);
+    /** @brief All copies as they come out, without the curves they are copies of. */
+    [[nodiscard]] std::vector<DrawnCurve> copies() const;
     ///@}
 
     /** @name Names */
@@ -204,6 +231,12 @@ public:
      */
     [[nodiscard]] Drawing drawing() const;
 
+    /**
+     * @brief A sketch of an existing drawing. Lines that run straight across or up, and curves
+     *        that join smoothly, get rules that keep them so.
+     */
+    [[nodiscard]] static Sketch from(const Drawing& drawing);
+
     /** @brief Reads what write() wrote. @throws std::invalid_argument with the line. */
     [[nodiscard]] static Sketch read(std::istream& in);
     [[nodiscard]] static Sketch read(const std::filesystem::path& file);
@@ -222,6 +255,14 @@ private:
     void checkSizes() const;
     [[nodiscard]] double sizeOf(const std::string& expression, int depth) const;
     [[nodiscard]] std::vector<std::vector<CurveId>> outlines() const;
+    /** @brief All curves that hang together with this one. */
+    [[nodiscard]] std::set<CurveId> outlineOf(CurveId id) const;
+    /** @brief Removes those of the points that no curve and no copies use, with their rules. */
+    void removeLoose(std::set<PointId> points);
+
+    struct Crossing;
+    /** @brief Where other curves cross or touch a curve, in its direction. */
+    [[nodiscard]] std::vector<Crossing> crossings(CurveId id) const;
 
     std::map<PointId, Eigen::Vector2d> m_points;
     std::map<CurveId, SketchCurve>     m_curves;

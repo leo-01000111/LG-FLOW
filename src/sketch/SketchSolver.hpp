@@ -27,6 +27,8 @@ public:
     /** @brief The same, with these unknowns as unwilling to move as possible. */
     [[nodiscard]] bool solveHolding(PointId point);
     [[nodiscard]] bool solveHolding(CurveId circle);
+    /** @brief The same, with all but the ends and the centre of an arc unwilling to move. */
+    [[nodiscard]] bool solveMoving(CurveId arc);
 
     /** @brief True if the rules hold as the sketch is. */
     [[nodiscard]] bool holds() const;

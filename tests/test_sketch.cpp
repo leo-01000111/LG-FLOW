@@ -467,6 +467,120 @@ TEST(Sketch, Read_Mistakes_NamesTheLine)
     EXPECT_NE(says(two).find("contradict"), std::string::npos);
 }
 
+TEST(Sketch, Trim_LineAcrossABox_LeavesTheOutside)
+{
+    Sketch     s;
+    const auto box = s.addRectangle({0.0, 0.0}, {2.0, 1.0}, "wall");
+    const PointId a = s.addPoint({1.0, -0.5}), b = s.addPoint({1.0, 1.5});
+    const CurveId across = s.addLine(a, b, "wall");
+    // The middle of a line that crosses two others: it falls into two pieces.
+    ASSERT_EQ(s.trim(across, {1.0, 0.5}), SketchChange::DONE);
+    EXPECT_EQ(s.curves().size(), 6U);
+    EXPECT_NEAR(length(s, across), 0.5, 1e-9);
+    // What crosses nothing any more goes as a whole.
+    ASSERT_EQ(s.trim(across, {1.0, -0.25}), SketchChange::DONE);
+    EXPECT_FALSE(s.curves().contains(across));
+    EXPECT_FALSE(s.points().contains(a));
+    // The floor is whole again, the lid is still met by the rest.
+    ASSERT_EQ(s.trim(box[2], {1.5, 1.0}), SketchChange::DONE);
+    EXPECT_NEAR(length(s, box[2]), 1.0, 1e-9);
+}
+
+TEST(Sketch, Trim_CirclesThatCross_MakeOneOutline)
+{
+    Sketch        s;
+    const CurveId left  = s.addCircle(s.addPoint({0.0, 0.0}), 1.0, "wall");
+    const CurveId right = s.addCircle(s.addPoint({1.0, 0.0}), 1.0, "wall");
+    ASSERT_EQ(s.trim(left, {1.0, 0.0}), SketchChange::DONE);
+    ASSERT_EQ(s.trim(right, {0.0, 0.0}), SketchChange::DONE);
+    const Drawing::Loop outline = s.drawing().outline();
+    ASSERT_EQ(outline.size(), 2U);
+    // Two circles without the lens that they share.
+    const double lens = 2.0 * std::numbers::pi / 3.0 - std::sqrt(3.0) / 2.0;
+    EXPECT_NEAR(std::abs(Drawing::area(outline)), 2.0 * std::numbers::pi - lens, 1e-6);
+}
+
+TEST(Sketch, Mirror_HalfAnOutline_StaysSymmetric)
+{
+    Sketch        s;
+    const PointId top = s.addPoint({0.0, 1.0}), side = s.addPoint({0.7, 0.5});
+    const CurveId axis = s.addLine(Sketch::ORIGIN, top, "axis");
+    s.setConstruction(axis, true);
+    const CurveId a = s.addLine(Sketch::ORIGIN, side, "wall"), b = s.addLine(side, top, "wall");
+    ASSERT_EQ(add(s, Kind::VERTICAL, {}, {axis}), SketchChange::DONE);
+    ASSERT_EQ(s.mirror({a, b}, axis), SketchChange::DONE);
+    EXPECT_NEAR(std::abs(Drawing::area(s.drawing().outline())), 0.7, 1e-9);
+    s.drag(side, {0.9, 0.4});
+    EXPECT_NEAR(std::abs(Drawing::area(s.drawing().outline())), 0.9, 1e-3);
+    EXPECT_THROW(static_cast<void>(s.mirror({axis}, axis)), std::invalid_argument);
+}
+
+TEST(Sketch, Mirror_ArcAndCircle_KeepTheirRadius)
+{
+    Sketch        s;
+    const PointId centre = s.addPoint({2.0, 0.0});
+    const CurveId axis = s.addLine(Sketch::ORIGIN, s.addPoint({0.0, 3.0}), "axis");
+    const CurveId arc = s.addArc(centre, s.addPoint({3.0, 0.0}), s.addPoint({2.0, 1.0}), "wall");
+    const CurveId circle = s.addCircle(centre, 0.3, "wall");
+    ASSERT_EQ(s.mirror({arc, circle}, axis), SketchChange::DONE);
+    int rounds = 0;
+    for (const auto& [id, c] : s.curves())
+    {
+        if (c.kind == SketchCurve::Kind::LINE)
+            continue;
+        ++rounds;
+        EXPECT_NEAR(std::abs(s.point(c.centre).x()), 2.0, 1e-9);
+        EXPECT_NEAR(s.radius(id), c.kind == SketchCurve::Kind::ARC ? 1.0 : 0.3, 1e-9);
+    }
+    EXPECT_EQ(rounds, 4);
+}
+
+TEST(Sketch, From_DrawingOfTheFan_GivesTheSameShape)
+{
+    const Drawing fan = Drawing::read(std::filesystem::path(LGFLOW_SOURCE_DIR) / "cases/fan/fan.draw");
+    const Sketch  s   = Sketch::from(fan);
+    const Drawing again = s.drawing();
+    EXPECT_NEAR(std::abs(Drawing::area(again.outline())), std::abs(Drawing::area(fan.outline())), 1e-6);
+    EXPECT_EQ(again.holes().size(), fan.holes().size());
+    EXPECT_FALSE(s.rules().empty());
+    EXPECT_EQ(parse(text(s)).curves().size(), s.curves().size());
+}
+
+TEST(Sketch, Add_AngleAtACorner_IsTheOneInside)
+{
+    // Whichever way the lines run.
+    for (const bool forward : {true, false})
+    {
+        Sketch        s;
+        const PointId a = s.addPoint({1.0, 0.0}), b = s.addPoint({1.0, 1.0});
+        const CurveId floor = s.addLine(a, Sketch::ORIGIN, "wall");
+        const CurveId slope = forward ? s.addLine(Sketch::ORIGIN, b, "wall")
+                                      : s.addLine(b, Sketch::ORIGIN, "wall");
+        ASSERT_EQ(add(s, Kind::HORIZONTAL, {}, {floor}), SketchChange::DONE);
+        RuleId angle{};
+        ASSERT_EQ(add(s, Kind::ANGLE, {}, {floor, slope}, "", "", &angle), SketchChange::DONE);
+        EXPECT_NEAR(s.sizeOf(angle), 45.0, 1e-9);
+        ASSERT_EQ(s.setSize(angle, "30"), SketchChange::DONE);
+        EXPECT_NEAR(s.point(b).y() / s.point(b).x(), std::tan(std::numbers::pi / 6.0), 1e-8);
+        EXPECT_NEAR(parse(text(s)).sizeOf(parse(text(s)).rules().rbegin()->first), 30.0, 1e-6);
+    }
+}
+
+TEST(Sketch, PlaceLabel_WriteRead_StaysWhereItWas)
+{
+    Sketch     s;
+    const auto box = s.addRectangle({0.0, 0.0}, {2.0, 1.0}, "wall");
+    RuleId     width{};
+    ASSERT_EQ(add(s, Kind::DISTANCE, {}, {box[0]}, "2", "width", &width), SketchChange::DONE);
+    s.placeLabel(width, {1.0, -0.25});
+    const Sketch again = parse(text(s));
+    const auto   rule  = std::ranges::find_if(again.rules(), [](const auto& r) { return r.second.isDimension(); });
+    ASSERT_NE(rule, again.rules().end());
+    ASSERT_TRUE(rule->second.label.has_value());
+    EXPECT_NEAR(rule->second.label->y(), -0.25, 1e-12);
+    EXPECT_FALSE(complaint([] { static_cast<void>(parse("sketch 1\npoint p1 0 1 @ 1 2")); }).empty());
+}
+
 TEST(Sketch, Drag_DetailedSketch_IsFastEnoughToFollowTheMouse)
 {
     // A comb of 20 teeth: 80 corners, all sides horizontal or vertical.

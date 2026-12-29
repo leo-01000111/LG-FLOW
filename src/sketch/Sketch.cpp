@@ -127,7 +127,8 @@ double Sketch::measure(const SketchRule& rule) const
         return 2.0 * radius(rule.curves[0]);
     case RuleKind::ANGLE:
     {
-        const Eigen::Vector2d a = direction(rule.curves[0]), b = direction(rule.curves[1]);
+        const Eigen::Vector2d a = direction(rule.curves[0]);
+        const Eigen::Vector2d b = (rule.turned ? -1.0 : 1.0) * direction(rule.curves[1]);
         return DEGREES * std::abs(std::atan2(a.x() * b.y() - a.y() * b.x(), a.dot(b)));
     }
     default:
@@ -257,6 +258,12 @@ void Sketch::remove(RuleId id)
 void Sketch::remove(CurveId id)
 {
     const SketchCurve gone = m_curves.at(id);
+    std::vector<RuleId> rules;
+    for (const auto& [rule, r] : m_rules)
+        if (std::ranges::find(r.curves, id) != r.curves.end())
+            rules.push_back(rule);
+    for (const RuleId rule : rules)
+        remove(rule);
     m_curves.erase(id);
     std::erase_if(m_patterns, [&](const SketchPattern& p) { return p.curve == id; });
     std::set<PointId> loose;
@@ -264,6 +271,11 @@ void Sketch::remove(CurveId id)
         loose.insert(gone.centre);
     if (gone.kind != CurveKind::CIRCLE)
         loose.insert({gone.start, gone.end});
+    removeLoose(std::move(loose));
+}
+
+void Sketch::removeLoose(std::set<PointId> loose)
+{
     loose.erase(ORIGIN);
     for (const auto& [other, c] : m_curves)
     {
@@ -279,13 +291,32 @@ void Sketch::remove(CurveId id)
         loose.erase(p.centre);
     std::vector<RuleId> rules;
     for (const auto& [rule, r] : m_rules)
-        if (std::ranges::find(r.curves, id) != r.curves.end()
-            || std::ranges::any_of(r.points, [&](PointId p) { return loose.contains(p); }))
+        if (std::ranges::any_of(r.points, [&](PointId p) { return loose.contains(p); }))
             rules.push_back(rule);
     for (const RuleId rule : rules)
         remove(rule);
     for (const PointId p : loose)
         m_points.erase(p);
+}
+
+bool Sketch::fits(const SketchRule& rule) const
+{
+    try
+    {
+        check(rule);
+        return true;
+    }
+    catch (const std::invalid_argument&)
+    {
+        return false;
+    }
+}
+
+void Sketch::placeLabel(RuleId id, const Eigen::Vector2d& place)
+{
+    if (!m_rules.at(id).isDimension() || !place.allFinite())
+        refuse("only a size has a text to place");
+    m_rules.at(id).label = place;
 }
 
 void Sketch::check(const SketchRule& rule) const
@@ -390,6 +421,21 @@ SketchChange Sketch::add(SketchRule rule, RuleId* added)
     const Sketch before = *this;
     if (rule.kind == RuleKind::FIXED)
         rule.place = point(rule.points[0]);
+    if (rule.kind == RuleKind::ANGLE)
+    {
+        // Both lines count as leaving their corner, or as reaching it.
+        const SketchCurve &    a = curve(rule.curves[0]), &b = curve(rule.curves[1]);
+        const Eigen::Vector2d  u = point(a.end) - point(a.start), v = point(b.end) - point(b.start);
+        const Eigen::Vector2d  gap   = point(b.start) - point(a.start);
+        const double           cross = u.x() * v.y() - u.y() * v.x();
+        if (std::abs(cross) > WHOLE * u.norm() * v.norm())
+        {
+            const double alongA = (gap.x() * v.y() - gap.y() * v.x()) / cross;
+            const double alongB = (gap.x() * u.y() - gap.y() * u.x()) / cross;
+            rule.turned         = (alongA < 0.5) != (alongB < 0.5);
+        }
+    }
+    bool measured = false;  // no size was given, so it is the present one
     if (rule.isDimension())
     {
         if (rule.kind == RuleKind::DISTANCE_X || rule.kind == RuleKind::DISTANCE_Y)
@@ -401,7 +447,8 @@ SketchChange Sketch::add(SketchRule rule, RuleId* added)
             if (measure(rule) < 0.0)
                 std::swap(rule.points[0], rule.points[1]);
         }
-        if (rule.size.empty())
+        measured = rule.size.empty();
+        if (measured)
             rule.size = text(measure(rule));
         for (int k = 1; rule.name.empty(); ++k)
         {
@@ -450,6 +497,14 @@ SketchChange Sketch::add(SketchRule rule, RuleId* added)
             return SketchChange::REFERENCE;
         }
     }
+    if (measured)
+    {
+        // Nobody wants to read all digits of it.
+        const Sketch exact = *this;
+        m_rules[id].size   = std::format("{:.6g}", measure(rule));
+        if (!SketchSolver(*this).solve())
+            *this = exact;
+    }
     if (added)
         *added = id;
     return SketchChange::DONE;
@@ -473,7 +528,10 @@ SketchChange Sketch::setSize(RuleId id, const std::string& size)
         *this = before;
         throw;
     }
-    if (SketchSolver(*this).solve())
+    // Another radius of a rounded corner leaves the walls where they are, if they allow it.
+    const bool ofArc = (rule.kind == RuleKind::RADIUS || rule.kind == RuleKind::DIAMETER)
+                       && curve(rule.curves[0]).kind == CurveKind::ARC;
+    if ((ofArc && SketchSolver(*this).solveMoving(rule.curves[0])) || SketchSolver(*this).solve())
         return SketchChange::DONE;
     *this = before;
     return SketchChange::CONFLICT;
@@ -582,12 +640,258 @@ SketchChange Sketch::fillet(PointId corner, const std::string& size)
     return SketchChange::DONE;
 }
 
-void Sketch::setPattern(CurveId id, PointId centre, const std::string& count)
+struct Sketch::Crossing
 {
-    if (!m_curves.contains(id) || !m_points.contains(centre))
-        refuse("copies need an outline and a point to go around");
-    const Sketch before = *this;
-    // One pattern per outline: find everything that hangs together with this curve.
+    double                 along{0.0};  ///< From 0 at the start to 1 at the end; angle / 2 pi of a circle.
+    Eigen::Vector2d        place{0.0, 0.0};
+    CurveId                other{};
+    std::optional<PointId> end{};       ///< The end of the other curve, if that is what touches.
+};
+
+std::vector<Sketch::Crossing> Sketch::crossings(CurveId id) const
+{
+    constexpr double NEAR = 1e-7;  // of the size of a curve
+    constexpr double TURN = 2.0 * std::numbers::pi;
+    // How far along a curve a place on it lies. Outside 0 to 1 for a line, above 1 for an arc.
+    const auto along = [&](const SketchCurve& c, const Eigen::Vector2d& p) {
+        if (c.kind == CurveKind::LINE)
+        {
+            const Eigen::Vector2d d = point(c.end) - point(c.start);
+            return (p - point(c.start)).dot(d) / d.squaredNorm();
+        }
+        const Eigen::Vector2d middle = point(c.centre);
+        if (c.kind == CurveKind::CIRCLE)
+            return arcAngle(middle, middle + Eigen::Vector2d(1.0, 0.0), p) / TURN;
+        double angle = arcAngle(middle, point(c.start), p);
+        if (TURN - angle < NEAR)
+            angle = 0.0;
+        return angle / arcAngle(middle, point(c.start), point(c.end));
+    };
+    const auto onLineAndCircle = [](const Eigen::Vector2d& a, const Eigen::Vector2d& b,
+                                    const Eigen::Vector2d& middle, double r) {
+        const Eigen::Vector2d d    = (b - a).normalized();
+        const Eigen::Vector2d foot = a + (middle - a).dot(d) * d;
+        const double          left = r * r - (foot - middle).squaredNorm();
+        std::vector<Eigen::Vector2d> found;
+        if (left > -2.0 * NEAR * r * r)
+        {
+            const double half = std::sqrt(std::max(left, 0.0));
+            found.push_back(foot - half * d);
+            if (half > NEAR * r)
+                found.push_back(foot + half * d);
+        }
+        return found;
+    };
+
+    const SketchCurve&    mine = curve(id);
+    std::vector<Crossing> result;
+    for (const auto& [otherId, other] : m_curves)
+    {
+        if (otherId == id || other.construction != mine.construction)
+            continue;
+        std::vector<Eigen::Vector2d> places;
+        const bool line = mine.kind == CurveKind::LINE, otherLine = other.kind == CurveKind::LINE;
+        if (line && otherLine)
+        {
+            const Eigen::Vector2d a = point(mine.end) - point(mine.start);
+            const Eigen::Vector2d b = point(other.end) - point(other.start);
+            const Eigen::Vector2d g = point(other.start) - point(mine.start);
+            const double          cross = a.x() * b.y() - a.y() * b.x();
+            if (std::abs(cross) > NEAR * a.norm() * b.norm())
+                places.emplace_back(point(mine.start) + (g.x() * b.y() - g.y() * b.x()) / cross * a);
+        }
+        else if (line || otherLine)
+        {
+            const SketchCurve& straight = line ? mine : other;
+            const CurveId      round    = line ? otherId : id;
+            places = onLineAndCircle(point(straight.start), point(straight.end),
+                                     point(curve(round).centre), radius(round));
+        }
+        else
+        {
+            const Eigen::Vector2d m = point(mine.centre), gap = point(other.centre) - m;
+            const double          r = radius(id), q = radius(otherId), d = gap.norm();
+            if (d > NEAR * r)
+            {
+                // The line through both crossings.
+                const double          x    = (d * d + r * r - q * q) / (2.0 * d);
+                const Eigen::Vector2d foot = m + x * gap / d;
+                places = onLineAndCircle(foot, foot + Eigen::Vector2d(-gap.y(), gap.x()), m, r);
+            }
+        }
+        const double size = otherLine ? (point(other.end) - point(other.start)).norm()
+                                      : radius(otherId);
+        for (const Eigen::Vector2d& p : places)
+        {
+            Crossing found{along(mine, p), p, otherId, std::nullopt};
+            if (other.kind != CurveKind::CIRCLE)
+            {
+                const double t = along(other, p);
+                if (t < -NEAR || t > 1.0 + NEAR)
+                    continue;
+                for (const PointId end : {other.start, other.end})
+                    if ((point(end) - p).norm() < NEAR * size)
+                        found.end = end;
+            }
+            if (mine.kind == CurveKind::CIRCLE || (found.along > NEAR && found.along < 1.0 - NEAR))
+                result.push_back(found);
+        }
+    }
+    std::ranges::sort(result, {}, &Crossing::along);
+    // Two curves that meet on this one cross it once.
+    const auto doubled = std::ranges::unique(
+        result, [](double a, double b) { return std::abs(a - b) < NEAR; }, &Crossing::along);
+    result.erase(doubled.begin(), doubled.end());
+    return result;
+}
+
+SketchChange Sketch::trim(CurveId id, const Eigen::Vector2d& at)
+{
+    const SketchCurve           was   = curve(id);
+    const std::vector<Crossing> found = crossings(id);
+    const bool                  round = was.kind == CurveKind::CIRCLE;
+    if (found.empty() || (round && found.size() < 2))
+    {
+        remove(id);
+        return SketchChange::DONE;
+    }
+    // Where on the curve the piece to cut lies.
+    double picked = 0.0;
+    if (was.kind == CurveKind::LINE)
+    {
+        const Eigen::Vector2d d = point(was.end) - point(was.start);
+        picked = (at - point(was.start)).dot(d) / d.squaredNorm();
+    }
+    else
+    {
+        const Eigen::Vector2d middle = point(was.centre);
+        const Eigen::Vector2d start  = round ? Eigen::Vector2d(middle + Eigen::Vector2d(1.0, 0.0))
+                                             : point(was.start);
+        picked = arcAngle(middle, start, at)
+                 / (round ? 2.0 * std::numbers::pi : arcAngle(middle, start, point(was.end)));
+    }
+    const auto after = std::ranges::find_if(found, [&](const Crossing& c) { return c.along > picked; });
+    std::optional<Crossing> low, high;
+    if (after != found.begin())
+        low = *std::prev(after);
+    if (after != found.end())
+        high = *after;
+    if (round)
+    {
+        low  = low ? low : found.back();
+        high = high ? high : found.front();
+    }
+
+    const Sketch            before = *this;
+    std::vector<SketchRule> rules;
+    // A new end, where the curve met another.
+    const auto cut = [&](const Crossing& c) {
+        if (c.end)
+            return *c.end;
+        const PointId p = addPoint(c.place);
+        rules.push_back({.kind = RuleKind::ON_CURVE, .points = {p}, .curves = {c.other}});
+        return p;
+    };
+    // Rules about the length or the middle do not hold for what is left.
+    std::vector<RuleId> pointless;
+    for (const auto& [ruleId, rule] : m_rules)
+        if (was.kind == CurveKind::LINE && std::ranges::find(rule.curves, id) != rule.curves.end()
+            && (rule.kind == RuleKind::EQUAL || rule.kind == RuleKind::MIDPOINT
+                || (rule.kind == RuleKind::DISTANCE && rule.curves.size() == 1 && rule.points.empty())))
+            pointless.push_back(ruleId);
+    for (const RuleId rule : pointless)
+        remove(rule);
+
+    if (round)
+    {
+        SketchCurve& c = m_curves.at(id);
+        const PointId start = cut(*high), end = cut(*low);
+        c = {.kind = CurveKind::ARC, .start = start, .end = end, .centre = was.centre,
+             .side = was.side, .construction = was.construction};
+    }
+    else if (low && high)
+    {
+        const PointId end = cut(*low), start = cut(*high);
+        const CurveId rest{m_nextCurve++};
+        m_curves[rest]       = was;
+        m_curves[rest].start = start;
+        m_curves.at(id).end  = end;
+        if (was.kind == CurveKind::LINE)
+            for (const PointId p : {start, was.end})
+                rules.push_back({.kind = RuleKind::ON_CURVE, .points = {p}, .curves = {id}});
+        else
+            rules.push_back({.kind = RuleKind::EQUAL, .curves = {id, rest}});
+    }
+    else if (low)
+        m_curves.at(id).end = cut(*low);
+    else
+        m_curves.at(id).start = cut(*high);
+    if (!round)
+        removeLoose({was.start, was.end});
+    for (const SketchRule& rule : rules)
+        if (add(rule) == SketchChange::CONFLICT)
+        {
+            *this = before;
+            return SketchChange::CONFLICT;
+        }
+    return SketchChange::DONE;
+}
+
+SketchChange Sketch::mirror(const std::vector<CurveId>& curves, CurveId axis)
+{
+    if (curve(axis).kind != CurveKind::LINE)
+        refuse("curves can only be mirrored in a line");
+    if (curves.empty() || std::ranges::find(curves, axis) != curves.end())
+        refuse("choose what to mirror and another line to mirror it in");
+    constexpr double        NEAR   = 1e-9;
+    const Sketch            before = *this;
+    const Eigen::Vector2d   from   = point(curve(axis).start);
+    const Eigen::Vector2d   axisLength = point(curve(axis).end) - from;
+    const Eigen::Vector2d   d      = axisLength.normalized();
+    std::map<PointId, PointId> images;
+    std::vector<SketchRule>    rules;
+    const auto image = [&](PointId p) {
+        if (const auto known = images.find(p); known != images.end())
+            return known->second;
+        const Eigen::Vector2d foot = from + (point(p) - from).dot(d) * d;
+        if ((point(p) - foot).norm() < NEAR * axisLength.norm())
+        {
+            if (p != curve(axis).start && p != curve(axis).end)
+                rules.push_back({.kind = RuleKind::ON_CURVE, .points = {p}, .curves = {axis}});
+            return images[p] = p;
+        }
+        const PointId other = addPoint(2.0 * foot - point(p));
+        rules.push_back({.kind = RuleKind::SYMMETRIC, .points = {p, other}, .curves = {axis}});
+        return images[p] = other;
+    };
+    for (const CurveId id : curves)
+    {
+        SketchCurve c = curve(id);
+        if (c.kind != CurveKind::LINE)
+            c.centre = image(c.centre);
+        if (c.kind != CurveKind::CIRCLE)
+        {
+            c.start = image(c.start);
+            c.end   = image(c.end);
+        }
+        if (c.kind == CurveKind::ARC)
+            std::swap(c.start, c.end);  // which stays counter-clockwise
+        const CurveId other{m_nextCurve++};
+        m_curves[other] = c;
+        if (c.kind == CurveKind::CIRCLE)
+            rules.push_back({.kind = RuleKind::EQUAL, .curves = {id, other}});
+    }
+    for (const SketchRule& rule : rules)
+        if (add(rule) == SketchChange::CONFLICT)
+        {
+            *this = before;
+            return SketchChange::CONFLICT;
+        }
+    return SketchChange::DONE;
+}
+
+std::set<CurveId> Sketch::outlineOf(CurveId id) const
+{
     std::set<CurveId> outline{id};
     for (std::size_t size = 0; size != outline.size();)
     {
@@ -601,6 +905,52 @@ void Sketch::setPattern(CurveId id, PointId centre, const std::string& count)
                 && (touched.contains(c.start) || touched.contains(c.end)))
                 outline.insert(other);
     }
+    return outline;
+}
+
+std::vector<DrawnCurve> Sketch::copies() const
+{
+    std::vector<DrawnCurve> all;
+    for (const SketchPattern& pattern : m_patterns)
+    {
+        Drawing::Loop loop;
+        for (const CurveId id : outlineOf(pattern.curve))
+            if (curve(id).kind == CurveKind::CIRCLE)
+                loop = Drawing::circle(point(curve(id).centre), curve(id).radius, curve(id).side);
+            else
+                loop.push_back(drawn(id, true));
+        const auto count = std::lround(sizeOf(pattern.count, 0));
+        for (long k = 1; k < count; ++k)
+        {
+            const Drawing::Loop copy = Drawing::turned(
+                loop, point(pattern.centre),
+                2.0 * std::numbers::pi * static_cast<double>(k) / static_cast<double>(count));
+            all.insert(all.end(), copy.begin(), copy.end());
+        }
+    }
+    return all;
+}
+
+DrawnCurve Sketch::drawn(CurveId id, bool forward) const
+{
+    const SketchCurve& c = curve(id);
+    DrawnCurve result{point(forward ? c.start : c.end), point(forward ? c.end : c.start),
+                      Eigen::Vector2d(0.0, 0.0), 0.0, c.side};
+    if (c.kind == CurveKind::ARC)
+    {
+        result.centre = point(c.centre);
+        result.angle  = (forward ? 1.0 : -1.0)
+                       * arcAngle(result.centre, point(c.start), point(c.end));
+    }
+    return result;
+}
+
+void Sketch::setPattern(CurveId id, PointId centre, const std::string& count)
+{
+    if (!m_curves.contains(id) || !m_points.contains(centre))
+        refuse("copies need an outline and a point to go around");
+    const Sketch before = *this;
+    const std::set<CurveId> outline = outlineOf(id);  // which has one pattern at most
     std::erase_if(m_patterns, [&](const SketchPattern& p) { return outline.contains(p.curve); });
     m_patterns.push_back({id, centre, count});
     try
@@ -779,15 +1129,7 @@ Drawing Sketch::drawing() const
             {
                 const SketchCurve& c       = curve(id);
                 const bool         forward = c.start == tip;
-                DrawnCurve         drawn{point(tip), point(forward ? c.end : c.start),
-                                 Eigen::Vector2d(0.0, 0.0), 0.0, c.side};
-                if (c.kind == CurveKind::ARC)
-                {
-                    drawn.centre = point(c.centre);
-                    drawn.angle  = (forward ? 1.0 : -1.0)
-                                  * arcAngle(drawn.centre, point(c.start), point(c.end));
-                }
-                loop.push_back(drawn);
+                loop.push_back(drawn(id, forward));
                 tip = forward ? c.end : c.start;
             }
         }
@@ -809,6 +1151,81 @@ Drawing Sketch::drawing() const
         return std::abs(Drawing::area(loop));
     });
     return Drawing(loops.front(), {std::next(loops.begin()), loops.end()});
+}
+
+Sketch Sketch::from(const Drawing& drawing)
+{
+    constexpr double SMOOTH = 1e-6;
+    Sketch           sketch;
+    const auto side = [](const std::string& name) {
+        std::string fit = name;
+        std::ranges::replace_if(
+            fit, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) == 0 && c != '-'; }, '_');
+        return fit.empty() ? std::string("wall") : fit;
+    };
+    std::vector<Drawing::Loop> loops{drawing.outline()};
+    loops.insert(loops.end(), drawing.holes().begin(), drawing.holes().end());
+    for (const Drawing::Loop& loop : loops)
+    {
+        double     size = 0.0;
+        const bool round = std::ranges::all_of(loop, [&](const DrawnCurve& c) {
+            size = std::max(size, (c.end - c.start).norm());
+            return std::abs(c.angle) > 0.0 && c.patch == loop.front().patch
+                   && (c.centre - loop.front().centre).norm() < SMOOTH * (c.start - c.centre).norm();
+        });
+        if (round)
+        {
+            const PointId centre = loop.front().centre.norm() < SMOOTH * size
+                                       ? ORIGIN
+                                       : sketch.addPoint(loop.front().centre);
+            sketch.addCircle(centre, (loop.front().start - loop.front().centre).norm(),
+                             side(loop.front().patch));
+            continue;
+        }
+        std::vector<PointId> corners;
+        for (const DrawnCurve& c : loop)
+            corners.push_back(sketch.addPoint(c.start));
+        std::vector<CurveId> drawn;
+        for (std::size_t k = 0; k < loop.size(); ++k)
+        {
+            const DrawnCurve& c = loop[k];
+            const PointId start = corners[k], end = corners[(k + 1) % corners.size()];
+            const CurveId id{sketch.m_nextCurve++};
+            drawn.push_back(id);
+            SketchCurve& made = sketch.m_curves[id];
+            made.side         = side(c.patch);
+            made.start        = c.angle < 0.0 ? end : start;
+            made.end          = c.angle < 0.0 ? start : end;
+            const Eigen::Vector2d d = c.end - c.start;
+            if (std::abs(c.angle) > 0.0)
+            {
+                made.kind   = CurveKind::ARC;
+                made.centre = sketch.addPoint(c.centre);
+            }
+            else if (std::abs(d.y()) < SMOOTH * d.norm() || std::abs(d.x()) < SMOOTH * d.norm())
+                sketch.m_rules[RuleId{sketch.m_nextRule++}] = {
+                    .kind = std::abs(d.y()) < std::abs(d.x()) ? RuleKind::HORIZONTAL : RuleKind::VERTICAL,
+                    .curves = {id}};
+        }
+        // The direction in which a curve leaves its start or reaches its end.
+        const auto heading = [](const DrawnCurve& c, bool atEnd) -> Eigen::Vector2d {
+            if (!(std::abs(c.angle) > 0.0))
+                return (c.end - c.start).normalized();
+            const Eigen::Vector2d out = (atEnd ? c.end : c.start) - c.centre;
+            return (c.angle > 0.0 ? 1.0 : -1.0) * Eigen::Vector2d(-out.y(), out.x()).normalized();
+        };
+        for (std::size_t k = 0; k < loop.size(); ++k)
+        {
+            const std::size_t next = (k + 1) % loop.size();
+            if ((std::abs(loop[k].angle) > 0.0 || std::abs(loop[next].angle) > 0.0)
+                && (heading(loop[k], true) - heading(loop[next], false)).norm() < SMOOTH)
+                sketch.m_rules[RuleId{sketch.m_nextRule++}] = {.kind   = RuleKind::TANGENT,
+                                                               .curves = {drawn[k], drawn[next]}};
+        }
+    }
+    if (!SketchSolver(sketch).holds() && !SketchSolver(sketch).solve())
+        sketch.m_rules.clear();  // the shape matters more than the rules guessed from it
+    return sketch;
 }
 
 bool Sketch::isSketch(const std::filesystem::path& file) { return file.extension() == ".sketch"; }
@@ -843,10 +1260,14 @@ void Sketch::write(std::ostream& out) const
             out << ' ' << p(point);
         for (const CurveId curve : rule.curves)
             out << ' ' << c(curve);
+        if (rule.turned)
+            out << " turned";
         if (rule.reference)
             out << " reference";
         else if (rule.isDimension())
             out << " = " << rule.size;
+        if (rule.label)
+            out << std::format(" @ {} {}", rule.label->x(), rule.label->y());
         out << '\n';
     }
     for (const SketchPattern& pattern : m_patterns)
@@ -884,7 +1305,17 @@ Sketch Sketch::read(std::istream& in)
             refuse("'" + word + "' is not a number");
         return sign == 1 ? -value : value;
     };
-    const auto statement = [&](const std::string& words) {
+    const auto statement = [&](std::string words) {
+        std::optional<Eigen::Vector2d> label;
+        if (const std::size_t mark = words.find('@'); mark != std::string::npos)
+        {
+            std::istringstream             fields(words.substr(mark + 1));
+            const std::vector<std::string> w{std::istream_iterator<std::string>(fields), {}};
+            if (w.size() != 2 || !words.starts_with("size"))
+                refuse("'@' goes with a size and needs two numbers");
+            label = Eigen::Vector2d(coordinate(w[0]), coordinate(w[1]));
+            words.erase(mark);
+        }
         const std::size_t  equals = words.find('=');
         std::istringstream fields(words.substr(0, equals));
         const std::vector<std::string> w{std::istream_iterator<std::string>(fields), {}};
@@ -949,7 +1380,7 @@ Sketch Sketch::read(std::istream& in)
         else if (w[0] == "rule" || w[0] == "size")
         {
             std::size_t k = w[0] == "size" ? 2 : 1;
-            count(k + 2, k + 5);
+            count(k + 2, k + 6);
             const auto name = std::ranges::find(RULE_NAMES, w[k], &decltype(RULE_NAMES)::value_type::second);
             SketchRule rule;
             if (name == RULE_NAMES.end())
@@ -963,12 +1394,15 @@ Sketch Sketch::read(std::istream& in)
             {
                 if (w[k] == "reference")
                     rule.reference = rule.isDimension();
+                else if (w[k] == "turned")
+                    rule.turned = rule.kind == RuleKind::ANGLE;
                 else if (w[k][0] == 'p')
                     rule.points.push_back(place(k));
                 else
                     rule.curves.push_back(CurveId{id(w[k], 'c')});
             }
-            rule.size = size;
+            rule.size  = size;
+            rule.label = label;
             sketch.check(rule);
             if (rule.kind == RuleKind::FIXED)
                 rule.place = sketch.point(rule.points[0]);
