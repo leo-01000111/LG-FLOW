@@ -281,15 +281,17 @@ and a tutorial.
 | 1. Geometry and mesh | Channel with a step, regular mesh, thin cells at the walls | Done: `cases/step`. A rectangle may touch the sides. Still open: sides that are split into parts | S |
 | 2. Laminar step | Water at Re = 230, first against second order on two meshes, compared with measurements | Done: friction along a wall, measured points from a file, zooming in on a long channel, `docs/tutorials/step.md` | done |
 | 3. Turbulent pipe expansion | Re = 200 000, k-epsilon, with wall functions and without | Done: `cases/expansion`. Pipes (axisymmetric flow), k-epsilon, wall functions or two layers at walls, inlet profiles from a file. The eddy is 2 to 7 % longer than measured. [Tutorial](docs/tutorials/expansion.md) | done |
-| 4. Delta wing with a fan | 3D, half a wing at 30 degrees in a wind tunnel, fan as a pressure jump | Surfaces without thickness, a face with a pressure jump, finer cells inside a sphere or a box | L |
+| 4. Delta wing with a fan | 3D, half a wing at 30 degrees in a wind tunnel, fan as a pressure jump | Done: `cases/delta_wing`. Walls without thickness, fans as a pressure jump, finer cells inside a sphere or a box. The lift of a slender delta wing is within 6 % of the measured one. [Tutorial](docs/tutorials/delta_wing.md) | done |
 | 5. Nozzle | Air at up to supersonic speed, k-omega SST, mesh that refines itself | Compressible flow, refining where the solution needs it | L+ |
 | 6. Radial fan | 2D, 11 blades, 300 rad/s, steady | Done: `cases/fan`, drawings with any number of holes, a rotating frame, pressures at inlets and outlets. The slip factor of the wheel matches Stanitz and Wiesner. [Tutorial](docs/tutorials/fan.md) | L |
 
 - [x] **Tutorial for the radial fan.** `#lab-6-tutorial` From the drawing to the flow rate. **S**
 - [x] **Turbulent pipe expansion.** `#lab-3` Axisymmetric flow, k-epsilon, wall functions, inlet
       profiles from a file. **L**
-- [ ] **Delta wing with a fan.** `#lab-4` Surfaces without thickness, a pressure jump, finer cells
+- [x] **Delta wing with a fan.** `#lab-4` Surfaces without thickness, a pressure jump, finer cells
       inside a sphere or a box. **L**
+- [ ] **More for thin walls and fans.** `#thin-walls` Thin cells on them, a solid in the same box, both in
+      2D drawings, and a fan curve in place of one pressure. **M**
 - [ ] **Nozzle.** `#lab-5` Compressible flow, a mesh that refines itself. **L+**
 
 - The course has no numbers to match for labs 4 and 6. They need another reference, or the same

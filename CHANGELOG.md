@@ -20,6 +20,9 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.9.0.
 - The k-epsilon model, with wall functions or two layers at walls, and k in the result file.
 - Inlet profiles from a file (`bc.NAME.profile`), also those of Fluent.
 - `cases/expansion`, a pipe that widens suddenly, with a tutorial.
+- Walls without thickness and fans in 3D (`sheet.K.*`), placed from drawings, with finer cells on them
+  and inside boxes and spheres.
+- `cases/delta_wing`, half a delta wing with a fan, with a tutorial.
 - Pressure inlets, and a given pressure at outlets.
 - `cases/step`, water over a step, with a tutorial. A rectangle may touch the sides of the domain.
 - Friction along a wall and measured points from a file on the section plot, k and the velocity along

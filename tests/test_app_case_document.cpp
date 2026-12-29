@@ -657,6 +657,7 @@ TEST(CaseDocument, Sheets_DeltaWing_AreSidesThatCanBeFans)
     EXPECT_TRUE(document.problems().empty());
     EXPECT_TRUE(document.hasFreeMesh());
     EXPECT_TRUE(document.value("=cells").startsWith("about "));
+    EXPECT_TRUE(document.value("=cells").endsWith(",000"));
     EXPECT_TRUE(shown("bc.fan.pressure_jump"));
     EXPECT_FALSE(shown("bc.fan.value_x"));
     EXPECT_FALSE(shown("bc.wing.pressure_jump"));

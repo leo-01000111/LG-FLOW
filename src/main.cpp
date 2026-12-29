@@ -37,7 +37,7 @@ void reportYPlus(double yPlus, bool wallFunctions)
             Logger::get().warn("Wall functions need a y+ from 30 to 300");
     }
     else if (yPlus > 2.0)
-        Logger::get().warn("y+ should be about 1 or less; make mesh.wall_cell smaller");
+        Logger::get().warn("y+ should be about 1 or less; the friction is rough");
 }
 
 /** @brief Logs what flows through the open sides, which is a result where a pressure is given. */

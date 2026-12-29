@@ -1,0 +1,7 @@
+# Half a delta wing seen from above: 1 m long, 0.25 m from the middle to the tip, aspect ratio 1.
+# The origin is the middle of its root.
+outline
+from -0.5 0
+line 0.5 0 root
+line 0.5 0.25 trailing
+line -0.5 0 leading

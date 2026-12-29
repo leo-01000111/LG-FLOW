@@ -1331,7 +1331,11 @@ QString CaseDocument::derived(const QString& key) const
     {
         try
         {
-            return "about " + QLocale::c().toString(expectedSheetCells(toConfig()), 'g', 2);
+            // Two digits are all the estimate is good for.
+            const double cells = expectedSheetCells(toConfig());
+            const double unit  = std::pow(10.0, std::floor(std::log10(std::max(cells, 1.0))) - 1.0);
+            const auto   round = static_cast<qlonglong>(std::round(cells / unit) * unit);
+            return "about " + QLocale(QLocale::English).toString(round);
         }
         catch (const std::exception&)
         {

@@ -1908,3 +1908,24 @@ Rules:
     (0.87).
   - Turbulent pipe at Re = 100 000: friction factor within 5 % of Prandtl's 0.0180.
   - Expansion: eddy of 0.344 m with wall functions and 0.342 m with two layers, measured 0.331 m.
+
+## 2026-12-29 (Europe/Warsaw) - Thin walls and fans in 3D
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `sheet.K.*` places drawings in a 3D box as walls without thickness or as fans. Their nodes are doubled
+    at walls, so the cells on the two sides share none.
+  - A fan is a pressure jump on faces inside the flow. It enters the face pressures, the Rhie-Chow
+    fluxes and the pressure gradient, so a fan across a channel adds pressure and changes nothing else.
+  - `mesh.region.K` works in 3D with sheets, as boxes and spheres.
+  - The app has an entry for each surface, draws them, and lists the flow through a fan.
+  - `cases/delta_wing` and a tutorial.
+- Notes:
+  - No thin cells on the surfaces, and no solid in the same box yet.
+  - The turbulence models need a wall, so a fan alone in open air runs laminar.
+- Validation:
+  - A fan across a channel gives the exact pressure step. The force on a plate with a hole equals the
+    momentum balance within 2 %.
+  - Delta wing of aspect ratio 1 at 20 degrees: lift coefficient 0.694 and 0.747 on two meshes, measured
+    0.71 (Tosti, in Polhamus, NASA TN D-3767).
+  - Fan alone in air at 10 m/s, 200 Pa: 15.73 m/s through the disc, theory 15.41 m/s.

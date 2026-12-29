@@ -362,6 +362,26 @@ The columns are `y` or `x`, then `speed` (straight into the domain) or `u` and `
 k-epsilon model `k` and `epsilon` if they are known. Between the points the values are linear. Fluent
 profile files (`.prof`) with one profile work too. `cases/expansion` is an example.
 
+### Thin walls and fans
+
+In a 3D box, drawings can stand as surfaces without thickness: walls such as a wing or a sail, or
+fans. Up to six, `sheet.1` to `sheet.6`. They may cross each other and touch the sides of the box. This
+needs Gmsh, and does not work together with `shape.type` or `mesh.wall_cell` yet.
+
+| Key | Default | Description |
+|---|---|---|
+| `sheet.K.file` | none | A drawing (`.draw`) or a sketch (`.sketch`), beside the case |
+| `sheet.K.name` | `sheetK` | Name of its side, for `bc.NAME.*` |
+| `sheet.K.plane` | `xy` | `xy`, `xz` or `yz`: the directions of the two axes of the drawing before it is turned |
+| `sheet.K.x`, `.y`, `.z` | `0` | Where the origin of the drawing goes [m] |
+| `sheet.K.angle_x`, `.angle_y`, `.angle` | `0` | Turns it about x, then y, then z, around its origin [°] |
+| `sheet.K.cell` | a 20th of its length | Size of the cells on it [m], if smaller than those of the box |
+| `bc.NAME.type` | `WALL` | `WALL` or `FAN` |
+| `bc.NAME.pressure_jump` | `0` | By how much the pressure behind the fan is above that in front of it [Pa]. Before it is turned, the fan blows towards the positive axis across it |
+
+`lgflow` reports the flow through each fan, its thrust and its power. `cases/delta_wing` has a wing and
+a fan, with a [tutorial](docs/tutorials/delta_wing.md).
+
 ### Drawings
 
 `mesh.file` also takes a drawing, a text file that ends in `.draw`, and meshes it with triangles
@@ -448,9 +468,9 @@ is kept. Mesh files from Gmsh cannot be opened this way.
 |---|---|---|
 | `mesh.cell` | a 40th of the drawing | Size of the cells [m] |
 | `mesh.cell.NAME` | `mesh.cell` | Size of the cells along the side NAME [m], if smaller. They grow back to the normal size away from it |
-| `mesh.region.K.shape` | `none` | `box` or `circle` for a region with finer cells. K goes from 1 to 4 |
-| `mesh.region.K.x`, `.y` | middle of the drawing | Centre of the region [m] |
-| `mesh.region.K.width`, `.height`, `.radius` | half the width and height, a quarter of the smaller one | Size of a box or circle [m]. It may reach out of the domain |
+| `mesh.region.K.shape` | `none` | `box`, or `circle` in 2D and `sphere` in 3D, for a region with finer cells. K goes from 1 to 4. In 3D only together with [thin walls and fans](#thin-walls-and-fans) |
+| `mesh.region.K.x`, `.y`, `.z` | middle of the domain | Centre of the region [m]; `z` in 3D |
+| `mesh.region.K.width`, `.height`, `.depth`, `.radius` | half the domain, a quarter of its smallest size | Size of a box, circle or sphere [m]. It may reach out of the domain |
 | `mesh.region.K.cell` | half of `mesh.cell` | Size of the cells in it [m] |
 | `rotor.cell` | `mesh.cell` | Size of the cells in the rotor zone, whose circles the mesh follows [m] |
 | `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]; 0 for no thin cells |
@@ -945,6 +965,26 @@ of the sphere. CTest `Sphere`, slow, runs the coarse one, which is `cases/sphere
 | 65 494 | 1.109 | 1.6 % |
 | Schiller and Naumann | 1.092 | |
 
+### Thin walls and fans, 3D
+
+A flat delta wing of aspect ratio 1 at 20 degrees, half of it in a box with slip walls, Re = 1e6 on
+its length, Spalart-Allmaras. The lift comes to a large part from the vortices above its sharp front edges.
+Measured by Tosti (1947) and read from fig. 12 of Polhamus, NASA TN D-3767 (1966). His formula is
+eq. 15 there. CTest `DeltaWing`, slow, runs the coarse mesh.
+
+| | Cells | Lift coefficient |
+|---|---|---|
+| Cells of 0.03 on the wing | 37 923 | 0.694 |
+| Cells of 0.02 | 79 739 | 0.747 |
+| Measured | | 0.71 |
+| Formula of Polhamus | | 0.74 |
+
+The two meshes are 8 % apart, so the lift still depends on the cells. At 15 degrees the finer one
+gives 0.527, where 0.49 was measured.
+
+A fan alone in air at 10 m/s with a pressure rise of 200 Pa: the mean speed through it is 15.73 m/s, and
+actuator disc theory gives 15.41 m/s. The same CTest runs it.
+
 ## Desktop app (`lgflow_app`)
 
 `lgflow_app` is the Qt 6 app. It opens the cases under `cases/` or any other case file,
@@ -1071,6 +1111,7 @@ unstructured solver or the turbulence cases.
 | `cases/step/case.cfg` | unstructured | Water over a step of 1 cm in a channel, Re = 230 on the step height. [Tutorial](docs/tutorials/step.md) |
 | `cases/expansion/case.cfg`, `case_walls.cfg` | unstructured, needs Gmsh | Turbulent water flow through a pipe that widens suddenly, with wall functions or resolved walls. [Tutorial](docs/tutorials/expansion.md) |
 | `cases/fan/case.cfg` | unstructured, needs Gmsh | A radial fan with 11 blades at 300 rad/s, 12.0 to 12.5 m²/s per metre of depth. [Tutorial](docs/tutorials/fan.md) |
+| `cases/delta_wing/case.cfg` | unstructured, 3D, needs Gmsh | Half a delta wing at 30 degrees in a wind tunnel, with a fan. [Tutorial](docs/tutorials/delta_wing.md) |
 | `cases/heated_cavity/case_ra1e5.cfg` | unstructured | Air in a box with a warm and a cold side wall, Ra = 1e5. 1.179 W/m on 60 x 60 cells, reference 1.169 W/m |
 | `cases/heated_block/case.cfg` | unstructured | Air cooling an aluminium block that makes 5 W per metre of depth, Re = 100 |
 | `cases/channel_unstruct/case.cfg` | unstructured | Channel on the Gmsh mesh `cases/channel_unstruct/channel.msh`, patches `inlet`, `outlet`, `wall_bottom`, `wall_top` |
