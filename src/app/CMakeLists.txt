@@ -31,6 +31,7 @@ add_library(lgflow_app_core STATIC
     core/SettingsTable.cpp
     core/SettingsTable.hpp
     core/SolverWorker.cpp
+    core/CaseSketch.cpp
     core/NewCase.cpp
     core/NewCase.hpp
     core/SketchEditor.cpp

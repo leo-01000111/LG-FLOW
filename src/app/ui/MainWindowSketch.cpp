@@ -1,4 +1,5 @@
 // The sketch editor: opening the shape of the case in it, and taking what was drawn.
+#include "core/CaseSketch.hpp"
 #include "ui/BottomPane.hpp"
 #include "ui/CentrePane.hpp"
 #include "ui/MainWindow.hpp"
@@ -18,53 +19,6 @@
 #include <cmath>
 #include <sstream>
 #include <stdexcept>
-
-namespace
-{
-constexpr std::size_t MOST_CORNERS = 80;  ///< Of an outline that is still handy to edit.
-
-/// The rectangle of a case without a mesh file, with its sides and its shape.
-Sketch sketchOf(const CaseDocument& document)
-{
-    using Kind = SketchRule::Kind;
-    Sketch       s;
-    const double width = document.width(), height = document.height();
-    const auto   text  = [](double size) { return QString::number(size, 'g', 10).toStdString(); };
-    const std::vector<CurveId> box = s.addRectangle({0.0, 0.0}, {width, height}, "wall");
-    for (const auto& [line, side] : {std::pair{0, "bottom"}, std::pair{1, "right"},
-                                     std::pair{2, "top"}, std::pair{3, "left"}})
-        s.setSide(box[static_cast<std::size_t>(line)], side);
-    static_cast<void>(s.join(Sketch::ORIGIN, s.curve(box[0]).start));
-    static_cast<void>(s.add({.kind = Kind::DISTANCE, .curves = {box[0]}, .name = "width", .size = text(width)}));
-    static_cast<void>(s.add({.kind = Kind::DISTANCE, .curves = {box[1]}, .name = "height", .size = text(height)}));
-    if (!document.hasShape())
-        return s;
-
-    if (document.value("shape.type").compare("circle", Qt::CaseInsensitive) == 0)
-    {
-        const double  size   = document.value("shape.width").toDouble();
-        const PointId centre = s.addPoint({document.value("shape.x").toDouble(),
-                                           document.value("shape.y").toDouble()});
-        const CurveId circle = s.addCircle(centre, 0.5 * size, "shape");
-        static_cast<void>(s.add({.kind = Kind::DIAMETER, .curves = {circle}, .name = "diameter", .size = text(size)}));
-        for (const Kind kind : {Kind::DISTANCE_X, Kind::DISTANCE_Y})
-            static_cast<void>(s.add({.kind = kind, .points = {Sketch::ORIGIN, centre}}));
-        return s;
-    }
-    const std::vector<Eigen::Vector2d> outline = document.shapeOutline();
-    if (outline.size() < 3)
-        throw std::invalid_argument("the shape of this case is not complete");
-    if (outline.size() > MOST_CORNERS)
-        throw std::invalid_argument("the outline of its shape has " + std::to_string(outline.size())
-                                    + " points, which is too many to edit here");
-    std::vector<PointId> corners;
-    for (const Eigen::Vector2d& p : outline)
-        corners.push_back(s.addPoint(p));
-    for (std::size_t k = 0; k < corners.size(); ++k)
-        static_cast<void>(s.addLine(corners[k], corners[(k + 1) % corners.size()], "shape"));
-    return s;
-}
-}  // namespace
 
 bool MainWindow::editSketch()
 {

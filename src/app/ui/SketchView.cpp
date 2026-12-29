@@ -193,8 +193,9 @@ void SketchView::fit()
     else
     {
         const double margin = std::min(MARGIN, 0.2 * std::min(width(), height()));
+        const double beside = std::min(1.5 * MARGIN, 0.2 * width());  // texts are wider than high
         m_centre = {all.center().x(), all.center().y()};
-        m_scale  = std::min((width() - 2.0 * margin) / all.width(),
+        m_scale  = std::min((width() - 2.0 * beside) / all.width(),
                             (height() - 2.0 * margin) / all.height());
     }
     m_scale = std::clamp(m_scale, 1e-3, 1e9);
