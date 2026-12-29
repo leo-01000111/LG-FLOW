@@ -42,6 +42,12 @@ QPainterPath SketchIcons::path(const QString& name)
     }
     else if (name == "sketch:rectangle")
         path.addRect(2, 4, 12, 8);
+    else if (name == "sketch:outline")
+    {
+        path.moveTo(14.5, 9.5);
+        path.cubicTo(9, 4.5, 1.5, 3.5, 1.5, 7.5);
+        path.cubicTo(1.5, 11, 8, 10.5, 14.5, 9.5);
+    }
     else if (name == "sketch:size")
     {
         line(2.5, 3, 2.5, 13);

@@ -606,3 +606,102 @@ TEST(Sketch, Drag_DetailedSketch_IsFastEnoughToFollowTheMouse)
     EXPECT_LT(time.count(), 2.0);  // generous: other tests and slow machines share the time
     std::cout << "one drag: " << 1e3 * time.count() << " ms\n";
 }
+
+namespace
+{
+/// An ellipse of 120 points, 2 long and 0.5 high, around (1, 0.5).
+std::vector<Eigen::Vector2d> ellipse()
+{
+    std::vector<Eigen::Vector2d> points;
+    for (int k = 0; k < 120; ++k)
+    {
+        const double angle = 2.0 * std::numbers::pi * k / 120;
+        points.emplace_back(1.0 + std::cos(angle), 0.5 + 0.25 * std::sin(angle));
+    }
+    return points;
+}
+}  // namespace
+
+TEST(Sketch, AddOutline_ManyPoints_MovesTurnsAndScalesAsOne)
+{
+    Sketch             s;
+    const CurveId      shape = s.addOutline(ellipse(), "wing");
+    const SketchCurve& c     = s.curve(shape);
+    EXPECT_NEAR((s.point(c.start) - Eigen::Vector2d(0.0, 0.5)).norm(), 0.0, 1e-12);
+    EXPECT_NEAR((s.point(c.end) - Eigen::Vector2d(2.0, 0.5)).norm(), 0.0, 1e-12);
+    EXPECT_EQ(s.freedom(), 4);
+    const double before = std::abs(Drawing::area(s.drawing().outline()));
+
+    ASSERT_EQ(add(s, Kind::FIXED, {c.start}, {}), SketchChange::DONE);
+    s.drag(c.end, {0.5, 2.0});
+    ASSERT_EQ(add(s, Kind::VERTICAL, {}, {shape}), SketchChange::DONE);
+    ASSERT_EQ(add(s, Kind::DISTANCE, {}, {shape}, "4", "chord"), SketchChange::DONE);
+    EXPECT_EQ(s.freedom(), 0);
+    const Drawing::Loop loop = s.drawing().outline();
+    ASSERT_EQ(loop.size(), 120u);
+    EXPECT_NEAR(std::abs(Drawing::area(loop)), 4.0 * before, 1e-9);
+    for (const DrawnCurve& piece : loop)
+    {
+        // An upright ellipse, 4 high and 1 wide.
+        const Eigen::Vector2d p = piece.start - 0.5 * (s.point(c.start) + s.point(c.end));
+        EXPECT_NEAR(std::pow(p.x() / 0.5, 2) + std::pow(p.y() / 2.0, 2), 1.0, 1e-9);
+        EXPECT_EQ(piece.patch, "wing");
+    }
+}
+
+TEST(Sketch, AddOutline_WriteRead_IsTheSame)
+{
+    Sketch        s;
+    const CurveId shape = s.addOutline(ellipse(), "wing");
+    s.setPattern(shape, Sketch::ORIGIN, "3");
+    const Sketch again = parse(text(s));
+    EXPECT_EQ(text(again), text(s));
+    EXPECT_EQ(again.drawing().holes().size(), 2u);
+    for (const char* wrong : {"sketch 1\ncorner 0 0", "sketch 1\npoint p1 1 0\nshape c1 p0 p1 wall\ncorner 0 1",
+                              "sketch 1\npoint p1 1 0\nline c1 p0 p1 wall\ncorner 0 1"})
+        EXPECT_FALSE(complaint([&] { static_cast<void>(parse(wrong)); }).empty()) << wrong;
+}
+
+TEST(Sketch, AddOutline_RulesThatNeedAnEdge_AreRefused)
+{
+    Sketch        s;
+    const CurveId shape = s.addOutline(ellipse(), "wing");
+    const PointId p     = s.addPoint({3.0, 3.0});
+    const CurveId line  = s.addLine(Sketch::ORIGIN, p, "wall");
+    EXPECT_FALSE(s.fits({.kind = Kind::ON_CURVE, .points = {p}, .curves = {shape}}));
+    EXPECT_FALSE(s.fits({.kind = Kind::TANGENT, .curves = {line, shape}}));
+    EXPECT_FALSE(s.fits({.kind = Kind::RADIUS, .curves = {shape}}));
+    EXPECT_TRUE(s.fits({.kind = Kind::ANGLE, .curves = {shape, line}}));
+    EXPECT_TRUE(s.fits({.kind = Kind::EQUAL, .curves = {shape, line}}));
+    EXPECT_FALSE(complaint([&] { static_cast<void>(s.trim(shape, {1.0, 0.75})); }).empty());
+    EXPECT_FALSE(complaint([&] { s.addOutline({{0.0, 0.0}, {0.0, 0.0}, {0.0, 0.0}}, "w"); }).empty());
+}
+
+TEST(Sketch, Mirror_Outline_IsTheOtherWayUp)
+{
+    // A triangle whose mirror image cannot be turned into it.
+    Sketch        s;
+    const CurveId shape = s.addOutline({{0.0, 1.0}, {4.0, 1.0}, {1.0, 2.0}}, "wall");
+    const CurveId axis  = s.addLine(Sketch::ORIGIN, s.addPoint({5.0, 0.0}), "wall");
+    s.setConstruction(axis, true);
+    ASSERT_EQ(s.mirror({shape}, axis), SketchChange::DONE);
+    double low = 0.0;
+    for (const DrawnCurve& piece : s.loopOf(s.curves().rbegin()->first))
+        if (piece.start.y() < low)
+        {
+            low = piece.start.y();
+            EXPECT_TRUE(piece.start.y() > -1.5 || std::abs(piece.start.x() - 1.0) < 1e-9);
+        }
+    EXPECT_NEAR(low, -2.0, 1e-9);
+}
+
+TEST(Sketch, From_DrawingWithALongLoop_MakesItOnePiece)
+{
+    Sketch s;
+    s.addRectangle({-1.0, -1.0}, {4.0, 3.0}, "box");
+    s.addOutline(ellipse(), "wing");
+    const Sketch again = Sketch::from(s.drawing());
+    EXPECT_EQ(again.curves().size(), 5u);
+    EXPECT_NEAR(std::abs(Drawing::area(again.drawing().holes().at(0))),
+                std::abs(Drawing::area(s.drawing().holes().at(0))), 1e-9);
+}

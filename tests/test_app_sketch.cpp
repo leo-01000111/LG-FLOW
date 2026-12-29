@@ -2,6 +2,7 @@
 #include "AppWindowHelpers.hpp"
 #include "ui/FlowView.hpp"
 #include "ui/MainWindow.hpp"
+#include "ui/SketchPane.hpp"
 #include "ui/SketchView.hpp"
 
 #include <QComboBox>
@@ -588,4 +589,58 @@ TEST(SketchTutorial, Fan_DrawnFromNothing_IsTheShippedOne)
     runSteps(*d.window, 2);
     EXPECT_FALSE(d.window->isRunning());
     EXPECT_EQ(d.window->stage(), Stage::SOLVE);
+}
+
+TEST(SketchEditing, OutlineFromAFile_DraggedByItsEnd_TurnsAndGetsAChord)
+{
+    Drawing2D d;
+    auto*     pane = d.window->findChild<SketchPane*>();
+    ASSERT_NE(pane, nullptr);
+    pane->insertOutline(QString(LGFLOW_SOURCE_DIR) + "/README.md");
+    EXPECT_TRUE(d.sketch().curves().empty());
+    pane->insertOutline(QString(LGFLOW_SOURCE_DIR) + "/cases/airfoil/naca0012.txt");
+    ASSERT_EQ(d.sketch().curves().size(), 1u);
+    const CurveId     id   = d.sketch().curves().begin()->first;
+    const SketchCurve wing = d.sketch().curve(id);
+    ASSERT_EQ(wing.kind, SketchCurve::Kind::OUTLINE);
+    EXPECT_TRUE(d.window->sketch().isSelected(id));
+    d.view->fit();
+
+    // By its edge it moves, by an end it turns.
+    const Vector2d nose = d.sketch().point(wing.start), tail = d.sketch().point(wing.end);
+    const Vector2d top  = nose + Vector2d(0.3, 0.06);
+    d.drag(top.x(), top.y(), top.x(), top.y() + 0.2);
+    EXPECT_NEAR((d.sketch().point(wing.start) - nose - Vector2d(0.0, 0.2)).norm(), 0.0, 0.01);
+    EXPECT_NEAR((d.sketch().point(wing.end) - tail - Vector2d(0.0, 0.2)).norm(), 0.0, 0.01);
+    const Vector2d now = d.sketch().point(wing.end);
+    d.drag(now.x(), now.y(), now.x(), now.y() - 0.3);
+    EXPECT_LT(d.sketch().point(wing.end).y(), d.sketch().point(wing.start).y() - 0.2);
+
+    // The size tool measures its chord.
+    QTest::keyClick(d.view, Qt::Key_D);
+    const Vector2d a = d.sketch().point(wing.start), b = d.sketch().point(wing.end);
+    const Vector2d along = (b - a).normalized(), across(-along.y(), along.x());
+    const Vector2d on = a + 0.3 * (b - a) + 0.06 * (b - a).norm() * across;
+    d.click(on.x(), on.y());
+    d.click(0.5 * (a + b).x(), 0.5 * (a + b).y() + 0.3);
+    ASSERT_EQ(d.sketch().rules().size(), 1u);
+    EXPECT_TRUE(d.sketch().rules().begin()->second.isDimension());
+}
+
+TEST(SketchEditing, Airfoil_SavedAsSketch_KeepsItsFineCells)
+{
+    QTemporaryDir folder;
+    ASSERT_TRUE(folder.isValid());
+    auto window = openWindow();
+    ASSERT_TRUE(window->openCase(casesRoot() + "/airfoil/case.cfg"));
+    ASSERT_TRUE(window->editSketch());
+    ASSERT_TRUE(window->finishSketch(folder.filePath("wing.sketch")));
+    window->setStage(Stage::GEOMETRY);
+    window->selectObject("mesh");
+    const auto number = [&window](const char* key) {
+        const auto* field = window->findChild<QLineEdit*>(key);
+        return field ? field->text().toDouble() : 0.0;
+    };
+    EXPECT_NEAR(number("mesh.cell"), 0.15, 1e-6);
+    EXPECT_NEAR(number("mesh.cell.shape"), 0.0125, 1e-6);
 }

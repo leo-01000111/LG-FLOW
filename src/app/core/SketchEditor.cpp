@@ -166,7 +166,7 @@ void SketchEditor::removeSelected()
             std::vector<CurveId> ending;
             for (const auto& [curve, c] : sketch.curves())
                 if ((c.kind != SketchCurve::Kind::CIRCLE && (c.start == id || c.end == id))
-                    || (c.kind != SketchCurve::Kind::LINE && c.centre == id))
+                    || (c.isRound() && c.centre == id))
                     ending.push_back(curve);
             for (const CurveId curve : ending)
                 sketch.remove(curve);
@@ -348,6 +348,14 @@ std::vector<std::pair<QString, int>> SketchEditor::sides() const
     return result;
 }
 
+std::vector<std::pair<QString, QString>> SketchEditor::sideNames() const
+{
+    std::vector<std::pair<QString, QString>> result;
+    for (const auto& [first, now] : m_now.names)
+        result.emplace_back(QString::fromStdString(first), QString::fromStdString(now));
+    return result;
+}
+
 std::vector<std::pair<QString, QString>> SketchEditor::renamedSides() const
 {
     std::vector<std::pair<QString, QString>> result;
@@ -369,7 +377,7 @@ void SketchEditor::refresh()
 
     std::map<PointId, int> meeting;
     for (const auto& [id, c] : s.curves())
-        if (!c.construction && c.kind != SketchCurve::Kind::CIRCLE)
+        if (!c.construction && !c.isClosed())
         {
             ++meeting[c.start];
             ++meeting[c.end];

@@ -23,14 +23,17 @@ enum class RuleId : int
 {
 };
 
-/** @brief A line, arc or circle between points of a sketch. */
+/** @brief A line, arc, circle or outline between points of a sketch. */
 struct SketchCurve
 {
     enum class Kind
     {
         LINE,
-        ARC,    ///< Counter-clockwise from start to end.
-        CIRCLE  ///< Only has a centre and a radius.
+        ARC,     ///< Counter-clockwise from start to end.
+        CIRCLE,  ///< Only has a centre and a radius.
+        /// Closed, through many corners, such as an airfoil. Start and end carry it: it moves, turns
+        /// and scales with them.
+        OUTLINE
     };
 
     Kind        kind{Kind::LINE};
@@ -40,6 +43,15 @@ struct SketchCurve
     double      radius{0.0};          ///< Of a circle [m].
     std::string side{};               ///< Name of the patch it belongs to.
     bool        construction{false};  ///< Only helps to draw; not an edge of the fluid.
+    /// Of an OUTLINE: its corners, where (0, 0) is the start and (1, 0) the end.
+    std::vector<Eigen::Vector2d> corners{};
+
+    /** @brief True if it goes straight from its start to its end, or stands on such a line. */
+    [[nodiscard]] bool hasDirection() const { return kind == Kind::LINE || kind == Kind::OUTLINE; }
+    /** @brief True if it has a centre and a radius. */
+    [[nodiscard]] bool isRound() const { return kind == Kind::ARC || kind == Kind::CIRCLE; }
+    /** @brief True if it is closed without other curves. */
+    [[nodiscard]] bool isClosed() const { return kind == Kind::CIRCLE || kind == Kind::OUTLINE; }
 };
 
 /** @brief Something that stays true while the sketch changes: a constraint or a dimension. */
@@ -47,7 +59,8 @@ struct SketchRule
 {
     enum class Kind
     {
-        HORIZONTAL,     ///< A line or two points.
+        HORIZONTAL,     ///< A line or two points. Here and below an outline can stand for the line
+                        ///< between its ends, where only the direction or the length matters.
         VERTICAL,       ///< A line or two points.
         PARALLEL,       ///< Two lines.
         PERPENDICULAR,  ///< Two lines.
@@ -112,6 +125,9 @@ class Sketch
 public:
     Sketch();
 
+    /** @brief Of a loop whose corners are still handy to edit one by one. */
+    static constexpr std::size_t MOST_CORNERS = 80;
+
     /** @brief The point (0, 0). */
     static constexpr PointId ORIGIN{0};
 
@@ -125,8 +141,10 @@ public:
     [[nodiscard]] const SketchCurve&     curve(CurveId id) const { return m_curves.at(id); }
     /** @brief Radius of an arc or a circle [m]. */
     [[nodiscard]] double radius(CurveId id) const;
-    /** @brief A curve as drawn from its start, or from its end. Not for circles. */
+    /** @brief A curve as drawn from its start, or from its end. Not for circles and outlines. */
     [[nodiscard]] DrawnCurve drawn(CurveId id, bool forward) const;
+    /** @brief A circle or an outline as drawn. */
+    [[nodiscard]] Drawing::Loop loopOf(CurveId id) const;
     /** @brief The size that a dimension has as drawn now [m or degrees]. */
     [[nodiscard]] double measure(const SketchRule& rule) const;
     /** @brief The size that a dimension asks for. @throws std::invalid_argument for a bad one. */
@@ -141,6 +159,11 @@ public:
     /** @brief Counter-clockwise. The end moves onto the circle through the start. */
     CurveId addArc(PointId centre, PointId start, PointId end, const std::string& side);
     CurveId addCircle(PointId centre, double radius, const std::string& side);
+    /**
+     * @brief A closed outline as one piece. The two corners that lie farthest apart become its ends,
+     *        the left one first, so an airfoil is held by its chord.
+     */
+    CurveId addOutline(const std::vector<Eigen::Vector2d>& corners, const std::string& side);
     /** @brief Two horizontal and two vertical lines; the first one is at the bottom. */
     std::vector<CurveId> addRectangle(const Eigen::Vector2d& corner,
                                       const Eigen::Vector2d& opposite, const std::string& side);
@@ -233,7 +256,8 @@ public:
 
     /**
      * @brief A sketch of an existing drawing. Lines that run straight across or up, and curves
-     *        that join smoothly, get rules that keep them so.
+     *        that join smoothly, get rules that keep them so. A loop of more than MOST_CORNERS
+     *        lines on one side becomes an outline in one piece.
      */
     [[nodiscard]] static Sketch from(const Drawing& drawing);
 

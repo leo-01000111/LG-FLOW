@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace
@@ -55,7 +56,7 @@ bool isPlainName(const std::string& name)
 bool uses(const SketchCurve& c, PointId id)
 {
     return (c.kind != Curve::CIRCLE && (c.start == id || c.end == id))
-           || (c.kind != Curve::LINE && c.centre == id);
+           || (c.isRound() && c.centre == id);
 }
 }  // namespace
 
@@ -164,7 +165,10 @@ QRectF SketchView::extent() const
     {
         if (c.kind != Curve::CIRCLE)
             take(s.point(c.start).cwiseMin(s.point(c.end)), s.point(c.start).cwiseMax(s.point(c.end)));
-        if (c.kind != Curve::LINE)
+        if (c.kind == Curve::OUTLINE)
+            for (const DrawnCurve& piece : s.loopOf(id))
+                take(piece.start, piece.start);
+        if (c.isRound())
         {
             const Vector2d r = Vector2d::Constant(s.radius(id));
             const Vector2d m = s.point(c.centre);
@@ -239,6 +243,35 @@ double SketchView::gridStep() const
     return 10.0 * power;
 }
 
+void SketchView::insertOutline(std::vector<Vector2d> corners)
+{
+    if (corners.empty())
+        return;
+    setTool(SketchTool::SELECT);
+    Vector2d low = corners.front(), high = low;
+    for (const Vector2d& p : corners)
+    {
+        low  = low.cwiseMin(p);
+        high = high.cwiseMax(p);
+    }
+    const double   step = gridStep();
+    const Vector2d to(step * std::round(m_centre.x() / step), step * std::round(m_centre.y() / step));
+    for (Vector2d& p : corners)
+        p += to - 0.5 * (low + high);
+    CurveId    id{};
+    const bool seen = pixels(high.x() - low.x()) < width() && pixels(high.y() - low.y()) < height()
+                      && pixels((high - low).maxCoeff()) > 4.0 * POINT_REACH;
+    if (!m_editor.change([&](Sketch& s) {
+            id = s.addOutline(corners, NEW_SIDE);
+            return SketchChange::DONE;
+        }))
+        return;
+    m_editor.select({.curves = {id}});
+    if (!seen)
+        fit();
+    emit hintChanged("Drag it to move it, or one of its ends to turn and scale it. D gives it a size");
+}
+
 Vector2d SketchView::middle() const
 {
     const QRectF all = extent();
@@ -273,6 +306,16 @@ QPainterPath SketchView::pathOf(CurveId id) const
         path.addEllipse(pixelOf(s.point(c.centre)), pixels(c.radius), pixels(c.radius));
         return path;
     }
+    if (c.kind == Curve::OUTLINE)
+    {
+        QPolygonF corners;
+        for (const DrawnCurve& piece : s.loopOf(id))
+            corners << pixelOf(piece.start);
+        QPainterPath path;
+        path.addPolygon(corners);
+        path.closeSubpath();
+        return path;
+    }
     return pathOf(s.drawn(id, true));
 }
 
@@ -280,10 +323,24 @@ Vector2d SketchView::nearestOn(CurveId id, const Vector2d& place) const
 {
     const Sketch&      s = m_editor.sketch();
     const SketchCurve& c = s.curve(id);
+    const auto onLine = [&place](const Vector2d& a, const Vector2d& b) -> Vector2d {
+        const Vector2d d = b - a;
+        const double   t = d.squaredNorm() > 0.0 ? (place - a).dot(d) / d.squaredNorm() : 0.0;
+        return a + std::clamp(t, 0.0, 1.0) * d;
+    };
     if (c.kind == Curve::LINE)
+        return onLine(s.point(c.start), s.point(c.end));
+    if (c.kind == Curve::OUTLINE)
     {
-        const Vector2d a = s.point(c.start), d = s.point(c.end) - a;
-        return a + std::clamp((place - a).dot(d) / d.squaredNorm(), 0.0, 1.0) * d;
+        Vector2d best  = s.point(c.start);
+        double   least = std::numeric_limits<double>::max();
+        for (const DrawnCurve& piece : s.loopOf(id))
+            if (const Vector2d p = onLine(piece.start, piece.end); (p - place).squaredNorm() < least)
+            {
+                least = (p - place).squaredNorm();
+                best  = p;
+            }
+        return best;
     }
     const Vector2d m   = s.point(c.centre);
     const Vector2d out = place - m;
@@ -360,7 +417,8 @@ SketchView::Snap SketchView::snapAt(const QPointF& pixel, const Snap* from) cons
                 && pixels((s.point(c.end) - s.point(c.start)).norm()) > 4.0 * POINT_REACH)
                 return {.place = half, .cursor = snap.cursor, .curve = id, .middle = true};
         }
-    if (const auto curve = curveAt(pixel))
+    // Nothing can be tied to the edge of an outline, only to its ends.
+    if (const auto curve = curveAt(pixel); curve && s.curve(*curve).kind != Curve::OUTLINE)
     {
         snap.curve = curve;
         snap.place = nearestOn(*curve, snap.place);
@@ -534,7 +592,7 @@ std::optional<DrawnCurve> SketchView::pendingArc(const Snap& through, CurveId* t
             continue;
         for (const auto& [id, c] : s.curves())
         {
-            if (c.construction || c.kind == Curve::CIRCLE || (c.start != *joint && c.end != *joint))
+            if (c.construction || c.isClosed() || (c.start != *joint && c.end != *joint))
                 continue;
             const Vector2d at = s.point(*joint), other = k == 0 ? b : a;
             const Vector2d d  = c.kind == Curve::LINE ? Vector2d(s.point(c.end) - s.point(c.start))
@@ -734,7 +792,7 @@ std::optional<SketchRule> SketchView::pendingSize(const QPointF& pixel) const
     };
     if (m_measured.isEmpty())
         return std::nullopt;
-    if (rule.points.empty() && rule.curves.size() == 1 && s.curve(rule.curves[0]).kind != Curve::LINE)
+    if (rule.points.empty() && rule.curves.size() == 1 && s.curve(rule.curves[0]).isRound())
         return fits(s.curve(rule.curves[0]).kind == Curve::CIRCLE ? Kind::DIAMETER : Kind::RADIUS)
                    ? std::optional(rule)
                    : std::nullopt;
@@ -745,8 +803,10 @@ std::optional<SketchRule> SketchView::pendingSize(const QPointF& pixel) const
         const auto along = [&](CurveId id) -> Vector2d {
             return (s.point(s.curve(id).end) - s.point(s.curve(id).start)).normalized();
         };
-        if (std::abs(cross(along(rule.curves[0]), along(rule.curves[1]))) < 1e-6)
-            rule.kind = Kind::DISTANCE;
+        if (std::abs(cross(along(rule.curves[0]), along(rule.curves[1]))) < 1e-6
+            && fits(Kind::DISTANCE))
+            return rule;
+        rule.kind = Kind::ANGLE;
         return rule;
     }
     if (!fits(Kind::DISTANCE))
@@ -903,7 +963,7 @@ void SketchView::mouseMoveEvent(QMouseEvent* event)
             m_dragging = true;
             m_dragFrom.clear();
             const Sketch& s = m_editor.sketch();
-            if (m_dragCurve && s.curve(*m_dragCurve).kind == Curve::LINE)
+            if (m_dragCurve && s.curve(*m_dragCurve).hasDirection())
                 for (const PointId id : {s.curve(*m_dragCurve).start, s.curve(*m_dragCurve).end})
                     m_dragFrom.emplace_back(id, s.point(id));
             if (m_dragPoint || m_dragCurve || m_dragSize)
@@ -1188,9 +1248,13 @@ SketchView::SizeShape SketchView::shapeOf(const SketchRule& rule, const QString&
         Vector2d u = s.point(a.end) - s.point(a.start), v = s.point(b.end) - s.point(b.start);
         const double   turn = cross(u, v);
         const Vector2d gap  = s.point(b.start) - s.point(a.start);
-        if (std::abs(turn) < 1e-9 * u.norm() * v.norm())
+        // The angle of an outline stands behind it, as its lines may meet far away.
+        const bool   behind = a.kind == Curve::OUTLINE;
+        const double beyond = behind ? pixels(u.norm()) + 54.0 : 58.0;
+        if (!behind && std::abs(turn) < 1e-9 * u.norm() * v.norm())
             return finish(pixelOf(s.point(a.start)));
-        const Vector2d tip = s.point(a.start) + cross(gap, v) / turn * u;
+        const Vector2d tip = behind ? s.point(a.start)
+                                    : Vector2d(s.point(a.start) + cross(gap, v) / turn * u);
         if (rule.turned)
             v = -v;
         // Both are counted from the corner outwards.
@@ -1203,13 +1267,20 @@ SketchView::SizeShape SketchView::shapeOf(const SketchRule& rule, const QString&
         const double sweep = std::atan2(cross(u, v), u.dot(v));
         const double half  = from + 0.5 * sweep;
         const QPointF corner = pixelOf(tip);
-        QPointF       text   = corner + 58.0 * QPointF(std::cos(half), -std::sin(half));
+        QPointF       text   = corner + beyond * QPointF(std::cos(half), -std::sin(half));
         if (rule.label)
             text = pixelOf(*rule.label);
         const double r = std::max(length(text - corner) - (rule.label ? 0.0 : 18.0), 12.0);
         const QRectF circle(corner.x() - r, corner.y() - r, 2 * r, 2 * r);
         shape.lines.arcMoveTo(circle, DEGREES * from);
         shape.lines.arcTo(circle, DEGREES * from, DEGREES * sweep);
+        if (behind)
+        {
+            // Where the other line would run from here.
+            const QPointF along(std::cos(from + sweep), -std::sin(from + sweep));
+            shape.lines.moveTo(corner);
+            shape.lines.lineTo(corner + (r + 6.0) * along);
+        }
         const double sign = sweep > 0.0 ? 1.0 : -1.0;
         for (const auto& [angle, way] : {std::pair{from, -sign}, std::pair{from + sweep, sign}})
             arrow(corner + r * QPointF(std::cos(angle), -std::sin(angle)),
@@ -1345,7 +1416,7 @@ void SketchView::layOutRules()
             const QPointF at   = path.pointAtPercent(part);
             const double  turn = path.angleAtPercent(part) / DEGREES;
             QPointF       n(std::sin(turn), std::cos(turn));
-            const QPointF in = (c.kind == Curve::LINE ? pixelOf(centre) : pixelOf(s.point(c.centre))) - at;
+            const QPointF in = (c.isRound() ? pixelOf(s.point(c.centre)) : pixelOf(centre)) - at;
             if (n.x() * in.x() + n.y() * in.y() < 0.0)
                 n = -n;
             m_marks.push_back({id, QRectF(at + 15.0 * n - QPointF(0.5 * MARK, 0.5 * MARK),
@@ -1426,6 +1497,14 @@ void SketchView::paintCurves(QPainter& painter) const
         pen.setCapStyle(Qt::RoundCap);
         painter.setPen(pen);
         painter.drawPath(path);
+        if (c.kind == Curve::OUTLINE)
+        {
+            // The line that carries it, which sizes and constraints are about.
+            pen.setWidthF(1.0);
+            pen.setDashPattern({6, 5});
+            painter.setPen(pen);
+            painter.drawLine(pixelOf(s.point(c.start)), pixelOf(s.point(c.end)));
+        }
     }
     const auto& open = m_editor.openEnds();
     for (const auto& [id, place] : s.points())

@@ -4,6 +4,7 @@
 #include "utils/Config.hpp"
 
 #include <Eigen/Dense>
+#include <filesystem>
 #include <vector>
 
 /**
@@ -27,6 +28,12 @@ class ShapeMesher
 public:
     /** @brief True when the config asks for a shape. */
     [[nodiscard]] static bool hasShape(const Config& config);
+
+    /**
+     * @brief Points of a `shape.file`, as they are in it.
+     * @throws std::invalid_argument if it cannot be read or has fewer than 3 points.
+     */
+    [[nodiscard]] static std::vector<Eigen::Vector2d> readOutline(const std::filesystem::path& path);
 
     /** @brief True when the program was built with Gmsh. */
     [[nodiscard]] static bool isAvailable();

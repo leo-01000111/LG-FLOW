@@ -1,14 +1,19 @@
 #include "ui/SketchPane.hpp"
 
+#include "mesh/ShapeMesher.hpp"
 #include "ui/SketchView.hpp"
 #include "ui/Style.hpp"
 #include "ui/Widgets.hpp"
 
 #include <QButtonGroup>
+#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
 #include <QVBoxLayout>
+
+#include <exception>
+#include <filesystem>
 
 SketchPane::SketchPane(SketchEditor& editor, QWidget* parent) : QWidget(parent)
 {
@@ -54,6 +59,15 @@ SketchPane::SketchPane(SketchEditor& editor, QWidget* parent) : QWidget(parent)
             m_view->setFocus();
         });
         row->addWidget(b);
+        if (t.tool == SketchTool::RECTANGLE)
+        {
+            auto* outline = Widgets::iconButton("sketch:outline", "Outline from a file",
+                                                "Outline from a file of points, such as an airfoil");
+            outline->setObjectName("insertOutline");
+            outline->setProperty("kind", "tool");
+            connect(outline, &QPushButton::clicked, this, [this] { insertOutline(); });
+            row->addWidget(outline);
+        }
     }
     connect(m_view, &SketchView::toolChanged, group,
             [group](SketchTool tool) { group->button(static_cast<int>(tool))->setChecked(true); });
@@ -89,6 +103,25 @@ SketchPane::SketchPane(SketchEditor& editor, QWidget* parent) : QWidget(parent)
     });
     connect(&editor, &SketchEditor::failed, this, &SketchPane::showMessage);
     connect(&editor, &SketchEditor::changed, m_message, &QWidget::hide);
+}
+
+void SketchPane::insertOutline(QString file)
+{
+    if (file.isEmpty())
+        file = QFileDialog::getOpenFileName(this, "Outline from a file", QString(),
+                                            "Points (*.txt *.dat *.csv);;All files (*)");
+    if (file.isEmpty())
+        return;
+    try
+    {
+        m_view->insertOutline(ShapeMesher::readOutline(std::filesystem::path(file.toStdWString())));
+        m_view->setFocus();
+    }
+    catch (const std::exception&)
+    {
+        showMessage("This file cannot be read as an outline. It needs one point per line, as two "
+                    "numbers in metres, and at least 3 points.");
+    }
 }
 
 void SketchPane::showMessage(const QString& text)

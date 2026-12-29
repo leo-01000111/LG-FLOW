@@ -138,8 +138,9 @@ a sketch editor that works like the ones in Ansys and CAD programs.
 - [x] **The shipped cases as sketches.** `#cases-as-sketches` Done 2026-12-29 without converting
       their files: **Draw** opens the 2D cases as closed sketches with constraints and sizes, also
       with a block at a side. Until then they keep their regular grids, which suit them better.
-- [ ] **Long outlines in sketches.** `#sketch-outlines` An outline of many points, such as an airfoil,
-      as one piece that can be moved, turned and scaled. Those above 80 points are refused now. **M**
+- [x] **Long outlines in sketches.** `#sketch-outlines` Done 2026-12-29. An outline of many points,
+      such as an airfoil, is one piece with a chord and an angle. It comes from the case or from a
+      file of points, and can be moved, turned, scaled, mirrored and copied around. **M**
 - [ ] **3D shapes.** `#shapes-3d` *Needs Leon.* Sketches pulled into a solid or turned around an
       axis. Joining and cutting solids needs a geometry kernel such as Open CASCADE. **L+**
 

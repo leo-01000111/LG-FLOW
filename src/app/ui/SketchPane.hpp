@@ -18,6 +18,9 @@ public:
 
     [[nodiscard]] SketchView* view() const { return m_view; }
 
+    /** @brief Reads the points of an outline and puts it into the sketch. Asks for a file without one. */
+    void insertOutline(QString file = {});
+
     /** @brief Shows a message until the next change. */
     void showMessage(const QString& text);
 

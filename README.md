@@ -380,6 +380,18 @@ size width distance c1 = 0.4
 size height distance c2 = width / 2
 ```
 
+An outline of many points, such as an airfoil, is one `shape`. Its two points carry it, so that it
+moves, turns and scales with them. The corners follow, with (0, 0) at the first point and (1, 0) at the
+second:
+
+```
+shape c5 p4 p5 wing
+  corner 1 0
+  corner 0.95 0.012          # and so on, all the way round
+size chord distance c5 = 0.3
+size angle angle c5 c1 = 4   # with the floor, nose up
+```
+
 The largest closed outline is the outside of the domain and the others are holes in it.
 `cases/fan` is an example. A size can
 end in ` @ x y`, the place of its text in the drawing, and an angle can have the word `turned` before
@@ -391,6 +403,8 @@ The app draws these files: **Draw** or **Edit sketch** in the Geometry stage of 
 - Lines, arcs, circles and rectangles snap to points, middles, other curves, horizontal and vertical.
   What they snap to becomes a constraint. Ctrl switches snapping off. Typing a number while drawing
   gives the size.
+- An outline of many points comes in from a file with one `x y` per line, in metres. Drag its edge to
+  move it and its ends to turn and scale it. The size tool gives it a length, or an angle with a line.
 - Select things to give them a constraint, a side, a mirror image or copies around a point. Drag
   them to see what can still move: that is drawn in another colour than what is fixed.
 - The size tool measures a line, a circle, or the distance or angle between two things. Double-click a size to change
@@ -404,7 +418,8 @@ picture shows a quick mesh while sizes are changed. **Make the mesh** makes the 
 with the thin cells at walls, and **Show > Worst cells** marks the ten cells with the sharpest corners.
 
 A case without a drawing starts with its own rectangle and shape, with constraints and sizes. A block
-that reaches a side is cut out of the outline. A `.draw` file opens as a sketch, and
+that reaches a side is cut out of the outline. An airfoil or
+another outline of more than 80 points is one piece with a chord and an angle. A `.draw` file opens as a sketch, and
 is kept. Mesh files from Gmsh cannot be opened this way.
 
 | Key | Default | Description |

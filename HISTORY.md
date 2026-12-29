@@ -1863,3 +1863,21 @@ Rules:
 - Validation:
   - Unit tests: cells in a box and a circle that overlap have the size asked for, and the number of
     cells is foreseen to 15 %. A region that would need too many cells is refused before meshing.
+
+## 2026-12-29 (Europe/Warsaw) - Outlines of many points in sketches
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - A sketch can hold a closed outline of up to 5000 points as one curve (`shape` in the file). Two of
+    its points, those farthest apart, carry it: rules and sizes for a line work on the line between
+    them, so an airfoil has a chord and an angle.
+  - The airfoil case opens in the sketch editor. A button puts in an outline from a file of points.
+  - Saving a shape as a sketch keeps its finer cells, as `mesh.cell.NAME`.
+- Notes:
+  - Nothing can be tied to the edge of such an outline, and it cannot be trimmed.
+  - `ShapeMesher::readOutline` is public now.
+- Validation:
+  - Unit tests: an ellipse of 120 points turned upright and doubled stays an ellipse to 1e-9 and has 4
+    times the area. The file reads back the same.
+  - NACA 0012 at 4 degrees, Re = 1e6: lift 0.2234 N/m from the sketch and 0.2237 N/m from the case
+    without one, drag 0.00657 and 0.00649 N/m.

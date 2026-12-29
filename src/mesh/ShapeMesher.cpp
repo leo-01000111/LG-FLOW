@@ -50,31 +50,6 @@ double positive(const Config& config, const std::string& key, double fallback)
     return value;
 }
 
-Points readOutline(const std::string& path)
-{
-    std::ifstream in(path);
-    if (!in)
-        throw std::invalid_argument("ShapeMesher: cannot open shape.file '" + path + "'");
-    Points      points;
-    std::string line;
-    while (std::getline(in, line))
-    {
-        line = line.substr(0, line.find('#'));
-        std::replace(line.begin(), line.end(), ',', ' ');
-        std::istringstream fields(line);
-        double             x = 0.0, y = 0.0;
-        if (fields >> x >> y)  // headers and empty lines have no two numbers
-            if (points.empty() || (points.back() - Eigen::Vector2d(x, y)).norm() > 0.0)
-                points.emplace_back(x, y);
-    }
-    if (points.size() > 1 && (points.front() - points.back()).norm() <= 0.0)
-        points.pop_back();
-    if (points.size() < 3)
-        throw std::invalid_argument("ShapeMesher: shape.file '" + path
-                                    + "' has fewer than 3 points");
-    return points;
-}
-
 double cross(const Eigen::Vector2d& a, const Eigen::Vector2d& b)
 {
     return a.x() * b.y() - a.y() * b.x();
@@ -111,6 +86,31 @@ bool ShapeMesher::hasShape(const Config& config)
 {
     const std::string type = shapeType(config);
     return !type.empty() && type != "none";
+}
+
+std::vector<Eigen::Vector2d> ShapeMesher::readOutline(const std::filesystem::path& path)
+{
+    std::ifstream in(path);
+    if (!in)
+        throw std::invalid_argument("ShapeMesher: cannot open shape.file '" + path.string() + "'");
+    Points      points;
+    std::string line;
+    while (std::getline(in, line))
+    {
+        line = line.substr(0, line.find('#'));
+        std::replace(line.begin(), line.end(), ',', ' ');
+        std::istringstream fields(line);
+        double             x = 0.0, y = 0.0;
+        if (fields >> x >> y)  // headers and empty lines have no two numbers
+            if (points.empty() || (points.back() - Eigen::Vector2d(x, y)).norm() > 0.0)
+                points.emplace_back(x, y);
+    }
+    if (points.size() > 1 && (points.front() - points.back()).norm() <= 0.0)
+        points.pop_back();
+    if (points.size() < 3)
+        throw std::invalid_argument("ShapeMesher: shape.file '" + path.string()
+                                    + "' has fewer than 3 points");
+    return points;
 }
 
 bool ShapeMesher::isAvailable()

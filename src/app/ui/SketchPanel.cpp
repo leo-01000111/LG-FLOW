@@ -130,12 +130,13 @@ QString SketchPanel::selectionName() const
         if (n > 0)
             parts << (n == 1 ? one : QString("%1 %2").arg(n).arg(many));
     };
-    std::array<std::size_t, 3> kinds{};
+    std::array<std::size_t, 4> kinds{};
     for (const CurveId id : chosen.curves)
         ++kinds[static_cast<std::size_t>(s.curve(id).kind)];
     count(kinds[0], "Line", "lines");
     count(kinds[1], "Arc", "arcs");
     count(kinds[2], "Circle", "circles");
+    count(kinds[3], "Outline", "outlines");
     count(chosen.points.size(), "Point", "points");
     if (chosen.rules.size() == 1)
     {

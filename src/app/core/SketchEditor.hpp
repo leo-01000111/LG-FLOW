@@ -106,6 +106,8 @@ public:
     [[nodiscard]] const std::vector<PointId>& openEnds() const { return m_openEnds; }
     /** @brief Names of the sides with the number of their curves, without construction lines. */
     [[nodiscard]] std::vector<std::pair<QString, int>> sides() const;
+    /** @brief The names of all sides that were there at the start: before and now. */
+    [[nodiscard]] std::vector<std::pair<QString, QString>> sideNames() const;
     /** @brief Sides whose name is another one than at the start: before and now. */
     [[nodiscard]] std::vector<std::pair<QString, QString>> renamedSides() const;
     ///@}

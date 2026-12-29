@@ -1,5 +1,6 @@
 // The sketch editor: opening the shape of the case in it, and taking what was drawn.
 #include "core/CaseSketch.hpp"
+#include "mesh/ShapeMesher.hpp"
 #include "ui/BottomPane.hpp"
 #include "ui/CentrePane.hpp"
 #include "ui/MainWindow.hpp"
@@ -157,6 +158,13 @@ bool MainWindow::finishSketch(const QString& file)
                 moved.emplace_back("bc." + now + "." + setting.key.mid(start.size()),
                                    m_document.value(setting.key));
     }
+    // The shape keeps its finer cells, if one of its sides still has that name.
+    if (first && m_document.hasShape() && !ShapeMesher::touchesEdge(m_document.toConfig()))
+        if (const double finer = m_document.value("shape.refinement").toDouble(); finer > 1.0)
+            for (const auto& [from, now] : m_sketch.sideNames())
+                if (from == "shape")
+                    moved.emplace_back("mesh.cell." + now,
+                                       QString::number(m_document.value("mesh.cell").toDouble() / finer, 'g', 3));
     if (m_document.hasShape())
         change("shape.type", "none");
     const QFileInfo about(path);

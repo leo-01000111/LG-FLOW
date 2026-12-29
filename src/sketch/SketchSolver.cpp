@@ -18,6 +18,7 @@ constexpr double SHORTEST    = 1e-6;   ///< Curves may not shrink below this.
 constexpr int    MAX_STAGES  = 200;
 constexpr int    MAX_STEPS   = 60;
 constexpr int    MAX_HALVING = 12;
+constexpr double LEVEL       = 1e-7;  ///< Below this a size of 0 has no sign; it then grows upwards.
 
 double cross(const Eigen::Vector2d& a, const Eigen::Vector2d& b)
 {
@@ -32,7 +33,7 @@ using CurveKind = SketchCurve::Kind;
 /// Point that two curves share at their ends, if they do.
 const PointId* shared(const SketchCurve& a, const SketchCurve& b)
 {
-    if (a.kind == CurveKind::CIRCLE || b.kind == CurveKind::CIRCLE)
+    if (a.isClosed() || b.isClosed())
         return nullptr;
     for (const PointId* p : {&a.start, &a.end})
         if (*p == b.start || *p == b.end)
@@ -213,7 +214,7 @@ SketchSolver::Equations SketchSolver::equations() const
             const double size = m_sketch.sizeOf(id);
             goal.size         = rule.kind == RuleKind::ANGLE ? RADIANS * size : size / m_scale;
             if (unsignedSize(rule.kind))
-                goal.side = signOf(measured(v, rule));
+                goal.side = signOf(measured(v, rule) + LEVEL);
         }
         else if (rule.kind == RuleKind::TANGENT)
         {
@@ -287,7 +288,7 @@ Eigen::VectorXd SketchSolver::residual(const Eigen::VectorXd& x, const Equations
             break;
         }
         case RuleKind::EQUAL:
-            r[n++] = curve(0).kind == CurveKind::LINE
+            r[n++] = curve(0).hasDirection()
                          ? v.along(curve(0)).norm() - v.along(curve(1)).norm()
                          : v.radius(rule.curves[0]) - v.radius(rule.curves[1]);
             break;
@@ -408,7 +409,7 @@ bool SketchSolver::solve(const Eigen::VectorXd& ease)
     const View v{m_point, m_circle, m_sketch, x};
     for (const auto& [id, c] : m_sketch.curves())
     {
-        const double length = c.kind == CurveKind::LINE ? v.along(c).norm() : v.radius(id);
+        const double length = c.hasDirection() ? v.along(c).norm() : v.radius(id);
         if (!(length > SHORTEST)
             || (c.kind == CurveKind::ARC && !((v.at(c.end) - v.at(c.start)).norm() > SHORTEST)))
             return false;

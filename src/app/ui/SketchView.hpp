@@ -47,6 +47,8 @@ public:
 
     /** @brief Shows the whole sketch. */
     void fit();
+    /** @brief Puts a closed outline in the middle of what is shown, as large as it is [m]. */
+    void insertOutline(std::vector<Eigen::Vector2d> corners);
     /** @brief How large a sketch is going to be about, for the scale of an empty one [m]. */
     void setSheet(double width, double height);
 

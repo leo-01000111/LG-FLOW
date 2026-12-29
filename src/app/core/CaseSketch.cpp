@@ -16,7 +16,6 @@ namespace
 using Eigen::Vector2d;
 using Kind = SketchRule::Kind;
 
-constexpr std::size_t MOST_CORNERS = 80;  ///< Of an outline that is still handy to edit.
 constexpr double      SAME         = 1e-9;  ///< Relative to the size of the domain.
 constexpr std::array  SIDES{"bottom", "right", "top", "left"};
 
@@ -167,9 +166,6 @@ Sketch sketchOf(const CaseDocument& document)
     const std::vector<Vector2d> outline = document.shapeOutline();
     if (outline.size() < 3)
         throw std::invalid_argument("the shape of this case is not complete");
-    if (outline.size() > MOST_CORNERS)
-        throw std::invalid_argument("the outline of its shape has " + std::to_string(outline.size())
-                                    + " points, which is too many to edit here");
     if (ShapeMesher::touchesEdge(document.toConfig()))
     {
         addDomainWithout(s, size, outline[0], outline[2]);
@@ -177,6 +173,16 @@ Sketch sketchOf(const CaseDocument& document)
     }
     addDomain(s, size.x(), size.y());
     const CurveId        floor = s.curves().begin()->first;
+    if (outline.size() > Sketch::MOST_CORNERS)
+    {
+        // The chord and its angle. With the floor as the second line the nose goes up.
+        const CurveId shape = s.addOutline(outline, "shape");
+        hold(s, {.kind = Kind::DISTANCE, .curves = {shape}, .name = "chord"});
+        hold(s, {.kind = Kind::ANGLE, .curves = {shape, floor}, .name = "angle"});
+        for (const Kind kind : {Kind::DISTANCE_X, Kind::DISTANCE_Y})
+            hold(s, {.kind = kind, .points = {Sketch::ORIGIN, s.curve(shape).start}});
+        return s;
+    }
     std::vector<PointId> corners;
     std::vector<CurveId> lines;
     for (const Vector2d& p : outline)

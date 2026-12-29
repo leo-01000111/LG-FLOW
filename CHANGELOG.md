@@ -11,6 +11,7 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.9.0.
 - A sketch editor for the shape of 2D cases: lines, arcs and circles that snap, constraints, sizes
   with names and formulas, fillets, trimming, mirror images and copies around a point. Sketches are
   `.sketch` files, which `lgflow` reads too.
+- Outlines of many points in sketches, such as airfoils, as one piece with a length and an angle.
 - New case (Ctrl+N): name, shape, size and fluid, then the sketch editor.
 - Drawings (`.draw`) as `mesh.file`, with any number of holes.
 - A rotating zone in 2D (`rotor.*`), and the example `cases/fan`, a radial fan with 11 blades, with a
