@@ -52,12 +52,12 @@
   </div>
   <ol class="steps">
     <li><h2>Open the cube</h2>
-      <p>Pick “Heated cube Ra=1e5, air” in the list at the top left. Click Left wall in the tree: it is held at 298.15 K, which is 25 °C. The right wall is at 15 °C. The other four let no heat through.</p></li>
+      <p>Pick “Heated cube Ra=1e5, air” in the list at the top left. In Physics, open Left wall: it is held at 298.15 K, which is 25 °C. The right wall is at 15 °C. The other four let no heat through.</p></li>
     <li><h2>Run it and turn it around</h2>
-      <p>Press Run, or F5, and wait for Converged. Then press Temperature above the picture. Drag to turn the cube and scroll to come closer. If you get lost, a double-click brings you back.</p>
+      <p>Press Run, or F5, and wait for Converged. Then set the button above the picture to Temperature. Drag to turn the cube and scroll to come closer. If you get lost, a double-click brings you back.</p>
       <div class="shot"><img data-look="guide-cube" src="assets/guide-cube-cool-light.webp" width="1440" height="900" loading="lazy" alt="The app after the run: a cube with a slice coloured by temperature, warm at the top left and cold at the bottom right, and lines that show the air going round"></div></li>
     <li><h2>Cut it open</h2>
-      <p>Press Speed. The slider under the picture moves the slice, which starts in the middle. Pull it to one end and the air slows down, because it rubs against that wall. A flat 2D run has no such walls, which is the reason to bother with a cube at all.</p></li>
+      <p>Go back to Speed. The slider under the picture moves the slice, which starts in the middle. Pull it to one end and the air slows down, because it rubs against that wall. A flat 2D run has no such walls, which is the reason to bother with a cube at all.</p></li>
     <li><h2>Read the heat</h2>
       <p>Open the Forces tab. The first column is the heat that each wall gives to the air: 0.0532 watts from the left wall. The right wall has the same number with a minus, so nothing got lost on the way.</p>
       <p>If the air stood still, only 0.0119 watts would get across. That is the conductivity of air times the temperature difference times the side of the cube. So the moving air carries about four and a half times as much.</p></li>
@@ -77,8 +77,8 @@
 <section class="after">
   <div class="head">
     <h2>Now switch off gravity</h2>
-    <div><p>Click Heat in the tree, set Gravity y to 0 and run the first case again. Nothing rises, because there is no up any more. What is left is the 0.0119 watts of still air, which is why astronauts need fans.</p>
-    <p>For the missing 3 %, put more cells in the cube, under Mesh. The <a href="accuracy.html#heated-cube-3d">accuracy page</a> has the same cube with thinner cells at the walls, and there it matches the published number.</p></div>
+    <div><p>In Physics, open Heat, set Gravity y to 0 and run the first case again. Nothing rises, because there is no up any more. What is left is the 0.0119 watts of still air, which is why astronauts need fans.</p>
+    <p>For the missing 3 %, put more cells in the cube, in Geometry under Mesh. The <a href="accuracy.html#heated-cube-3d">accuracy page</a> has the same cube with thinner cells at the walls, and there it matches the published number.</p></div>
   </div>
 </section>
 </main>
