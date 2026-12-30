@@ -416,8 +416,14 @@ needs Gmsh, and does not work together with `shape.type` or `mesh.wall_cell` yet
 | `sheet.K.cell` | a 20th of its length | Size of the cells on it [m], if smaller than those of the box |
 | `bc.NAME.type` | `WALL` | `WALL` or `FAN` |
 | `bc.NAME.pressure_jump` | `0` | By how much the pressure behind the fan is above that in front of it [Pa]. Before it is turned, the fan blows towards the positive axis across it |
+| `bc.NAME.curve` | none | A file with the pressure rise at each flow, in place of `pressure_jump` |
 
-`lgflow` reports the flow through each fan, its thrust and its power. `cases/delta_wing` has a wing and
+A fan curve is a table such as `cases/delta_wing/fan_curve.csv`. Its first line names the columns, `flow`
+[m³/s] and `pressure` [Pa]. Between the points it is linear, and past them constant. It counts for the part
+of the fan in the box: for half a fan at a `SYMMETRY` side, halve the flows. The run is over when the
+pressure rise fits the flow.
+
+`lgflow` reports the flow through each fan, its pressure rise, its thrust and its power. `cases/delta_wing` has a wing and
 a fan, with a [tutorial](docs/tutorials/delta_wing.md).
 
 ### Drawings

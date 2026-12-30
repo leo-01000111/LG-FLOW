@@ -95,6 +95,8 @@ set(FLOWCORE_SOURCES
     src/mesh/CaseMesh.cpp
     src/solver/FaceSystem.cpp
     src/solver/InletProfile.cpp
+    src/solver/FanCurve.cpp
+    src/utils/Table.cpp
     src/solver/KEpsilon.cpp
     src/solver/KOmegaSst.cpp
     src/solver/TransportSolver.cpp

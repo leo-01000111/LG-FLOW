@@ -679,8 +679,19 @@ TEST(CaseDocument, Sheets_DeltaWing_AreSidesThatCanBeFans)
     ASSERT_TRUE(surface->find("fan"));
     EXPECT_NEAR(surface->characteristicSize(), 0.5 * std::cos(std::numbers::pi / 6.0), 1e-6);
 
+    document.setValue("bc.fan.curve", "fan_curve.csv");
+    EXPECT_FALSE(shown("bc.fan.pressure_jump"));
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_TRUE(document.toConfig().get<std::string>("bc.fan.curve").ends_with(
+        "delta_wing/fan_curve.csv"));
+    document.setValue("bc.fan.curve", "wing.draw");
+    EXPECT_FALSE(document.problem(*document.find("bc.fan.curve")).isEmpty());
+    document.setValue("bc.fan.curve", "");
+    EXPECT_TRUE(shown("bc.fan.pressure_jump"));
+
     document.setValue("bc.fan.type", "WALL");
     EXPECT_FALSE(shown("bc.fan.pressure_jump"));
+    EXPECT_FALSE(shown("bc.fan.curve"));
     document.setValue("sheet.2.file", "missing.draw");
     EXPECT_FALSE(document.problem(*document.find("sheet.2.file")).isEmpty());
     document.setValue("sheet.2.file", "");

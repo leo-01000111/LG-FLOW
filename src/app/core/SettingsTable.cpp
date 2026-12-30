@@ -109,6 +109,11 @@ void addSide(std::vector<Setting>& rows, const QString& side, const QString& obj
                         "At a pressure inlet the total pressure: that of the fluid at rest, before "
                         "it comes in. At an outlet the static pressure."));
     if (named)
+        rows.push_back(text(prefix + "curve", object, "Condition", "Fan curve", "",
+                        "A file with the pressure rise at each flow through the fan, in place of one rise. "
+                        "Its first line names the columns: flow (m³/s) and pressure (Pa). It counts for "
+                        "the part of the fan in the box, so for half a fan halve the flows."));
+    if (named)
         rows.push_back(real(prefix + "pressure_jump", object, "Condition", "Pressure rise", "Pa", "0",
                         -UNBOUNDED, UNBOUNDED, false,
                         "By how much the pressure behind the fan is above that in front of it. Before "

@@ -165,9 +165,9 @@ void runVolume(const Config& config)
                                        f.wall, f.total().x(), f.total().y(), f.total().z()));
     writeWallForces(outDir + "/forces.csv", forces);
     for (const FanResult& fan : solver.fans())
-        Logger::get().info(std::format("Fan {}: {:.5g} m3/s through {:.5g} m2, thrust {:.5g} N, power "
+        Logger::get().info(std::format("Fan {}: {:.5g} m3/s through {:.5g} m2, rise {:.5g} Pa, thrust {:.5g} N, power "
                                        "{:.5g} W",
-                                       fan.name, fan.flow, fan.area, fan.thrust(), fan.power()));
+                                       fan.name, fan.flow, fan.area, fan.jump, fan.thrust(), fan.power()));
     if (solver.turbulence())
         reportYPlus(solver.largestYPlus(), solver.turbulence()->hasWallFunctions());
     if (heat)
@@ -232,7 +232,7 @@ int main(int argc, char* argv[])
         // An outline, a mesh or a profile may lie beside its case file.
         std::vector<std::string> keys{"shape.file", "mesh.file"};
         for (const std::string& key : config.keys())
-            if ((key.starts_with("bc.") && key.ends_with(".profile"))
+            if ((key.starts_with("bc.") && (key.ends_with(".profile") || key.ends_with(".curve")))
                 || (key.starts_with("sheet.") && key.ends_with(".file")))
                 keys.push_back(key);
         for (const std::string& key : keys)

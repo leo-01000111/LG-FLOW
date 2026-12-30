@@ -4,6 +4,7 @@
 #include "io/VTKWriter.hpp"
 #include "mesh/MeshAdaption.hpp"
 #include "mesh/MeshTraits.hpp"
+#include "solver/FanCurve.hpp"
 #include "solver/AlgebraicMultigrid.hpp"
 #include "solver/TurbulenceModel.hpp"
 #include "solver/FaceGeometry.hpp"
@@ -62,7 +63,8 @@ struct FanResult
  * - Rotor: with `rotor.speed`, part of a steady 2D flow is solved in a turning frame (see
  *   RotatingZone).
  * - Fans: in 3D, sheets (see Sheet) with `bc.NAME.type` = FAN raise the pressure by
- *   `bc.NAME.pressure_jump` [Pa] where the flow goes through them, in the direction of the sheet.
+ *   `bc.NAME.pressure_jump` [Pa] where the flow goes through them, in the direction of the sheet, or by
+ *   what the file `bc.NAME.curve` says for the flow through them (see FanCurve).
  * - With `mesh.adapt` = true the mesh of a steady 2D run refines itself (see MeshAdaption).
  * - Boundaries: conditions act on the faces; cells are never overwritten.
  *
@@ -233,6 +235,10 @@ private:
     /// Fluxes of the turning frame and the cells in it, for the mesh in use.
     void initializeRotor();
     void initializeFans();
+    /// Puts the rises of the fans on their faces.
+    void setJumps();
+    /// Moves the rise of every fan with a curve towards what the curve says for the flow.
+    void followFanCurves();
     /// By how much the pressure rises over an interior face, from the owner to the neighbour [Pa].
     [[nodiscard]] double jump(int face) const;
     /// m_gradP of the present pressure, without the steps of fans.
@@ -298,10 +304,12 @@ private:
         int    patch;
         double jump;    ///< [Pa]
         Vector across;  ///< Unit vector in its direction.
+        std::optional<FanCurve>                curve;
+        std::vector<std::pair<CellId, Vector>> gradient;  ///< What a step of 1 Pa leaves in m_gradP.
     };
     std::vector<Fan>                       m_fans;
     std::vector<double>                    m_jump;          ///< Per face; empty without fans.
-    std::vector<std::pair<CellId, Vector>> m_jumpGradient;  ///< What their steps leave in m_gradP.
+    double m_fanResidual{0.0};  ///< Largest distance from a curve, over its largest rise.
     std::optional<LeastSquaresGradientIn<Dim>> m_velocityGradient;
     std::optional<LeastSquaresGradientIn<Dim>> m_pressureGradient;
     std::optional<HeatTransferIn<Dim>>  m_heat;

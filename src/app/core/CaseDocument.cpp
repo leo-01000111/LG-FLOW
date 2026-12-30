@@ -9,6 +9,7 @@
 #include "mesh/SolidMesher.hpp"
 #include "mesh/VolumeMesh.hpp"
 #include "sketch/Sketch.hpp"
+#include "solver/FanCurve.hpp"
 #include "solver/InletProfile.hpp"
 
 #include <QDateTime>
@@ -895,8 +896,10 @@ bool CaseDocument::isVisible(const Setting& setting) const
         return !unstructured;
     const bool isFan =
         isSheet(side) && value("bc." + side + ".type").compare("fan", Qt::CaseInsensitive) == 0;
-    if (setting.key.endsWith(".pressure_jump"))
+    if (setting.key.endsWith(".curve"))
         return isFan;
+    if (setting.key.endsWith(".pressure_jump"))
+        return isFan && value("bc." + side + ".curve").trimmed().isEmpty();
     const bool pressure = setting.key.startsWith("bc.") && setting.key.endsWith(".pressure");
     if (!vx && !vy && !vz && !pressure)
         return true;
@@ -994,11 +997,16 @@ QString CaseDocument::problem(const Setting& setting) const
         if (!usesMeshFile() && !hasShape && parseType(value("bc.bottom.type")) != BoundaryType::SYMMETRY)
             return "The side on the axis, Bottom, must be of the type Symmetry.";
     }
-    if (setting.key.endsWith(".profile") && !current.trimmed().isEmpty())
+    if ((setting.key.endsWith(".profile") || setting.key.endsWith(".curve"))
+        && !current.trimmed().isEmpty())
     {
         try
         {
-            (void)InletProfile::read(std::filesystem::path(resolved(current.trimmed()).toStdWString()));
+            const std::filesystem::path file = resolved(current.trimmed()).toStdWString();
+            if (setting.key.endsWith(".curve"))
+                (void)FanCurve::read(file);
+            else
+                (void)InletProfile::read(file);
         }
         catch (const std::invalid_argument& e)
         {
@@ -1086,7 +1094,8 @@ bool CaseDocument::isDriven() const
     if (hasRotor() || hasHeat())
         return true;
     for (const Setting& s : settings())
-        if (s.key.endsWith(".profile") && isVisible(s) && !value(s.key).trimmed().isEmpty())
+        if ((s.key.endsWith(".profile") || s.key.endsWith(".curve")) && isVisible(s)
+            && !value(s.key).trimmed().isEmpty())
             return true;
     for (const Setting& s : settings())
         if (s.key.startsWith("bc.") && (s.key.contains(".value_") || s.key.endsWith(".pressure")
@@ -1204,7 +1213,10 @@ QString CaseDocument::sideSummary(const QString& side) const
                                       is3D() ? number(prefix + "value_z") : 0.0);
     QString text = choiceLabel(prefix + "type");
     if (isSheet(side) && !type)
-        text += ", " + value(prefix + "pressure_jump") + " Pa";
+    {
+        const QString curve = value(prefix + "curve").trimmed();
+        text += ", " + (curve.isEmpty() ? value(prefix + "pressure_jump") + " Pa" : QFileInfo(curve).fileName());
+    }
     else if (type == BoundaryType::WALL && speed > 0.0)
         text = QString("Moving wall, %1 m/s").arg(speed, 0, 'g', 4);
     else if (const QString file = value(prefix + "profile").trimmed();
@@ -1568,7 +1580,11 @@ std::vector<QString> CaseDocument::fileKeys() const
 {
     std::vector<QString> keys{"shape.file", "mesh.file"};
     for (const QString& side : sides())
+    {
         keys.push_back("bc." + side + ".profile");
+        if (isSheet(side))
+            keys.push_back("bc." + side + ".curve");
+    }
     for (int k = 1; k <= Sheet::MAX_COUNT; ++k)
         keys.push_back(SHEET + QString::number(k) + ".file");
     return keys;

@@ -74,6 +74,15 @@ part of the forces on the wing. The wing itself gains 1 % of lift.
 In the picture, pick Pressure for the colours and z as the slice direction, close to z = 0. The pressure jumps at
 the fan. The low pressure on top of the wing lies under the vortex that rolls up along its front edge.
 
+## A fan with a curve
+
+A real fan does not give the same pressure at every flow. In Physics, open the fan and choose
+`fan_curve.csv` as its fan curve. The file lists the pressure rise at five flows, from 300 Pa when nothing
+gets through to 0 Pa at 0.024 m³/s. The numbers are made up, and count for half the fan, like the case.
+
+Run again. The fan settles at 0.0153 m³/s and 194 Pa, which is a point on the curve. The Forces tab
+shows both.
+
 ## What this leaves out
 
 - The cells at the wing are thick, with a y+ of up to 230, as in the exercise. The friction is

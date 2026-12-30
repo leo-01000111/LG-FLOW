@@ -23,6 +23,7 @@ bool only3D(const Setting& s)
 {
     return s.key == "mesh.dimensions" || s.key == "mesh.Lz" || s.key == "mesh.Nz"
            || s.objectId == "back" || s.objectId == "front" || s.key.endsWith(".value_z")
+           || s.key.endsWith(".curve")
            || s.key == "heat.gravity_z";
 }
 

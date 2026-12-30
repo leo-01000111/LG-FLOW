@@ -10,6 +10,7 @@
 #include <QRectF>
 
 #include <array>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -82,6 +83,7 @@ struct FlowSnapshot
     std::vector<WallPiece> walls;   ///< Every wall face of a 2D run.
     /** @brief What flows in through each open side [m²/s], where a pressure drives the flow. */
     std::vector<std::pair<std::string, double>> inflow;
+    std::map<std::string, double> fanRise;  ///< Of the fans in `inflow` [Pa].
     bool massFlow{false};  ///< `inflow` is a mass, in kg/s, and per metre of depth without an axis.
     std::optional<double>  torque;  ///< Of the fluid on the rotor per metre of depth [N].
     std::vector<WallHeat>  heat;    ///< One entry per wall [W/m], in 3D [W]; empty without heat.

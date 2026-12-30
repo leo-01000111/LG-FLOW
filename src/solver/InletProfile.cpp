@@ -1,6 +1,9 @@
 #include "solver/InletProfile.hpp"
 
+#include "utils/Table.hpp"
+
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <fstream>
 #include <istream>
@@ -9,24 +12,16 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace
 {
-using Columns = std::map<std::string, std::vector<double>>;
+using Table::Columns;
 
 void require(bool ok, const std::string& message)
 {
     if (!ok)
         throw std::invalid_argument("InletProfile: " + message);
-}
-
-double number(const std::string& word)
-{
-    std::istringstream in(word);
-    double             value = 0.0;
-    require(static_cast<bool>(in >> value) && in.eof() && std::isfinite(value),
-            "'" + word + "' is not a number");
-    return value;
 }
 
 /// ((name line n) (field v v v …) (field …) …)
@@ -54,7 +49,7 @@ Columns readFluent(std::string text)
         in >> name;
         std::vector<double> values;
         while (in >> word && word != ")")
-            values.push_back(number(word));
+            values.push_back(Table::number(word));
         require(word == ")", "the file ends within '" + name + "'");
         if (const auto known = NAMES.find(name); known != NAMES.end())
             columns[known->second] = std::move(values);
@@ -65,38 +60,8 @@ Columns readFluent(std::string text)
 
 Columns readTable(const std::string& text)
 {
-    std::istringstream       in(text);
-    std::string              line;
-    std::vector<std::string> names;
-    Columns                  columns;
-    while (std::getline(in, line))
-    {
-        line = line.substr(0, line.find('#'));
-        std::ranges::replace(line, ',', ' ');
-        std::istringstream             words(line);
-        const std::vector<std::string> row{std::istream_iterator<std::string>(words), {}};
-        if (row.empty())
-            continue;
-        if (names.empty())
-        {
-            for (const std::string& name : row)
-            {
-                require(name == "x" || name == "y" || name == "speed" || name == "u" || name == "v"
-                            || name == "k" || name == "epsilon",
-                        "the first line must name the columns: x or y, speed or u and v, k, "
-                        "epsilon (got '" + name + "')");
-                require(columns.emplace(name, std::vector<double>()).second,
-                        "two columns are called '" + name + "'");
-            }
-            names = row;
-            continue;
-        }
-        require(row.size() == names.size(),
-                "every line needs " + std::to_string(names.size()) + " numbers (got '" + line + "')");
-        for (std::size_t c = 0; c < row.size(); ++c)
-            columns[names[c]].push_back(number(row[c]));
-    }
-    return columns;
+    static constexpr std::array<std::string_view, 7> NAMES{"x", "y", "speed", "u", "v", "k", "epsilon"};
+    return Table::read(text, NAMES);
 }
 
 double span(const Columns& columns, const char* name)
@@ -113,8 +78,17 @@ InletProfile InletProfile::read(std::istream& in)
 {
     const std::string text{std::istreambuf_iterator<char>(in), {}};
     const std::size_t start = text.find_first_not_of(" \t\r\n");
-    const Columns     columns =
-        start != std::string::npos && text[start] == '(' ? readFluent(text) : readTable(text);
+    Columns           columns;
+    try
+    {
+        columns = start != std::string::npos && text[start] == '(' ? readFluent(text) : readTable(text);
+    }
+    catch (const std::invalid_argument& e)
+    {
+        const std::string message = e.what();
+        require(message.starts_with("InletProfile: "), message);
+        throw;
+    }
 
     InletProfile profile;
     profile.m_alongY = span(columns, "y") >= span(columns, "x");

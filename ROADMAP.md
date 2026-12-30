@@ -290,8 +290,8 @@ and a tutorial.
       profiles from a file. **L**
 - [x] **Delta wing with a fan.** `#lab-4` Surfaces without thickness, a pressure jump, finer cells
       inside a sphere or a box. **L**
-- [ ] **More for thin walls and fans.** `#thin-walls` Thin cells on them, a solid in the same box, both in
-      2D drawings, and a fan curve in place of one pressure. **M**
+- [ ] **More for thin walls and fans.** `#thin-walls` Thin cells on them, a solid in the same box, and both
+      in 2D drawings. A fan curve in place of one pressure is done. **M**
 - [x] **Nozzle.** `#lab-5` Compressible flow, a mesh that refines itself. **L+**
 - [ ] **More for compressible flow.** `#compressible` Second order that settles with a shock and separated
       flow, time-accurate runs, 3D, heat through walls in the app. **L**

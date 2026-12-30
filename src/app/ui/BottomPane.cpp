@@ -36,6 +36,7 @@ constexpr double FORCE_NOISE = 1e-9;
 constexpr int    HEAT_COLUMN = 7;  ///< Heat into the fluid, only shown for cases with heat.
 constexpr int    FLOW_COLUMN   = 11;  ///< Only shown where a pressure drives the flow.
 constexpr int    TORQUE_COLUMN = 12;  ///< Only shown with a rotor.
+constexpr int    RISE_COLUMN   = 13;  ///< Only shown with fans.
 /// Force, friction and pressure in x, y and z; those in z are only shown in 3D.
 constexpr std::array<std::array<int, 3>, 3> FORCE_COLUMNS{{{1, 2, 8}, {3, 4, 9}, {5, 6, 10}}};
 
@@ -103,7 +104,8 @@ QWidget* BottomPane::buildForces()
     m_forces->setIndentation(0);
     m_forces->setHeaderLabels({"Wall", "Force x, N/m", "Force y, N/m", "Friction x", "Friction y",
                                "Pressure x", "Pressure y", "Heat, W/m", "Force z, N", "Friction z",
-                               "Pressure z", "Flow in, m²/s", "Torque, N"});
+                               "Pressure z", "Flow in, m²/s", "Torque, N",
+                               "Pressure rise, Pa"});
     // Each z next to its y, and the heat next to the name.
     m_forces->header()->moveSection(FORCE_COLUMNS[2][2], FORCE_COLUMNS[2][1] + 1);
     m_forces->header()->moveSection(m_forces->header()->visualIndex(FORCE_COLUMNS[1][2]),
@@ -112,11 +114,12 @@ QWidget* BottomPane::buildForces()
                                     FORCE_COLUMNS[0][1] + 1);
     m_forces->header()->moveSection(m_forces->header()->visualIndex(HEAT_COLUMN), 1);
     // What a fan is judged by comes before the forces.
+    m_forces->header()->moveSection(m_forces->header()->visualIndex(RISE_COLUMN), 1);
     m_forces->header()->moveSection(m_forces->header()->visualIndex(FLOW_COLUMN), 1);
     m_forces->header()->moveSection(m_forces->header()->visualIndex(TORQUE_COLUMN), 1);
     for (const auto& columns : FORCE_COLUMNS)
         m_forces->hideColumn(columns[2]);
-    for (const int column : {HEAT_COLUMN, FLOW_COLUMN, TORQUE_COLUMN})
+    for (const int column : {HEAT_COLUMN, FLOW_COLUMN, TORQUE_COLUMN, RISE_COLUMN})
         m_forces->hideColumn(column);
     m_forces->headerItem()->setToolTip(
         TORQUE_COLUMN, "Of the fluid on everything that turns, around the axis and per metre of "
@@ -209,9 +212,12 @@ void BottomPane::setForces(const FlowSnapshot* snapshot)
         QTreeWidgetItem* item    = m_forces->topLevelItem(all - open + k);
         item->setText(0, name.left(1).toUpper() + name.mid(1));
         item->setText(FLOW_COLUMN, QString::number(flow, 'g', 5));
+        if (const auto rise = snapshot->fanRise.find(side); rise != snapshot->fanRise.end())
+            item->setText(RISE_COLUMN, QString::number(rise->second, 'g', 5));
     }
     m_forces->setColumnHidden(FLOW_COLUMN, open == 0);
     m_forces->setColumnHidden(TORQUE_COLUMN, !turns);
+    m_forces->setColumnHidden(RISE_COLUMN, open == 0 || snapshot->fanRise.empty());
     for (int k = 0; k < count; ++k)
     {
         const ForceRow&  row  = rows[static_cast<std::size_t>(k)];

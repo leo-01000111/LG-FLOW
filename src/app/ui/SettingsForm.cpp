@@ -524,6 +524,7 @@ void SettingsForm::chooseFile(const QString& key)
         this, "Choose a file", now.absolutePath(),
         key == "mesh.file"     ? "Meshes and drawings (*.msh *.draw *.sketch)"
         : key.startsWith("sheet.") ? "Drawings (*.draw *.sketch)"
+        : key.endsWith(".curve") ? "Tables (*.csv *.txt);;All files (*)"
         : key.endsWith(".profile") ? "Profiles (*.txt *.csv *.prof);;All files (*)"
         : key == "section.file" ? "Text files (*.txt *.dat *.csv *.xy);;All files (*)"
         : m_document.is3D() ? "STL files (*.stl)"

@@ -1,4 +1,5 @@
 #include "mesh/ShapeMesher.hpp"
+#include "solver/FanCurve.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include <gtest/gtest.h>
@@ -6,6 +7,8 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <sstream>
+#include <stdexcept>
 #include <string>
 
 namespace
@@ -110,4 +113,54 @@ TEST(Fan, Iterate_WallAcrossTheChannelWithAHole_CarriesThePressure)
     const double drag = forces[0].pressure.x() + forces[0].viscous.x();
     EXPECT_GT(drag, 5.0);
     EXPECT_NEAR(drag, balance, 0.02 * drag);
+}
+
+TEST(Fan, Iterate_CurveBetweenOpenEnds_MeetsTheLineOfTheChannel)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    // Air at rest in front, and all of its speed lost behind: the fan has to give rho u^2 / 2.
+    // Curves from flat to steep.
+    for (const double most : {8.0, 5.0, 3.2})
+    {
+        Config c = channel(FULL);
+        c.set("bc.left.type", std::string("PRESSURE_INLET"));
+        const std::filesystem::path file = std::filesystem::temp_directory_path() / "lgflow_fan_curve.csv";
+        std::ofstream(file) << "flow, pressure\n0, 40\n" << most << ", 0\n";
+        c.set("bc.fan.curve", file.string());
+        c.set("bc.fan.pressure_jump", 1000.0);  // the curve counts
+        c.set("solver.tolerance", 1e-6);
+        c.set("solver.tolerance_continuity", 1e-5);
+        VolumeNavierStokesSolver solver(c);
+        iterate(solver, 1500);
+        ASSERT_TRUE(solver.isConverged()) << most;
+        const double slope = 40.0 / most;
+        const double flow  = (std::sqrt(slope * slope + 4.0 * 0.6 * 40.0) - slope) / (2.0 * 0.6);
+        const FanResult fan = solver.fans().at(0);
+        EXPECT_NEAR(fan.flow, flow, 0.002 * flow) << most;
+        EXPECT_NEAR(fan.jump, 40.0 - slope * fan.flow, 0.01) << most;
+    }
+}
+
+TEST(FanCurve, At_BetweenAndPastThePoints_IsLinearThenConstant)
+{
+    std::istringstream text("# measured\npressure flow\n0 0.5\n200 0\n150 0.2\n");
+    const FanCurve     curve = FanCurve::read(text);
+    EXPECT_NEAR(curve.at(-1.0), 200.0, 1e-12);
+    EXPECT_NEAR(curve.at(0.1), 175.0, 1e-12);
+    EXPECT_NEAR(curve.at(0.35), 75.0, 1e-12);
+    EXPECT_NEAR(curve.at(9.0), 0.0, 1e-12);
+    EXPECT_NEAR(curve.largest(), 200.0, 1e-12);
+}
+
+TEST(FanCurve, Read_NotACurve_Throws)
+{
+    for (const char* bad : {"", "flow\n0\n1\n", "flow pressure\n0 1\n", "flow pressure\n1 2\n1 3\n",
+                            "flow pressure\n0 x\n1 2\n", "flow speed\n0 1\n1 2\n",
+                            "flow pressure\n0 1 2\n1 2 3\n"})
+    {
+        std::istringstream text(bad);
+        EXPECT_THROW((void)FanCurve::read(text), std::invalid_argument) << bad;
+    }
+    EXPECT_THROW((void)FanCurve::read(std::filesystem::path("no_such_curve.csv")), std::invalid_argument);
 }

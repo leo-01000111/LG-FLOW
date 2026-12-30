@@ -179,7 +179,10 @@ void SolverWorker::run(const RunRequest& request)
                     }
                     result->forces  = solver.wallForces();
                     for (const FanResult& fan : solver.fans())
+                    {
                         snapshot.inflow.emplace_back(fan.name, fan.flow);
+                        snapshot.fanRise[fan.name] = fan.jump;
+                    }
                     if (solver.heat())
                         snapshot.heat = solver.heat()->wallHeat();
                     if (solver.turbulence())

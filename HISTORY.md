@@ -1979,3 +1979,17 @@ Rules:
   - Cylinder at Re = 20: 0.011148 N/m on 1 600 cells and 0.011167 on 4 800. The benchmark has 0.011159.
   - Heated cavity at Ra = 1e5, by temperature: 1.1723 W/m on 2 700 cells, against 1.1795 on 3 600 equal
     ones. De Vahl Davis has 1.1686.
+
+## 2026-12-30 (Europe/Warsaw) - Fan curves
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `bc.NAME.curve` names a file with the pressure rise of a fan at each flow (`FanCurve`). In each iteration
+    the rise goes a tenth of the way to what the curve says for the flow, and the run ends when they fit.
+  - What a fan leaves in the pressure gradient is worked out once for 1 Pa and scaled.
+  - `Table` reads the text tables of inlet profiles and fan curves.
+  - `lgflow` and the app show the pressure rise of each fan.
+- Validation:
+  - Fan across a channel between open ends, where the rise is rho u^2 / 2: flow within 0.2 % for three curves
+    from flat to steep.
+  - `cases/delta_wing` with `fan_curve.csv`: 0.01532 m3/s at 194.2 Pa, on the curve, after 721 iterations.
