@@ -112,8 +112,14 @@ void MeshRefinement::split(int piece)
             m_pieces.push_back(std::move(child));
         }
     }
+    // Known as corners at once: balance() asks for them before it counts again.
+    m_isCorner.resize(m_position.size(), false);
     for (int child : m_pieces[at(piece)].children)
+    {
         m_pieces[at(child)].used = true;
+        for (int corner : m_pieces[at(child)].corners)
+            m_isCorner[at(corner)] = true;
+    }
 }
 
 void MeshRefinement::countCorners()
