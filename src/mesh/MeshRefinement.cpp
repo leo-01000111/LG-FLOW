@@ -32,6 +32,12 @@ MeshRefinement::MeshRefinement(const UnstructuredMesh& mesh, int deepest)
         for (FaceId f : mesh.patchFaces(p))
             m_patch[edge(toInt(mesh.face(f).nodes[0]), toInt(mesh.face(f).nodes[1]))] = p;
     }
+    for (int f = 0; f < mesh.numInteriorFaces(); ++f)
+        if (const MeshFace& face = mesh.face(FaceId{f}); face.patchId >= 0)
+            m_patch[edge(toInt(face.nodes[0]), toInt(face.nodes[1]))] = face.patchId;
+    for (int p = 0; p < mesh.numPatches(); ++p)
+        if (const auto across = mesh.passage(p))
+            m_passages[p] = *across;
     bend(mesh);
     build();
 }
@@ -359,5 +365,5 @@ void MeshRefinement::build()
     for (const auto& [sides, patch] : m_patch)
         if (m_isCorner[at(sides.first)] && m_isCorner[at(sides.second)])
             patches[edge(number[at(sides.first)], number[at(sides.second)])] = patch;
-    m_mesh.buildConnectivity(patches);
+    m_mesh.buildConnectivity(patches, {}, m_passages);
 }

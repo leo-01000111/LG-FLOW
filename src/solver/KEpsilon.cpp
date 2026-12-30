@@ -100,7 +100,7 @@ void KEpsilonIn<Dim>::initialize(const Mesh& mesh, std::span<const FaceGeometryI
                                  std::span<const BoundaryType> faceTypes, double speed)
 {
     TurbulenceModelIn<Dim>::initialize(mesh, geometry, faceTypes, speed);
-    require(speed > 0.0, "the flow needs a speed at an inlet or a moving wall");
+    require(speed > 0.0, "nothing drives the flow; give a speed, a pressure or a fan");
     const double k = 1.5 * m_intensity * m_intensity * speed * speed;
     if (m_diameter > 0.0)
         m_inletEddy = std::pow(C_MU, 0.25) * std::sqrt(k) * LENGTH * m_diameter;

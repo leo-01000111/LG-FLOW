@@ -275,7 +275,18 @@ std::vector<CurveId> Sketch::addRectangle(const Eigen::Vector2d& corner,
 
 void Sketch::setConstruction(CurveId id, bool construction)
 {
-    m_curves.at(id).construction = construction;
+    SketchCurve& c = m_curves.at(id);
+    c.construction = construction;
+    c.thin         = c.thin && !construction;
+}
+
+void Sketch::setThin(CurveId id, bool thin)
+{
+    SketchCurve& c = m_curves.at(id);
+    if (thin && c.isClosed())
+        refuse("only lines and arcs can be thin");
+    c.thin         = thin;
+    c.construction = c.construction && !thin;
 }
 
 void Sketch::remove(RuleId id)
@@ -668,6 +679,7 @@ SketchChange Sketch::fillet(PointId corner, const std::string& size)
     const Eigen::Vector2d u = point(p) - point(centre), v = point(q) - point(centre);
     const bool            turnsLeft = u.x() * v.y() - u.y() * v.x() > 0.0;
     const CurveId arc = addArc(centre, turnsLeft ? p : q, turnsLeft ? q : p, curve(lines[0]).side);
+    m_curves.at(arc).thin = curve(lines[0]).thin && curve(lines[1]).thin;
     for (SketchRule rule : {SketchRule{.kind = RuleKind::ON_CURVE, .points = {corner}, .curves = {lines[0]}},
                             SketchRule{.kind = RuleKind::ON_CURVE, .points = {corner}, .curves = {lines[1]}},
                             SketchRule{.kind = RuleKind::TANGENT, .curves = {lines[0], arc}},
@@ -851,7 +863,7 @@ SketchChange Sketch::trim(CurveId id, const Eigen::Vector2d& at)
         SketchCurve& c = m_curves.at(id);
         const PointId start = cut(*high), end = cut(*low);
         c = {.kind = CurveKind::ARC, .start = start, .end = end, .centre = was.centre,
-             .side = was.side, .construction = was.construction};
+             .side = was.side, .construction = was.construction, .thin = was.thin};
     }
     else if (low && high)
     {
@@ -948,7 +960,7 @@ std::set<CurveId> Sketch::outlineOf(CurveId id) const
         for (const CurveId c : outline)
             touched.insert({curve(c).start, curve(c).end});
         for (const auto& [other, c] : m_curves)
-            if (!c.construction && !c.isClosed()
+            if (!c.construction && !c.isClosed() && c.thin == curve(id).thin
                 && (touched.contains(c.start) || touched.contains(c.end)))
                 outline.insert(other);
     }
@@ -1144,7 +1156,7 @@ std::vector<std::vector<CurveId>> Sketch::outlines() const
     std::set<CurveId>                       left;
     for (const auto& [id, c] : m_curves)
     {
-        if (c.construction)
+        if (!c.isEdge())
             continue;
         if (c.isClosed())
         {
@@ -1211,10 +1223,22 @@ Drawing Sketch::drawing() const
     }
     if (loops.empty())
         refuse("there is no closed outline yet");
+    // Each piece of a thin line on its own: they join where their ends touch.
+    std::vector<Drawing::Loop> thin;
+    for (const auto& [id, c] : m_curves)
+        if (c.thin)
+            thin.push_back({drawn(id, true)});
+    for (const SketchPattern& pattern : m_patterns)
+        if (curve(pattern.curve).thin)
+            for (const CurveId id : outlineOf(pattern.curve))
+                for (long k = 1, count = std::lround(sizeOf(pattern.count, 0)); k < count; ++k)
+                    thin.push_back(Drawing::turned({drawn(id, true)}, point(pattern.centre),
+                                                   2.0 * std::numbers::pi * static_cast<double>(k)
+                                                       / static_cast<double>(count)));
     std::ranges::stable_sort(loops, std::ranges::greater{}, [](const Drawing::Loop& loop) {
         return std::abs(Drawing::area(loop));
     });
-    return Drawing(loops.front(), {std::next(loops.begin()), loops.end()});
+    return Drawing(loops.front(), {std::next(loops.begin()), loops.end()}, std::move(thin));
 }
 
 Sketch Sketch::from(const Drawing& drawing)
@@ -1298,6 +1322,44 @@ Sketch Sketch::from(const Drawing& drawing)
                                                                .curves = {drawn[k], drawn[next]}};
         }
     }
+    // Thin lines share the points that they touch, or stay on the curves.
+    double size = 0.0;
+    for (const DrawnCurve& c : drawing.outline())
+        size = std::max(size, (c.end - drawing.outline().front().start).norm());
+    const std::map<CurveId, SketchCurve> edges = sketch.m_curves;
+    const auto                           at    = [&](const Eigen::Vector2d& place) {
+        for (const auto& [id, known] : sketch.m_points)
+            if ((known - place).norm() < SMOOTH * size)
+                return id;
+        const PointId made = sketch.addPoint(place);
+        for (const auto& [id, c] : edges)
+            if (c.kind != CurveKind::OUTLINE)
+                for (const DrawnCurve& piece :
+                     c.kind == CurveKind::CIRCLE ? sketch.loopOf(id) : Drawing::Loop{sketch.drawn(id, true)})
+                    if (nearest(piece, place).second < SMOOTH * size)
+                    {
+                        sketch.m_rules[RuleId{sketch.m_nextRule++}] = {
+                            .kind = RuleKind::ON_CURVE, .points = {made}, .curves = {id}};
+                        return made;
+                    }
+        return made;
+    };
+    for (const Drawing::Loop& line : drawing.thin())
+        for (const DrawnCurve& c : line)
+        {
+            const PointId start = at(c.start), end = at(c.end);
+            const CurveId id = std::abs(c.angle) > 0.0
+                                   ? sketch.addArc(sketch.addPoint(c.centre), c.angle > 0.0 ? start : end,
+                                                   c.angle > 0.0 ? end : start, side(c.patch))
+                                   : sketch.addLine(start, end, side(c.patch));
+            sketch.setThin(id, true);
+            const Eigen::Vector2d d = c.end - c.start;
+            if (!(std::abs(c.angle) > 0.0)
+                && std::min(std::abs(d.x()), std::abs(d.y())) < SMOOTH * d.norm())
+                sketch.m_rules[RuleId{sketch.m_nextRule++}] = {
+                    .kind = std::abs(d.y()) < std::abs(d.x()) ? RuleKind::HORIZONTAL : RuleKind::VERTICAL,
+                    .curves = {id}};
+        }
     if (!SketchSolver(sketch).holds() && !SketchSolver(sketch).solve())
         sketch.m_rules.clear();  // the shape matters more than the rules guessed from it
     return sketch;
@@ -1325,7 +1387,7 @@ void Sketch::write(std::ostream& out) const
             out << std::format("shape {} {} {} {}", c(id), p(curve.start), p(curve.end), curve.side);
         else
             out << std::format("circle {} {} {} {}", c(id), p(curve.centre), curve.radius, curve.side);
-        out << (curve.construction ? " construction\n" : "\n");
+        out << (curve.construction ? " construction\n" : curve.thin ? " thin\n" : "\n");
         for (const Eigen::Vector2d& corner : curve.corners)
             out << std::format("  corner {} {}\n", tidy(corner.x()), tidy(corner.y()));
     }
@@ -1463,9 +1525,11 @@ Sketch Sketch::read(std::istream& in)
                 refuse(w[1] + " has no length");
             curve.side = w[length - 1];
             checkSide(curve.side);
-            if (w.size() > length && w[length] != "construction")
+            const std::string last = w.size() > length ? w[length] : "";
+            if (!last.empty() && last != "construction" && (last != "thin" || curve.isClosed()))
                 refuse("'" + w[length] + "' does not belong here");
-            curve.construction = w.size() > length;
+            curve.construction = last == "construction";
+            curve.thin         = last == "thin";
             sketch.m_curves[c] = curve;
             sketch.m_nextCurve = std::max(sketch.m_nextCurve, static_cast<int>(c) + 1);
             shape = curve.kind == CurveKind::OUTLINE ? std::optional(c) : std::nullopt;

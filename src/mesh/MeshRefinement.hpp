@@ -3,6 +3,7 @@
 #include "mesh/UnstructuredMesh.hpp"
 
 #include <array>
+#include <map>
 #include <span>
 #include <unordered_map>
 #include <utility>
@@ -101,6 +102,7 @@ private:
     std::unordered_map<Edge, int, PairHash> m_patch;    ///< Of boundary sides.
     /// From the middle of a side to the curve; no entry for straight ones.
     std::unordered_map<Edge, Eigen::Vector2d, PairHash> m_bulge;
+    std::map<int, Eigen::Vector2d>          m_passages;  ///< Patches inside the fluid.
     std::vector<bool>                       m_isCorner;  ///< Per node, of a cell in the mesh.
     std::vector<int>                        m_cells;     ///< Piece per cell of the present mesh.
     std::vector<std::string>                m_patchNames;

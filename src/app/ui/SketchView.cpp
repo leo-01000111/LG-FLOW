@@ -1495,8 +1495,15 @@ void SketchView::paintCurves(QPainter& painter) const
         if (c.construction)
             pen.setDashPattern({8, 3, 2, 3});
         pen.setCapStyle(Qt::RoundCap);
+        if (c.thin)  // two lines, as it has two sides
+            pen.setWidthF(6.0);
         painter.setPen(pen);
         painter.drawPath(path);
+        if (c.thin)
+        {
+            painter.setPen(QPen(theme.field, 2.5, Qt::SolidLine, Qt::FlatCap));
+            painter.drawPath(path);
+        }
         if (c.kind == Curve::OUTLINE)
         {
             // The line that carries it, which sizes and constraints are about.

@@ -173,9 +173,93 @@ UnstructuredMesh::computeCentroidAndArea(std::span<const NodeId>      nodeIds,
 
 // ── buildConnectivity ─────────────────────────────────────────────────────────
 
-void UnstructuredMesh::buildConnectivity(
-    const std::unordered_map<std::pair<int, int>, int, PairHash>& boundaryEdgeToPatch)
+std::optional<Eigen::Vector2d> UnstructuredMesh::passage(int patchIndex) const
 {
+    const auto found = m_passages.find(patchIndex);
+    return found == m_passages.end() ? std::nullopt : std::optional(found->second);
+}
+
+UnstructuredMesh::EdgePatches UnstructuredMesh::splitNodes(EdgePatches          patchOfEdge,
+                                                           const std::set<int>& sheets)
+{
+    const auto key     = [](int a, int b) { return std::pair(std::min(a, b), std::max(a, b)); };
+    const auto isSheet = [&](int a, int b) {
+        const auto found = patchOfEdge.find(key(a, b));
+        return found != patchOfEdge.end() && sheets.contains(found->second);
+    };
+    std::map<int, std::vector<std::size_t>> cellsAt;  // of the nodes on sheets
+    for (const auto& [edge, patch] : patchOfEdge)
+        if (sheets.contains(patch))
+            cellsAt[edge.first] = cellsAt[edge.second] = {};
+    std::map<std::size_t, std::vector<int>> before;  // the nodes of cells there, before any changes
+    for (std::size_t c = 0; c < m_cells.size(); ++c)
+        for (const NodeId n : m_cells[c].nodes)
+            if (const auto found = cellsAt.find(toInt(n)); found != cellsAt.end())
+            {
+                found->second.push_back(c);
+                std::vector<int>& nodes = before[c];
+                if (nodes.empty())
+                    for (const NodeId corner : m_cells[c].nodes)
+                        nodes.push_back(toInt(corner));
+            }
+
+    for (const auto& [n, around] : cellsAt)
+    {
+        const auto ends = [&, node = n](std::size_t c) {  // the other ends of its two edges at n
+            const std::vector<int>& nodes = before.at(c);
+            const auto k = static_cast<std::size_t>(std::ranges::find(nodes, node) - nodes.begin());
+            return std::pair(nodes[(k + nodes.size() - 1) % nodes.size()], nodes[(k + 1) % nodes.size()]);
+        };
+        std::set<std::size_t> left(around.begin(), around.end());
+        for (bool first = true; !left.empty(); first = false)
+        {
+            // Cells that one gets to around the node without going through a sheet keep a common one.
+            std::vector<std::size_t> group{*left.begin()};
+            left.erase(left.begin());
+            for (std::size_t k = 0; k < group.size(); ++k)
+            {
+                const auto [a, b] = ends(group[k]);
+                for (auto other = left.begin(); other != left.end();)
+                {
+                    const auto [p, q]  = ends(*other);
+                    const bool  meetsA = (a == p || a == q) && !isSheet(n, a);
+                    const bool  meetsB = (b == p || b == q) && !isSheet(n, b);
+                    if (!meetsA && !meetsB)
+                    {
+                        ++other;
+                        continue;
+                    }
+                    group.push_back(*other);
+                    other = left.erase(other);
+                }
+            }
+            if (first)
+                continue;
+            const NodeId copy = addNode(MeshNode(m_nodes[static_cast<std::size_t>(n)]));
+            for (const std::size_t c : group)
+                std::ranges::replace(m_cells[c].nodes, NodeId{n}, copy);
+        }
+    }
+
+    // The edges of the cells there have new names.
+    EdgePatches result = patchOfEdge;
+    for (const auto& [c, nodes] : before)
+        for (std::size_t k = 0; k < nodes.size(); ++k)
+        {
+            const std::size_t next = (k + 1) % nodes.size();
+            if (const auto found = patchOfEdge.find(key(nodes[k], nodes[next])); found != patchOfEdge.end())
+                result[key(toInt(m_cells[c].nodes[k]), toInt(m_cells[c].nodes[next]))] = found->second;
+        }
+    return result;
+}
+
+void UnstructuredMesh::buildConnectivity(
+    const std::unordered_map<std::pair<int, int>, int, PairHash>& givenPatches,
+    const std::set<int>& sheets, const std::map<int, Eigen::Vector2d>& passages)
+{
+    m_passages                            = passages;
+    const EdgePatches boundaryEdgeToPatch = sheets.empty() ? givenPatches : splitNodes(givenPatches, sheets);
+
     // Phase 1: walk every cell's edge list and collect half-faces.
     // A "half-face" is one directed edge from a single cell's perspective.
     // When two cells share an edge, we combine them into one interior face.
@@ -236,8 +320,9 @@ void UnstructuredMesh::buildConnectivity(
                         "(nodes " + std::to_string(key.first) + ", " + std::to_string(key.second) + ")");
 
                 rawFaces[static_cast<std::size_t>(fIdx)].neighbour = CellId{ci};
-                // Interior faces have patchId -1 regardless of boundary map.
-                rawFaces[static_cast<std::size_t>(fIdx)].patchId = -1;
+                // Interior faces have patchId -1 unless they are a passage.
+                if (!passages.contains(rawFaces[static_cast<std::size_t>(fIdx)].patchId))
+                    rawFaces[static_cast<std::size_t>(fIdx)].patchId = -1;
             }
         }
     }
@@ -351,7 +436,8 @@ void UnstructuredMesh::buildConnectivity(
     for (int fi = 0; fi < static_cast<int>(m_faces.size()); ++fi)
     {
         const MeshFace& f = m_faces[static_cast<std::size_t>(fi)];
-        if (f.patchId >= 0 && static_cast<std::size_t>(f.patchId) < m_patchFaces.size())
+        if (toInt(f.neighbour) < 0 && f.patchId >= 0
+            && static_cast<std::size_t>(f.patchId) < m_patchFaces.size())
             m_patchFaces[static_cast<std::size_t>(f.patchId)].push_back(FaceId{fi});
     }
 }

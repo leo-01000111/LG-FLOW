@@ -39,41 +39,7 @@ double positive(const Config& config, const std::string& key, double fallback)
 
 double cross(const Vector2d& a, const Vector2d& b) { return a.x() * b.y() - a.y() * b.x(); }
 
-Vector2d turned(const Vector2d& point, const Vector2d& centre, double angle)
-{
-    return centre + Eigen::Rotation2Dd(angle) * (point - centre);
-}
-
 bool isArc(const DrawnCurve& c) { return std::abs(c.angle) > 0.0; }
-
-/// The point of a curve at a share of its length.
-Vector2d along(const DrawnCurve& c, double share)
-{
-    return isArc(c) ? turned(c.start, c.centre, share * c.angle)
-                    : Vector2d(c.start + share * (c.end - c.start));
-}
-
-/// Share of the length at which a curve is nearest to a point, and the distance there.
-std::pair<double, double> nearest(const DrawnCurve& c, const Vector2d& p)
-{
-    double share = 0.0;
-    if (isArc(c))
-    {
-        const Vector2d from = c.start - c.centre, to = p - c.centre;
-        double angle = std::atan2(cross(from, to), from.dot(to));
-        if (c.angle > 0.0 && angle < 0.0)
-            angle += 2.0 * std::numbers::pi;
-        else if (c.angle < 0.0 && angle > 0.0)
-            angle -= 2.0 * std::numbers::pi;
-        share = angle / c.angle;
-        if (share > 1.0)  // beyond one of its ends
-            share = (p - c.start).norm() < (p - c.end).norm() ? 0.0 : 1.0;
-    }
-    else
-        share = std::clamp((p - c.start).dot(c.end - c.start) / (c.end - c.start).squaredNorm(),
-                           0.0, 1.0);
-    return {share, (along(c, share) - p).norm()};
-}
 
 /// A flat piece of the geometry, a sheet or a side of the box, with its curves in the plane.
 struct Plane

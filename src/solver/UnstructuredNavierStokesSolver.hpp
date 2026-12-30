@@ -62,7 +62,7 @@ struct FanResult
  *   buoyancy in the next iteration (see HeatTransfer).
  * - Rotor: with `rotor.speed`, part of a steady 2D flow is solved in a turning frame (see
  *   RotatingZone).
- * - Fans: in 3D, sheets (see Sheet) with `bc.NAME.type` = FAN raise the pressure by
+ * - Fans: thin lines of a Drawing, and in 3D sheets (see Sheet), with `bc.NAME.type` = FAN raise the pressure by
  *   `bc.NAME.pressure_jump` [Pa] where the flow goes through them, in the direction of the sheet, or by
  *   what the file `bc.NAME.curve` says for the flow through them (see FanCurve).
  * - With `mesh.adapt` = true the mesh of a steady 2D run refines itself (see MeshAdaption).

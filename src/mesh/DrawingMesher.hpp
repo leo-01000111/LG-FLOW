@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <istream>
 #include <string>
+#include <utility>
 #include <vector>
 
 /** @brief A straight line or an arc of a drawing, and the patch it belongs to. */
@@ -19,8 +20,14 @@ struct DrawnCurve
     std::string     patch;
 };
 
+/** @brief The point of a curve at a share of its length. */
+[[nodiscard]] Eigen::Vector2d along(const DrawnCurve& curve, double share);
+
+/** @brief Share of the length at which a curve is nearest to a point, and the distance there. */
+[[nodiscard]] std::pair<double, double> nearest(const DrawnCurve& curve, const Eigen::Vector2d& point);
+
 /**
- * @brief A 2D flow domain as a text file: an outline and any number of holes in it.
+ * @brief A 2D flow domain as a text file: an outline, any number of holes in it, and thin lines.
  *
  * One statement per line, `#` starts a comment:
  *
@@ -35,6 +42,12 @@ struct DrawnCurve
  *     from ...
  *     circle 1 1 0.2 pipe          # or a round one: centre, radius, patch
  *     repeat 5 1 1                 # the last hole 5 times in all, evenly around (1, 1)
+ *     thin                         # a line in the fluid, without thickness: a wall or a fan
+ *     from 3 0
+ *     line 3 1 baffle
+ *
+ * A thin line has fluid on both sides. Its ends may touch the outline, a hole or another thin line;
+ * apart from that it crosses nothing. `repeat` works for it too.
  *
  * It holds no commands, so a drawing from someone else is safe to open.
  */
@@ -43,8 +56,8 @@ class Drawing
 public:
     using Loop = std::vector<DrawnCurve>;
 
-    /** @brief From closed loops: the outside and the holes in it. */
-    Drawing(Loop outline, std::vector<Loop> holes);
+    /** @brief From closed loops, the outside and the holes in it, and the lines of thin things. */
+    explicit Drawing(Loop outline, std::vector<Loop> holes = {}, std::vector<Loop> thin = {});
 
     /** @brief A circle as a loop of four arcs. */
     [[nodiscard]] static Loop circle(const Eigen::Vector2d& centre, double radius,
@@ -80,11 +93,15 @@ public:
     /** @brief The holes [m]. */
     [[nodiscard]] const std::vector<Loop>& holes() const { return m_holes; }
 
+    /** @brief The thin lines [m]. They are open. */
+    [[nodiscard]] const std::vector<Loop>& thin() const { return m_thin; }
+
 private:
     Drawing() = default;
 
     Loop              m_outline;
     std::vector<Loop> m_holes;
+    std::vector<Loop> m_thin;
 };
 
 /**
@@ -100,7 +117,9 @@ private:
  * - `rotor.*`: edges follow the circles of the turning zone, see RotatingZone, and
  *   `rotor.cell` is the size of the cells in it [m]; `mesh.cell` by default.
  *
- * @throws std::invalid_argument for bad values, a hole across the edge of the rotor zone, or more
+ * Thin lines are walls, or fans if `bc.NAME.type` = FAN. A fan blows to the right, or straight up.
+ *
+ * @throws std::invalid_argument for bad values, thin walls that close off a part, a hole across the edge of the rotor zone, or more
  *         than 3 million cells; std::runtime_error if Gmsh fails or was left out of the build.
  */
 [[nodiscard]] UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config);

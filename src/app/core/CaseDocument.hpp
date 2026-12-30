@@ -283,6 +283,7 @@ private:
         std::shared_ptr<const VolumeSurface> surface;  ///< In 3D.
         std::shared_ptr<const PlaneMesh>     plane;    ///< In 2D.
         std::vector<QString>                 patches;
+        std::vector<QString>                 thin;     ///< Those that are thin lines of a drawing.
         int                                  cells{0};
         bool                                 drawing{false};
         QString                              drawingProblem;  ///< With the cells or the rotor.
@@ -292,6 +293,10 @@ private:
     /// Meshes a drawing for the view: without thin cells at walls, and coarser than asked if
     /// that takes too long while typing. The run makes its own mesh.
     [[nodiscard]] UnstructuredMesh previewMesh(const std::string& file);
+    /// What the case or an edit says, without a default.
+    [[nodiscard]] QString rawValue(const QString& key) const;
+    /// The names of the thin lines in a drawing; none if it cannot be read.
+    [[nodiscard]] static std::vector<QString> thinSides(const std::string& file);
     MeshFile m_mesh;
     FieldKind                        m_shownField{FieldKind::SPEED};
     QString                          m_runMeshKey;  ///< meshKey() of m_runMesh.

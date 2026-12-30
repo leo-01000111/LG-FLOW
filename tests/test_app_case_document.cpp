@@ -764,3 +764,30 @@ TEST(CaseDocument, IsVisible_Gas_ShowsWhatTheCompressibleSolverReads)
     document.setValue("solver.turbulence", "KE");
     EXPECT_FALSE(document.blockingProblems().empty());
 }
+
+TEST(CaseDocument, ThinLines_VentilatedBox_AreSidesThatCanBeFans)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/ventilated_box/case.cfg");
+    const auto shown = [&](const char* key) {
+        const Setting* setting = document.find(key);
+        return setting && document.isVisible(*setting);
+    };
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_TRUE(shown("bc.fan.curve"));
+    EXPECT_FALSE(shown("bc.fan.pressure_jump"));
+    EXPECT_FALSE(shown("bc.plate.curve"));
+    EXPECT_TRUE(document.offers(*document.find("bc.fan.type"), "WALL"));
+    EXPECT_FALSE(document.offers(*document.find("bc.fan.type"), "INLET"));
+    EXPECT_FALSE(document.offers(*document.find("bc.box.type"), "FAN"));
+    EXPECT_TRUE(document.isDriven());
+    EXPECT_TRUE(document.toConfig().get<std::string>("bc.fan.curve").ends_with(
+        "ventilated_box/fan_curve.csv"));
+
+    document.setValue("bc.fan.curve", "");
+    EXPECT_TRUE(shown("bc.fan.pressure_jump"));
+    document.setValue("bc.fan.type", "WALL");  // which closes the duct
+    EXPECT_FALSE(document.problems().empty());
+    document.setValue("bc.fan.type", "FAN");
+    EXPECT_TRUE(document.problems().empty());
+}

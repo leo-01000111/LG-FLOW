@@ -161,6 +161,7 @@ void CompressibleSolver::readBoundaries()
     m_reference = 0.0;
     for (int p = 0; p < m_mesh.numPatches(); ++p)
     {
+        require(!m_mesh.passage(p), "the fast solver has no fans; leave out '" + m_mesh.patchName(p) + "'");
         if (m_mesh.patchFaces(p).empty())
             continue;
         const std::string name = m_mesh.patchName(p), key = "bc." + name;

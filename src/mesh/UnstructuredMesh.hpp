@@ -4,6 +4,9 @@
 #include <array>
 #include <span>
 #include <stdexcept>
+#include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -212,10 +215,19 @@ public:
      *   6. Rebuild each cell's face list from the final ordering.
      *
      * @param boundaryEdgeToPatch Maps canonical edge key to patch index.
+     * @param sheets   Patches inside the fluid that are walls without thickness. Each of their
+     *                 edges becomes two boundary faces, and the nodes between them are doubled, so
+     *                 that no cell has a node in common with one across the wall.
+     * @param passages Patches that keep their edges inside the fluid as faces of a patch, see
+     *                 passage(), and the direction in which the flow goes through them.
      * @throws std::runtime_error if an edge is shared by 3+ cells.
      */
     void buildConnectivity(
-        const std::unordered_map<std::pair<int, int>, int, PairHash>& boundaryEdgeToPatch);
+        const std::unordered_map<std::pair<int, int>, int, PairHash>& boundaryEdgeToPatch,
+        const std::set<int>& sheets = {}, const std::map<int, Eigen::Vector2d>& passages = {});
+
+    /** @brief Unit vector through a patch inside the fluid; nothing for any other patch. */
+    [[nodiscard]] std::optional<Eigen::Vector2d> passage(int patchIndex) const;
 
 private:
     std::vector<MeshNode>  m_nodes;
@@ -224,7 +236,12 @@ private:
     std::vector<std::string>         m_patchNames;
     std::vector<std::vector<FaceId>> m_patchFaces;
     std::unordered_map<std::string, int> m_patchIndex;
+    std::map<int, Eigen::Vector2d>       m_passages;
     int m_numInteriorFaces{0};
+
+    using EdgePatches = std::unordered_map<std::pair<int, int>, int, PairHash>;
+    /// Doubles the nodes of the edges of `sheets` for the cells that only meet across them.
+    [[nodiscard]] EdgePatches splitNodes(EdgePatches patchOfEdge, const std::set<int>& sheets);
 
     /**
      * @brief Computes the centroid and area of a polygon from its node list.

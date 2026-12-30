@@ -445,6 +445,26 @@ repeat 3 20 10               # that hole 3 times in all, evenly around (20, 10)
 
 `hole` starts a hole with an outline of its own, written like `outline`.
 
+`thin` starts a line in the fluid without thickness, such as a plate or a blade. It has a `from` and any
+number of lines and arcs, and does not close:
+
+```
+thin
+from 25 0
+line 25 12 plate             # a plate that stands on the floor
+```
+
+- The flow passes it on both sides. Its force is that on both together.
+- Its ends may touch the outline, a hole or another thin line. Apart from that it crosses nothing.
+- `repeat` after it repeats the line.
+- With `mesh.wall_cell` it gets thin cells on both sides and around its free ends, where the cells along
+  it get shorter too. If such a run diverges, try smaller relaxation factors (`solver.alpha_u = 0.4`).
+- With `bc.NAME.type = FAN` a straight one is a fan, which blows to the right, or up if it lies flat. It
+  takes `bc.NAME.pressure_jump` or `bc.NAME.curve` as [in 3D](#thin-walls-and-fans); flows are in m²/s,
+  per metre of depth, or in m³/s around an axis. Compressible flow has no fans.
+
+`cases/ventilated_box` has two plates and a fan.
+
 A sketch, a file that ends in `.sketch`, is a drawing whose points are held in place by constraints
 and dimensions. Sizes have names and can be formulas, so changing one moves everything that depends
 on it:
@@ -457,7 +477,7 @@ point p3 0 0.2
 line c1 p0 p1 floor          # from p0 to p1; this side is called floor
 line c2 p1 p2 outlet
 line c3 p2 p3 lid
-line c4 p3 p0 inlet
+line c4 p3 p0 inlet          # with "thin" after the name it would be a thin wall
 rule horizontal c1
 rule horizontal c3
 rule vertical c2
@@ -495,6 +515,7 @@ The app draws these files: **Draw** or **Edit sketch** in the Geometry stage of 
   them to see what can still move: that is drawn in another colour than what is fixed.
 - The size tool measures a line, a circle, or the distance or angle between two things. Double-click a size to change
   it; `width = 0.4` renames it at the same time.
+- **Thin wall** makes selected lines and arcs walls without thickness, or fans.
 - Fillet rounds a corner, and trim cuts away a piece up to where other curves cross it.
 - Sides and sizes are listed on the left, where both can be renamed. What was set for a side stays
   with it. Circles mark the ends of an outline that is still open.
@@ -1026,6 +1047,18 @@ of the sphere. CTest `Sphere`, slow, runs the coarse one, which is `cases/sphere
 | 65 494 | 1.109 | 1.6 % |
 | Schiller and Naumann | 1.092 | |
 
+### Thin plate, 2D
+
+A plate of 1 m without thickness, along the flow at Re = 1000. The drag of both sides together, against
+the boundary layer theory of Blasius with the correction for the trailing edge (Stewartson, Messiter),
+which gives 0.0483 N/m:
+
+| Cells along the plate | First cell | Drag [N/m] | Difference |
+|---|---|---|---|
+| 25 | 4 mm | 0.0496 | 2.6 % |
+| 50 | 2 mm | 0.0492 | 1.9 % |
+| 50 | 0.5 mm | 0.0490 | 1.4 % |
+
 ### Thin walls and fans, 3D
 
 A flat delta wing of aspect ratio 1 at 20 degrees, half of it in a box with slip walls, Re = 1e6 on
@@ -1173,6 +1206,7 @@ unstructured solver or the turbulence cases.
 | `cases/expansion/case.cfg`, `case_walls.cfg` | unstructured, needs Gmsh | Turbulent water flow through a pipe that widens suddenly, with wall functions or resolved walls. [Tutorial](docs/tutorials/expansion.md) |
 | `cases/nozzle/case.cfg` | compressible, needs Gmsh | Turbulent air through a round nozzle, at up to Mach 1.1, or with a shock. [Tutorial](docs/tutorials/nozzle.md) |
 | `cases/fan/case.cfg` | unstructured, needs Gmsh | A radial fan with 11 blades at 300 rad/s, 12.0 to 12.5 m²/s per metre of depth. [Tutorial](docs/tutorials/fan.md) |
+| `cases/ventilated_box/case.cfg` | unstructured, needs Gmsh | Air drawn through a box by a fan with a curve, around two thin plates |
 | `cases/delta_wing/case.cfg` | unstructured, 3D, needs Gmsh | Half a delta wing at 30 degrees in a wind tunnel, with a fan. [Tutorial](docs/tutorials/delta_wing.md) |
 | `cases/heated_cavity/case_ra1e5.cfg` | unstructured | Air in a box with a warm and a cold side wall, Ra = 1e5. 1.179 W/m on 60 x 60 cells, reference 1.169 W/m |
 | `cases/heated_block/case.cfg` | unstructured | Air cooling an aluminium block that makes 5 W per metre of depth, Re = 100 |

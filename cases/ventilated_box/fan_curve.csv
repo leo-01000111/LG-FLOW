@@ -1,0 +1,7 @@
+# Pressure rise of the fan at each flow, per metre of depth.
+flow, pressure
+0, 12
+0.02, 10
+0.04, 7
+0.06, 3
+0.075, 0

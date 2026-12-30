@@ -377,7 +377,7 @@ void SketchEditor::refresh()
 
     std::map<PointId, int> meeting;
     for (const auto& [id, c] : s.curves())
-        if (!c.construction && !c.isClosed())
+        if (c.isEdge() && !c.isClosed())
         {
             ++meeting[c.start];
             ++meeting[c.end];

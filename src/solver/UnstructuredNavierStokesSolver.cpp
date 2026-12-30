@@ -331,6 +331,21 @@ void SimpleSolver<Dim>::setUp(const Mesh& mesh, const Mesh* solid)
         double speed = 0.0;
         for (const Vector& u : m_faceVelocity)
             speed = std::max(speed, u.norm());
+        if (!(speed > 0.0))
+        {
+            // Pressure alone drives the flow. Bernoulli tells how fast it can get.
+            double rise = 0.0, low = std::numeric_limits<double>::max(), high = -low;
+            for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+                if (isOpen(m_faceType[at(f)]))
+                {
+                    low  = std::min(low, m_givenPressure[at(f)]);
+                    high = std::max(high, m_givenPressure[at(f)]);
+                    rise = high - low;
+                }
+            for (const Fan& fan : m_fans)
+                rise = std::max(rise, fan.curve ? fan.curve->largest() : std::abs(fan.jump));
+            speed = std::sqrt(2.0 * rise / m_rho);
+        }
         if (!m_inletK.empty())
             m_turbulence->setInlet(m_inletK, m_inletEpsilon);
         m_turbulence->initialize(m_mesh, m_geometry, m_faceType, speed);
@@ -399,7 +414,14 @@ void SimpleSolver<Dim>::adapt()
                                                 return m_heat->temperature()[k];
                                             }));
         }
+        std::vector<double> rise;
+        for (const Fan& fan : m_fans)
+            rise.push_back(fan.jump);
         setUp(m_adaption->mesh(), nullptr);
+        for (std::size_t k = 0; k < m_fans.size(); ++k)
+            m_fans[k].jump = rise[k];
+        if (!m_fans.empty())
+            setJumps();
         CellField<Vector> start(m_mesh, Vector::Zero());
         CellField<double> warmth(m_mesh, 0.0);
         for (int c = 0; c < m_mesh.numCells(); ++c)
@@ -575,133 +597,129 @@ void SimpleSolver<Dim>::initializeFans()
 {
     m_fans.clear();
     m_jump.clear();
-    if constexpr (Dim == 3)
+    for (int p = 0; p < m_mesh.numPatches(); ++p)
+        if (const auto across = m_mesh.passage(p))
+        {
+            const std::string key  = "bc." + m_mesh.patchName(p) + ".pressure_jump";
+            const double      jump = m_config.get<double>(key, 0.0);
+            if (!std::isfinite(jump))
+                throw std::invalid_argument("UnstructuredNavierStokesSolver: " + key
+                                            + " must be finite");
+            Fan fan{p, jump, *across, {}, {}};
+            if (const std::string file = m_config.get<std::string>(
+                    "bc." + m_mesh.patchName(p) + ".curve", std::string());
+                !file.empty())
+            {
+                fan.curve = FanCurve::read(std::filesystem::path(file));
+                fan.jump  = fan.curve->at(0.0);
+            }
+            m_fans.push_back(std::move(fan));
+        }
+    if (m_fans.empty())
+        return;
+    m_jump.assign(at(m_mesh.numFaces()), 0.0);
+    std::map<int, std::set<int>> cellsAround;  // of the nodes of fans
+    for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
     {
-        for (int p = 0; p < m_mesh.numPatches(); ++p)
-            if (const auto across = m_mesh.passage(p))
-            {
-                const std::string key  = "bc." + m_mesh.patchName(p) + ".pressure_jump";
-                const double      jump = m_config.get<double>(key, 0.0);
-                if (!std::isfinite(jump))
-                    throw std::invalid_argument("UnstructuredNavierStokesSolver: " + key
-                                                + " must be finite");
-                Fan fan{p, jump, *across, {}, {}};
-                if (const std::string file = m_config.get<std::string>(
-                        "bc." + m_mesh.patchName(p) + ".curve", std::string());
-                    !file.empty())
-                {
-                    fan.curve = FanCurve::read(std::filesystem::path(file));
-                    fan.jump  = fan.curve->at(0.0);
-                }
-                m_fans.push_back(std::move(fan));
-            }
-        if (m_fans.empty())
-            return;
-        m_jump.assign(at(m_mesh.numFaces()), 0.0);
-        std::map<int, std::set<int>> cellsAround;  // of the nodes of fans
-        for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
-        {
-            const Face& face = m_mesh.face(FaceId{f});
-            const auto  fan  = std::ranges::find(m_fans, face.patchId, &Fan::patch);
-            if (fan == m_fans.end())
-                continue;
-            for (const NodeId n : face.nodes)
-                cellsAround[toInt(n)];
-        }
-        for (int c = 0; c < m_mesh.numCells(); ++c)
-            for (const NodeId n : m_mesh.cell(CellId{c}).nodes)
-                if (const auto found = cellsAround.find(toInt(n)); found != cellsAround.end())
-                    found->second.insert(c);
-
-        // The steps are proportional to the rise, so once for a rise of 1 Pa is enough.
-        for (Fan& unit : m_fans)
-        {
-            const auto rise = [&](FaceId id) {
-                const Face& face = m_mesh.face(id);
-                return face.patchId != unit.patch                  ? 0.0
-                       : unit.across.dot(face.normal) > 0.0 ? 1.0
-                                                                   : -1.0;
-            };
-            std::map<int, std::map<int, double>> steps;  // from a cell to others: what the fan adds
-            for (const auto& [n, around] : cellsAround)
-            {
-                // Around the rim one gets behind the fan without going through it. There is no telling
-                // the step then, and it is left out.
-                const NodeId                               node{n};
-                std::map<int, std::pair<int, double>>      side;  // group of cells and the step to it
-                std::vector<std::tuple<int, int, double>>  links;
-                const auto spread = [&](std::vector<int> open) {
-                    while (!open.empty())
-                    {
-                        const int c = open.back();
-                        open.pop_back();
-                        for (const FaceId id : m_mesh.cell(CellId{c}).faces)
-                        {
-                            const Face& face = m_mesh.face(id);
-                            if (m_mesh.isBoundaryFace(id)
-                                || std::ranges::find(face.nodes, node) == face.nodes.end())
-                                continue;
-                            const bool isOwner = toInt(face.owner) == c;
-                            const int  other   = toInt(isOwner ? face.neighbour : face.owner);
-                            const bool isFan   = m_mesh.passage(face.patchId).has_value();
-                            if (isFan)
-                            {
-                                links.emplace_back(c, other,
-                                                   (isOwner ? 1.0 : -1.0) * rise(id));
-                                continue;
-                            }
-                            if (side.try_emplace(other, side.at(c)).second)
-                                open.push_back(other);
-                        }
-                    }
-                };
-                int groups = 0;
-                for (const int c : around)
-                    if (side.try_emplace(c, groups, 0.0).second)
-                    {
-                        ++groups;
-                        spread({c});
-                    }
-                // The step to each group, starting from the first.
-                std::map<int, double> level{{0, 0.0}};
-                for (bool more = true; more;)
-                {
-                    more = false;
-                    for (const auto& [from, to, step] : links)
-                        if (const int a = side.at(from).first, b = side.at(to).first;
-                            level.contains(a) && !level.contains(b))
-                        {
-                            level[b] = level.at(a) + step;
-                            more     = true;
-                        }
-                }
-                for (const int a : around)
-                    for (const int b : around)
-                        if (const int from = side.at(a).first, to = side.at(b).first;
-                            from != to && level.contains(from) && level.contains(to))
-                            steps[a][b] = level.at(to) - level.at(from);
-            }
-            for (const auto& [c, others] : steps)
-                unit.gradient.emplace_back(
-                    CellId{c}, m_pressureGradient->fromChanges(CellId{c}, [&](CellId other) {
-                        const auto found = others.find(toInt(other));
-                        return found == others.end() ? 0.0 : -found->second;
-                    }));
-        }
-        setJumps();
+        const Face& face = m_mesh.face(FaceId{f});
+        const auto  fan  = std::ranges::find(m_fans, face.patchId, &Fan::patch);
+        if (fan == m_fans.end())
+            continue;
+        for (const NodeId n : face.nodes)
+            cellsAround[toInt(n)];
     }
+    for (int c = 0; c < m_mesh.numCells(); ++c)
+        for (const NodeId n : m_mesh.cell(CellId{c}).nodes)
+            if (const auto found = cellsAround.find(toInt(n)); found != cellsAround.end())
+                found->second.insert(c);
+
+    // The steps are proportional to the rise, so once for a rise of 1 Pa is enough.
+    for (Fan& unit : m_fans)
+    {
+        const auto rise = [&](FaceId id) {
+            const Face& face = m_mesh.face(id);
+            return face.patchId != unit.patch                  ? 0.0
+                   : unit.across.dot(face.normal) > 0.0 ? 1.0
+                                                               : -1.0;
+        };
+        std::map<int, std::map<int, double>> steps;  // from a cell to others: what the fan adds
+        for (const auto& [n, around] : cellsAround)
+        {
+            // Around the rim one gets behind the fan without going through it. There is no telling
+            // the step then, and it is left out.
+            const NodeId                               node{n};
+            std::map<int, std::pair<int, double>>      side;  // group of cells and the step to it
+            std::vector<std::tuple<int, int, double>>  links;
+            const auto spread = [&](std::vector<int> open) {
+                while (!open.empty())
+                {
+                    const int c = open.back();
+                    open.pop_back();
+                    for (const FaceId id : m_mesh.cell(CellId{c}).faces)
+                    {
+                        const Face& face = m_mesh.face(id);
+                        if (m_mesh.isBoundaryFace(id)
+                            || std::ranges::find(face.nodes, node) == face.nodes.end())
+                            continue;
+                        const bool isOwner = toInt(face.owner) == c;
+                        const int  other   = toInt(isOwner ? face.neighbour : face.owner);
+                        const bool isFan   = m_mesh.passage(face.patchId).has_value();
+                        if (isFan)
+                        {
+                            links.emplace_back(c, other,
+                                               (isOwner ? 1.0 : -1.0) * rise(id));
+                            continue;
+                        }
+                        if (side.try_emplace(other, side.at(c)).second)
+                            open.push_back(other);
+                    }
+                }
+            };
+            int groups = 0;
+            for (const int c : around)
+                if (side.try_emplace(c, groups, 0.0).second)
+                {
+                    ++groups;
+                    spread({c});
+                }
+            // The step to each group, starting from the first.
+            std::map<int, double> level{{0, 0.0}};
+            for (bool more = true; more;)
+            {
+                more = false;
+                for (const auto& [from, to, step] : links)
+                    if (const int a = side.at(from).first, b = side.at(to).first;
+                        level.contains(a) && !level.contains(b))
+                    {
+                        level[b] = level.at(a) + step;
+                        more     = true;
+                    }
+            }
+            for (const int a : around)
+                for (const int b : around)
+                    if (const int from = side.at(a).first, to = side.at(b).first;
+                        from != to && level.contains(from) && level.contains(to))
+                        steps[a][b] = level.at(to) - level.at(from);
+        }
+        for (const auto& [c, others] : steps)
+            unit.gradient.emplace_back(
+                CellId{c}, m_pressureGradient->fromChanges(CellId{c}, [&](CellId other) {
+                    const auto found = others.find(toInt(other));
+                    return found == others.end() ? 0.0 : -found->second;
+                }));
+    }
+    setJumps();
 }
 
 template <int Dim>
 void SimpleSolver<Dim>::setJumps()
 {
-    if constexpr (Dim == 3)
-        for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
-        {
-            const Face& face = m_mesh.face(FaceId{f});
-            if (const auto fan = std::ranges::find(m_fans, face.patchId, &Fan::patch); fan != m_fans.end())
-                m_jump[at(f)] = fan->across.dot(face.normal) > 0.0 ? fan->jump : -fan->jump;
-        }
+    for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
+    {
+        const Face& face = m_mesh.face(FaceId{f});
+        if (const auto fan = std::ranges::find(m_fans, face.patchId, &Fan::patch); fan != m_fans.end())
+            m_jump[at(f)] = fan->across.dot(face.normal) > 0.0 ? fan->jump : -fan->jump;
+    }
 }
 
 template <int Dim>
@@ -1535,19 +1553,22 @@ std::vector<FanResult> SimpleSolver<Dim>::fans() const
 {
     checkInitialized("fans");
     std::vector<FanResult> results;
-    if constexpr (Dim == 3)
-        for (const Fan& fan : m_fans)
+    for (const Fan& fan : m_fans)
+    {
+        FanResult result{m_mesh.patchName(fan.patch), fan.jump, 0.0, 0.0};
+        for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
+            if (const Face& face = m_mesh.face(FaceId{f}); face.patchId == fan.patch)
+            {
+                result.area += face.area;
+                result.flow += fan.across.dot(face.normal) > 0.0 ? m_flux[at(f)] : -m_flux[at(f)];
+            }
+        if (m_axisymmetric)
         {
-            FanResult result{m_mesh.patchName(fan.patch), fan.jump, 0.0, 0.0};
-            for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
-                if (const Face& face = m_mesh.face(FaceId{f}); face.patchId == fan.patch)
-                {
-                    result.area += face.area;
-                    result.flow +=
-                        fan.across.dot(face.normal) > 0.0 ? m_flux[at(f)] : -m_flux[at(f)];
-                }
-            results.push_back(std::move(result));
+            result.area *= TURN;
+            result.flow *= TURN;
         }
+        results.push_back(std::move(result));
+    }
     return results;
 }
 

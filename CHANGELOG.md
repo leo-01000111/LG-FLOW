@@ -14,6 +14,10 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.10.0.
 - A mesh that refines itself in steady 2D flow (`mesh.adapt`), where the pressure, the velocity or the
   temperature changes much. New points follow the curve of the wall.
 - `cases/nozzle`, air through a round nozzle, with a tutorial.
+- Walls without thickness and fans in 2D: `thin` lines in drawings, and **Thin wall** in the sketch editor.
+  They get thin cells on both sides.
+- `cases/ventilated_box`, a box with two plates and a fan.
+- Turbulent flow that only a pressure or a fan drives.
 - Fan curves (`bc.NAME.curve`): a file with the pressure rise at each flow through a fan. The pressure rise
   also stands in the results of `lgflow` and of the app.
 

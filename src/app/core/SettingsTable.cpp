@@ -111,13 +111,14 @@ void addSide(std::vector<Setting>& rows, const QString& side, const QString& obj
     if (named)
         rows.push_back(text(prefix + "curve", object, "Condition", "Fan curve", "",
                         "A file with the pressure rise at each flow through the fan, in place of one rise. "
-                        "Its first line names the columns: flow (m³/s) and pressure (Pa). It counts for "
-                        "the part of the fan in the box, so for half a fan halve the flows."));
+                        "Its first line names the columns: flow (m³/s, or m²/s per metre of depth in 2D) and "
+                        "pressure (Pa). It counts for the part of the fan in the domain, so for half a fan "
+                        "halve the flows."));
     if (named)
         rows.push_back(real(prefix + "pressure_jump", object, "Condition", "Pressure rise", "Pa", "0",
                         -UNBOUNDED, UNBOUNDED, false,
-                        "By how much the pressure behind the fan is above that in front of it. Before "
-                        "the surface is turned, the fan blows to the right, up or to the front, "
+                        "By how much the pressure behind the fan is above that in front of it. In 2D the fan "
+                        "blows to the right, or straight up. In 3D, before the surface is turned, it blows to the right, up or to the front, "
                         "whichever is across it. A negative rise blows the other way."));
     rows.push_back(text(prefix + "profile", object, "Condition", "Profile", "",
                         "A file with the speed at points along this inlet, in place of the speeds "

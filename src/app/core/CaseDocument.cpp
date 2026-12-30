@@ -233,7 +233,8 @@ QString CaseDocument::defaultValue(const Setting& setting) const
                                    : std::min(coarse(), length->second / Sheet::DEFAULT_CELLS),
                                'g', 4);
     }
-    if (isSheet(sideOf(setting.key)) && setting.key.endsWith(".type"))
+    if (setting.key.startsWith("bc.") && setting.key.endsWith(".type") && is3D()
+        && isSheet(sideOf(setting.key)))
         return "WALL";
     if (setting.key.startsWith(REGION) && setting.type == SettingType::REAL)
     {
@@ -380,8 +381,12 @@ void CaseDocument::refreshMesh()
     const bool drawing = !is3D() && isShape(path.toStdString());
     QString    stamp = QString("%1|%2|%3|%4").arg(file.absoluteFilePath()).arg(file.size())
                         .arg(file.lastModified().toMSecsSinceEpoch()).arg(is3D());
+    const std::vector<QString> thin = drawing ? thinSides(path.toLocal8Bit().toStdString())
+                                              : std::vector<QString>{};
     if (drawing)
     {
+        for (const QString& side : thin)  // a fan has other cells than a wall
+            stamp += "|" + rawValue("bc." + side + ".type").toUpper();
         stamp += hasRotor() ? "|turns" : "|still";
         for (const char* key : {"mesh.cell", "rotor.x", "rotor.y", "rotor.radius",
                                 "rotor.inner_radius", "rotor.cell"})
@@ -399,6 +404,7 @@ void CaseDocument::refreshMesh()
     m_mesh       = {};
     m_mesh.stamp   = stamp;
     m_mesh.drawing = drawing;
+    m_mesh.thin    = thin;
     try
     {
         GmshReader        reader;
@@ -448,6 +454,33 @@ std::map<QString, QString> CaseDocument::keysFrom(const std::vector<QString>& be
     return found;
 }
 
+QString CaseDocument::rawValue(const QString& key) const
+{
+    if (const auto edit = m_edits.find(key); edit != m_edits.end())
+        return edit->second.trimmed();
+    const auto entry = m_entries.find(key.toStdString());
+    return entry == m_entries.end() ? QString() : QString::fromStdString(entry->second).trimmed();
+}
+
+std::vector<QString> CaseDocument::thinSides(const std::string& file)
+{
+    std::vector<QString> names;
+    try
+    {
+        const Drawing drawing = readShape(file);
+        for (const Drawing::Loop& line : drawing.thin())
+            for (const DrawnCurve& c : line)
+                if (const QString name = QString::fromStdString(c.patch);
+                    std::ranges::find(names, name) == names.end())
+                    names.push_back(name);
+    }
+    catch (const std::exception&)
+    {
+        // refreshMesh() reads it again and says what is wrong.
+    }
+    return names;
+}
+
 UnstructuredMesh CaseDocument::previewMesh(const std::string& file)
 {
     constexpr double MOST_CELLS = 8000.0;
@@ -480,6 +513,9 @@ UnstructuredMesh CaseDocument::previewMesh(const std::string& file)
                                 + ".";
         m_mesh.cells = 0;
         Config plain;
+        for (const QString& side : m_mesh.thin)
+            if (rawValue("bc." + side + ".type").compare("fan", Qt::CaseInsensitive) == 0)
+                plain.set("bc." + side.toStdString() + ".type", std::string("FAN"));
         return drawingMesh(drawing, plain);
     }
 }
@@ -487,7 +523,8 @@ UnstructuredMesh CaseDocument::previewMesh(const std::string& file)
 bool CaseDocument::movesSurface(const QString& key)
 {
     return key == "mesh.cell" || key.startsWith(SIDE_CELL) || key.startsWith(REGION)
-           || key.startsWith("rotor.") || key == "mesh.file" || key == "mesh.dimensions"
+           || key.startsWith("rotor.") || (key.startsWith("bc.") && key.endsWith(".type"))
+           || key == "mesh.file" || key == "mesh.dimensions"
            || key.startsWith("mesh.L") || key.startsWith("shape.") || key.startsWith(SHEET);
 }
 
@@ -500,7 +537,7 @@ bool CaseDocument::offers(const Setting& setting, const QString& choice) const
     if (setting.key.startsWith("bc.") && setting.key.endsWith(".type"))
     {
         const bool fan = choice.compare("fan", Qt::CaseInsensitive) == 0;
-        return isSheet(sideOf(setting.key)) ? fan || choice.compare("wall", Qt::CaseInsensitive) == 0
+        return isSheet(sideOf(setting.key)) ? (fan && !isCompressible()) || choice.compare("wall", Qt::CaseInsensitive) == 0
                                             : !fan;
     }
     if (setting.key == "solver.turbulence" && isCompressible())
@@ -607,7 +644,8 @@ void CaseDocument::refreshSheets(const Config& config)
 
 bool CaseDocument::isSheet(const QString& side) const
 {
-    return !side.isEmpty() && std::ranges::find(m_solid.sheets, side) != m_solid.sheets.end();
+    const std::vector<QString>& thin = usesMeshFile() ? m_mesh.thin : m_solid.sheets;
+    return !side.isEmpty() && std::ranges::find(thin, side) != thin.end();
 }
 
 int CaseDocument::meshFileCells() const
@@ -1055,9 +1093,12 @@ QString CaseDocument::problem(const Setting& setting) const
         }
     }
     if ((is3D() || usesMeshFile()) && setting.key.startsWith("bc.")
-        && setting.key.endsWith(".type") && !isSheet(sideOf(setting.key)))
+        && setting.key.endsWith(".type") && !(is3D() && isSheet(sideOf(setting.key))))
     {
-        if (!parseType(current) && (is3D() || setting.key != "bc.shape.type"))
+        const bool fan = isSheet(sideOf(setting.key)) && current.compare("fan", Qt::CaseInsensitive) == 0;
+        if (fan && isCompressible())
+            return "Fast flow has no fans yet. Make it a wall.";
+        if (!fan && !parseType(current) && (is3D() || setting.key != "bc.shape.type"))
             return is3D() ? "Choose what this side is. In 3D every side needs a type."
                           : "Choose what this side is. In a mesh file every side needs a type.";
         if (is3D() && parseType(current) == BoundaryType::PARABOLIC_INLET)

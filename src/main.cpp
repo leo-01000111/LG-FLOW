@@ -49,6 +49,9 @@ void reportFlow(const UnstructuredNavierStokesSolver& solver, const Config& conf
         Logger::get().info(std::format("Flow in through {} [{}]: {:.6g}", side,
                                        solver.isAxisymmetric(config) ? "m³/s" : "m²/s",
                                        -solver.flowOut(side)));
+    for (const FanResult& fan : solver.fans())
+        Logger::get().info(std::format("Fan {}: {:.5g} {}, rise {:.5g} Pa", fan.name, fan.flow,
+                                       solver.isAxisymmetric(config) ? "m³/s" : "m²/s", fan.jump));
     if (const std::optional<double> torque = solver.rotorTorque())
         Logger::get().info(std::format("Torque of the fluid on the rotor [N]: {:.6g}, power it "
                                        "takes [W/m]: {:.6g}", *torque,

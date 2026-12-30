@@ -83,6 +83,7 @@ set(FLOWCORE_SOURCES
     src/mesh/SheetMesher.cpp
     src/mesh/SolidMesher.cpp
     src/mesh/SolidSurface.cpp
+    src/mesh/PlaneLayers.cpp
     src/mesh/WallLayers.cpp
     src/io/GmshReader.cpp
     src/solver/LeastSquaresGradient.cpp

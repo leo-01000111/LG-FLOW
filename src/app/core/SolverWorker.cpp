@@ -269,6 +269,11 @@ void SolverWorker::run(const RunRequest& request)
                     snapshot.torque    = solver.rotorTorque();
                     for (const std::string& side : openSides)
                         snapshot.inflow.emplace_back(side, -solver.flowOut(side));
+                    for (const FanResult& fan : solver.fans())
+                    {
+                        snapshot.inflow.emplace_back(fan.name, fan.flow);
+                        snapshot.fanRise[fan.name] = fan.jump;
+                    }
                     snapshot.walls     = ShapeRaster::walls(solver);
                     snapshot.meshEdges = edges;
                     snapshot.size      = request.size;

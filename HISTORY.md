@@ -1993,3 +1993,25 @@ Rules:
   - Fan across a channel between open ends, where the rise is rho u^2 / 2: flow within 0.2 % for three curves
     from flat to steep.
   - `cases/delta_wing` with `fan_curve.csv`: 0.01532 m3/s at 194.2 Pa, on the curve, after 721 iterations.
+
+## 2026-12-30 (Europe/Warsaw) - Thin walls and fans in 2D
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - Drawings have `thin` lines, and curves of a sketch can be thin. `UnstructuredMesh` splits the nodes on them
+    as `VolumeMesh` does, and keeps the edges of a fan as faces of a patch inside the fluid (`passage`).
+  - Fans now work in the 2D solver too, on meshes that refine themselves and around an axis.
+  - `addPlaneLayers` puts the thin cells on walls of drawings with thin lines. Other drawings still get them from
+    Gmsh, so their meshes are the same as before.
+  - A turbulent flow without a given speed takes the scale of its speed from the pressure that drives it.
+- Notes:
+  - The layers of Gmsh fail on arcs without thickness, at T joints and where a line ends on a side with slip.
+  - At a free end the cells are at most 5 times as long as the first one is thick. With 25 times a rotor with
+    thin blades diverged.
+  - Cells 250 to 500 times as long as thick make the rotor diverge with the default relaxation. With
+    `solver.alpha_u = 0.4` the torque is right, but the residual does not get below the tolerance.
+- Validation:
+  - Plate along the flow at Re = 1000: drag 1.4 % above theory (Blasius with the trailing edge correction).
+  - Fan across a channel, straight or slanted, plane or around an axis: the pressure step and nothing else.
+  - Plate across the flow: force and momentum balance agree within 2 %.
+  - Rotor with 4 thin blades: torque 0.0310 N with a first cell of 2 mm, 0.0303 N with blades 40 mm thick.

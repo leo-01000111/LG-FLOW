@@ -278,3 +278,103 @@ TEST(DrawingMesher, Mesh_ThinCellsAtAStep_WorksForManySizes)
             EXPECT_NEAR(found, 0.4 * 0.0762 + 0.05 * 0.0394, 1e-6) << cell << " " << first;
         }
 }
+
+TEST(Drawing, Read_ThinLines_AreOpenAndMayTouch)
+{
+    const Drawing d = draw(std::string(BOX)
+                           + "thin\nfrom 100 0\nline 100 50 plate\narc 120 50 -90 plate\n"
+                             "thin\nfrom 150 100\nline 170 100 blade\nrepeat 3 100 100\n");
+    ASSERT_EQ(d.thin().size(), 4U);
+    EXPECT_EQ(d.thin()[0].size(), 2U);
+    EXPECT_TRUE(d.holes().empty());
+    EXPECT_EQ(d.problem(), "");
+    EXPECT_NEAR((d.thin()[0][1].end - Eigen::Vector2d(1.2, 0.7)).norm(), 0.0, 1e-12);
+    // It may end on others, but not cross them.
+    EXPECT_NE(draw(std::string(BOX) + "thin\nfrom 100 -10\nline 100 50 a\n").problem(), "");
+    EXPECT_NE(draw(std::string(BOX) + "thin\nfrom 100 10\nline 100 50 a\nthin\nfrom 90 30\n"
+                                      "line 110 30 b\n").problem(), "");
+    EXPECT_EQ(draw(std::string(BOX) + "thin\nfrom 100 10\nline 100 50 a\nthin\nfrom 100 30\n"
+                                      "line 110 30 b\n").problem(), "");
+    EXPECT_NE(draw(std::string(BOX) + "thin\nfrom 300 10\nline 310 10 a\n").problem(), "");
+    EXPECT_NE(draw(std::string(BOX) + "circle 100 100 50 p\nthin\nfrom 90 100\nline 110 100 a\n")
+                  .problem(), "");
+    EXPECT_NE(complaint(std::string(BOX) + "thin\ncircle 10 10 5 a\n").find("line 9"),
+              std::string::npos);
+}
+
+TEST(DrawingMesher, Mesh_ThinWalls_HaveTwoSidesAndSplitTheirNodes)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const auto length = [](const UnstructuredMesh& mesh, const std::string& patch) {
+        double sum = 0.0;
+        for (const FaceId f : mesh.patchFaces(patch))
+        {
+            EXPECT_TRUE(mesh.isBoundaryFace(f));
+            sum += mesh.face(f).area;
+        }
+        return sum;
+    };
+    Config c;
+    c.set("mesh.cell", 0.1);
+    // A T that stands on the floor, a plate that floats, and an arc on a round hole.
+    const std::string text = std::string(BOX)
+                             + "circle 150 100 20 pipe\nthin\nfrom 50 0\nline 50 50 stem\n"
+                               "thin\nfrom 30 50\nline 70 50 bar\nthin\nfrom 90 90\nline 90 120 plate\n"
+                               "thin\nfrom 150 120\narc 150 140 90 hook\n";
+    for (const double first : {0.0, 0.002})
+    {
+        c.set("mesh.wall_cell", first);
+        for (const char* open : {"inlet", "outlet"})
+            c.set(std::string("bc.") + open + ".type", std::string("OUTLET"));
+        const UnstructuredMesh mesh = drawingMesh(draw(text), c);
+        EXPECT_NEAR(area(mesh), 4.0 - std::numbers::pi * 0.04, 5e-3) << first;
+        EXPECT_NEAR(length(mesh, "stem"), 1.0, 1e-9) << first;
+        EXPECT_NEAR(length(mesh, "bar"), 0.8, 1e-9) << first;
+        EXPECT_NEAR(length(mesh, "plate"), 0.6, 1e-9) << first;
+        EXPECT_NEAR(length(mesh, "hook"), std::numbers::pi * 0.2, 5e-3) << first;
+        EXPECT_NEAR(length(mesh, "floor"), 2.0, 1e-9) << first;
+        // The two sides of the plate face each other, and no other pair of cells has both.
+        Eigen::Vector2d sum = Eigen::Vector2d::Zero();
+        for (const FaceId f : mesh.patchFaces("plate"))
+            sum += mesh.face(f).area * mesh.face(f).normal;
+        EXPECT_NEAR(sum.norm(), 0.0, 1e-9);
+        if (first > 0.0)
+        {
+            for (const char* wall : {"stem", "bar", "plate", "hook"})
+                for (const FaceId f : mesh.patchFaces(wall))
+                {
+                    const MeshFace& face = mesh.face(f);
+                    EXPECT_LT((face.centre - mesh.cell(face.owner).centre).dot(face.normal), 2.0 * first)
+                        << wall << " " << face.centre.transpose();
+                }
+        }
+    }
+}
+
+TEST(DrawingMesher, Mesh_ThinWallsThatCloseARoom_Throw)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const std::string text = std::string(BOX) + "thin\nfrom 0 100\nline 100 100 a\nline 100 0 a\n";
+    Config            c;
+    c.set("mesh.cell", 0.2);
+    EXPECT_THROW((void)drawingMesh(draw(text), c), std::invalid_argument);
+    // A fan lets the fluid through.
+    const Drawing d = draw(std::string(BOX) + "thin\nfrom 0 100\nline 100 100 a\nline 100 0 b\n");
+    c.set("bc.b.type", std::string("FAN"));
+    const UnstructuredMesh mesh = drawingMesh(d, c);
+    EXPECT_TRUE(mesh.patchFaces("b").empty());
+    int inside = 0;
+    for (int f = 0; f < mesh.numInteriorFaces(); ++f)
+        if (const int patch = mesh.face(FaceId{f}).patchId; patch >= 0)
+        {
+            ++inside;
+            EXPECT_EQ(mesh.patchName(patch), "b");
+            ASSERT_TRUE(mesh.passage(patch).has_value());
+            EXPECT_NEAR(mesh.passage(patch)->x(), 1.0, 1e-12);
+        }
+    EXPECT_GE(inside, 5);
+    c.set("bc.b.type", std::string("OUTLET"));
+    EXPECT_THROW((void)drawingMesh(d, c), std::invalid_argument);
+}

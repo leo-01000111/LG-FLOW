@@ -24,6 +24,10 @@ PlaneMesh::PlaneMesh(const UnstructuredMesh& mesh)
         Patch patch{QString::fromStdString(mesh.patchName(p)), {}};
         for (const FaceId f : mesh.patchFaces(p))
             patch.edges.push_back(m_edges[static_cast<std::size_t>(toInt(f))]);
+        if (mesh.passage(p))  // a fan lies inside the fluid
+            for (int f = 0; f < mesh.numInteriorFaces(); ++f)
+                if (mesh.face(FaceId{f}).patchId == p)
+                    patch.edges.push_back(m_edges[static_cast<std::size_t>(f)]);
         if (!patch.edges.empty())
             m_patches.push_back(std::move(patch));
     }
@@ -72,6 +76,18 @@ void PlaneMesh::findLoops(const UnstructuredMesh& mesh, const Eigen::Vector2d& c
         }
         m_loops.push_back(std::move(loop));
     }
+    // Fans show as lines.
+    for (int f = 0; f < mesh.numInteriorFaces(); ++f)
+        if (const MeshFace& face = mesh.face(FaceId{f}); face.patchId >= 0)
+        {
+            QPolygonF line;
+            for (const NodeId n : face.nodes)
+            {
+                const Eigen::Vector2d at = mesh.position(n) - corner;
+                line << QPointF(at.x(), at.y());
+            }
+            m_loops.push_back(std::move(line));
+        }
 }
 
 void PlaneMesh::findWorst(const UnstructuredMesh& mesh, const Eigen::Vector2d& corner)
@@ -163,7 +179,7 @@ double PlaneMesh::characteristicSize() const
     const auto outside = std::ranges::max_element(m_loops, {}, area);
     QRectF     holes;
     for (auto loop = m_loops.begin(); loop != m_loops.end(); ++loop)
-        if (loop != outside)
+        if (loop != outside && loop->size() > 2)  // two points are a piece of a fan
             holes = holes.united(loop->boundingRect());
     return holes.isEmpty() ? m_ly : std::max(holes.width(), holes.height());
 }

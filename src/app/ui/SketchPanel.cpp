@@ -304,6 +304,20 @@ void SketchPanel::fillSelection(QVBoxLayout& layout)
                        return SketchChange::DONE;
                    });
                });
+        if (std::ranges::none_of(chosen.curves, [&](CurveId id) { return s.curve(id).isClosed(); }))
+        {
+            const bool thin = s.curve(chosen.curves[0]).thin;
+            action("sketch:thin", thin ? "Outline side" : "Thin wall",
+                   "A thin wall stands in the flow, which passes it on both sides. It can also be a fan",
+                   [this, thin] {
+                       const auto curves = m_editor.selection().curves;
+                       m_editor.change([&](Sketch& sketch) {
+                           for (const CurveId id : curves)
+                               sketch.setThin(id, !thin);
+                           return SketchChange::DONE;
+                       });
+                   });
+        }
         if (chosen.curves.size() > 1 && s.curve(chosen.curves.back()).kind == SketchCurve::Kind::LINE)
             action("sketch:mirror", "Mirror", "Mirror the others in the line that was selected last",
                    [this] { mirror(); });

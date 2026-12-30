@@ -1,0 +1,29 @@
+# A box for electronics, 300 mm by 200 mm, with a slot for the air at the lower left, two plates
+# that lead the air around, and a duct with a fan at the upper right. Lengths in mm.
+unit 0.001
+outline
+from 0 0
+line 300 0 box
+line 300 140 box
+line 400 140 duct
+line 400 190 outlet
+line 300 190 duct
+line 300 200 box
+line 0 200 box
+line 0 50 box
+line -40 50 duct
+line -40 10 inlet
+line 0 10 duct
+line 0 0 box
+
+thin                 # stands on the floor
+from 100 0
+line 100 130 plate
+
+thin                 # hangs from the lid
+from 200 200
+line 200 70 plate
+
+thin                 # across the duct; it blows to the right
+from 340 140
+line 340 190 fan

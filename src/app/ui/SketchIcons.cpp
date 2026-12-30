@@ -84,6 +84,14 @@ QPainterPath SketchIcons::path(const QString& name)
                                  QPointF(3.2, 6.4)})
             path.addEllipse(p, 1.8, 1.8);
     }
+    else if (name == "sketch:thin")
+    {
+        line(8, 2, 8, 14);
+        line(1.5, 5, 5, 5);  // flow on both sides
+        line(1.5, 11, 5, 11);
+        line(11, 5, 14.5, 5);
+        line(11, 11, 14.5, 11);
+    }
     else if (name == "sketch:construction")
     {
         line(2, 14, 4.5, 11.5);

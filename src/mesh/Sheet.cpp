@@ -93,6 +93,8 @@ std::vector<Sheet> Sheet::read(const Config& config, double coarse)
         Drawing drawing = readShape(file);
         if (const std::string problem = drawing.problem(); !problem.empty())
             fail("file: " + problem);
+        if (!drawing.thin().empty())
+            fail("file: the drawing of a thin surface cannot have thin lines of its own");
         Eigen::AlignedBox2d around;
         for (const DrawnCurve& curve : drawing.outline())
         {

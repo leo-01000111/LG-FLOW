@@ -43,6 +43,7 @@ struct SketchCurve
     double      radius{0.0};          ///< Of a circle [m].
     std::string side{};               ///< Name of the patch it belongs to.
     bool        construction{false};  ///< Only helps to draw; not an edge of the fluid.
+    bool        thin{false};          ///< A wall or fan without thickness, with fluid on both sides.
     /// Of an OUTLINE: its corners, where (0, 0) is the start and (1, 0) the end.
     std::vector<Eigen::Vector2d> corners{};
 
@@ -52,6 +53,8 @@ struct SketchCurve
     [[nodiscard]] bool isRound() const { return kind == Kind::ARC || kind == Kind::CIRCLE; }
     /** @brief True if it is closed without other curves. */
     [[nodiscard]] bool isClosed() const { return kind == Kind::CIRCLE || kind == Kind::OUTLINE; }
+    /** @brief True if it is a part of a closed outline: neither thin nor only a help. */
+    [[nodiscard]] bool isEdge() const { return !construction && !thin; }
 };
 
 /** @brief Something that stays true while the sketch changes: a constraint or a dimension. */
@@ -93,7 +96,7 @@ struct SketchRule
     [[nodiscard]] bool isDimension() const { return kind >= Kind::DISTANCE; }
 };
 
-/** @brief Copies of a closed outline, evenly around a point. */
+/** @brief Copies of a closed outline or of thin lines that hang together, evenly around a point. */
 struct SketchPattern
 {
     CurveId     curve{};      ///< Any curve of the outline.
@@ -168,6 +171,11 @@ public:
     std::vector<CurveId> addRectangle(const Eigen::Vector2d& corner,
                                       const Eigen::Vector2d& opposite, const std::string& side);
     void setConstruction(CurveId id, bool construction);
+    /**
+     * @brief Makes a line or arc thin: a wall or a fan in the fluid, no part of an outline.
+     * @throws std::invalid_argument for a curve that is closed.
+     */
+    void setThin(CurveId id, bool thin);
     /** @brief Removes a curve, with the rules and points that only it used. */
     void remove(CurveId id);
     void remove(RuleId id);
@@ -249,7 +257,8 @@ public:
     /** @name Files and meshes */
     ///@{
     /**
-     * @brief The closed outlines, copies included: the largest is the outside, the rest are holes.
+     * @brief The closed outlines and the thin lines, copies included. The largest outline is the
+     *        outside, the rest are holes.
      * @throws std::invalid_argument saying where an outline is open or splits up.
      */
     [[nodiscard]] Drawing drawing() const;
@@ -279,7 +288,7 @@ private:
     void checkSizes() const;
     [[nodiscard]] double sizeOf(const std::string& expression, int depth) const;
     [[nodiscard]] std::vector<std::vector<CurveId>> outlines() const;
-    /** @brief All curves that hang together with this one. */
+    /** @brief All curves of its kind, thin or not, that hang together with this one. */
     [[nodiscard]] std::set<CurveId> outlineOf(CurveId id) const;
     /** @brief Removes those of the points that no curve and no copies use, with their rules. */
     void removeLoose(std::set<PointId> points);

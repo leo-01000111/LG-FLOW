@@ -705,3 +705,53 @@ TEST(Sketch, From_DrawingWithALongLoop_MakesItOnePiece)
     EXPECT_NEAR(std::abs(Drawing::area(again.drawing().holes().at(0))),
                 std::abs(Drawing::area(s.drawing().holes().at(0))), 1e-9);
 }
+
+TEST(Sketch, ThinLines_GoToTheDrawingAndBack)
+{
+    std::istringstream text("outline\nfrom 0 0\nline 2 0 a\nline 2 1 a\nline 0 1 a\nline 0 0 a\n"
+                            "circle 1.5 0.5 0.2 pipe\n"
+                            "thin\nfrom 0.5 0\nline 0.5 0.6 plate\narc 0.7 0.6 -90 plate\n"
+                            "thin\nfrom 1 0.5\nline 1.3 0.5 fan\n");
+    const Sketch s = Sketch::from(Drawing::read(text));
+    EXPECT_EQ(std::ranges::count_if(s.curves(), [](const auto& c) { return c.second.thin; }), 3);
+    const Drawing d = s.drawing();
+    EXPECT_EQ(d.problem(), "");
+    EXPECT_EQ(d.holes().size(), 1u);
+    EXPECT_EQ(d.thin().size(), 3u);
+
+    std::stringstream file;
+    s.write(file);
+    EXPECT_NE(file.str().find("plate thin"), std::string::npos);
+    Sketch again = Sketch::read(file);
+    EXPECT_EQ(again.drawing().thin().size(), 3u);
+
+    // The plate stays on the floor when one drags it.
+    const auto foot = std::ranges::find_if(again.points(), [](const auto& p) {
+        return (p.second - Eigen::Vector2d(0.5, 0.0)).norm() < 1e-9;
+    });
+    ASSERT_NE(foot, again.points().end());
+    again.drag(foot->first, {0.8, 0.3});
+    const Drawing moved = again.drawing();
+    double        away  = 1.0;
+    for (const DrawnCurve& c : moved.outline())
+        away = std::min(away, nearest(c, again.point(foot->first)).second);
+    EXPECT_NEAR(away, 0.0, 1e-7);
+    EXPECT_GT(again.point(foot->first).x(), 0.6);
+    EXPECT_EQ(moved.problem(), "");
+}
+
+TEST(Sketch, SetThin_CopiesAround_RepeatTheLinesOnly)
+{
+    Sketch s;
+    (void)s.addCircle(Sketch::ORIGIN, 1.0, "tank");
+    const CurveId blade = s.addLine(s.addPoint({0.2, 0.0}), s.addPoint({0.6, 0.0}), "blade");
+    s.setThin(blade, true);
+    s.setPattern(blade, Sketch::ORIGIN, "4");
+    EXPECT_EQ(s.drawing().thin().size(), 4u);
+    EXPECT_TRUE(s.drawing().holes().empty());
+    EXPECT_EQ(s.drawing().problem(), "");
+    s.setConstruction(blade, true);
+    EXPECT_FALSE(s.curve(blade).thin);
+    const CurveId round = s.addCircle(Sketch::ORIGIN, 0.1, "shaft");
+    EXPECT_THROW(s.setThin(round, true), std::invalid_argument);
+}

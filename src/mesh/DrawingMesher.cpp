@@ -4,6 +4,7 @@
 #include "mesh/FineRegion.hpp"
 #include "mesh/GmshPlane.hpp"
 #include "mesh/GmshSession.hpp"
+#include "mesh/PlaneLayers.hpp"
 #include "mesh/RectangleMesher.hpp"
 
 #include <algorithm>
@@ -15,6 +16,7 @@
 #include <map>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -24,6 +26,7 @@ namespace
 constexpr double RADIANS = std::numbers::pi / 180.0;
 constexpr double SAME_POINT = 1e-6;  ///< Relative to the size of a loop.
 constexpr int    MAX_COPIES = 10000;
+constexpr double TOUCHING   = 1e-3;   ///< Lines may cross this close to where a thin one ends, over the size.
 constexpr double CELLS_ALONG = 40.0;  ///< Without `mesh.cell`, along the longer side.
 constexpr double MAX_CELLS   = 3e6;
 constexpr double SIZE_GROWTH = 0.2;   ///< Change of the cell size per distance.
@@ -32,6 +35,7 @@ constexpr double SHARP_TURN   = std::numbers::pi / 6.0;
 constexpr int    FAN_ELEMENTS = 10;
 /// Depth of the thin cells at walls over the cell size.
 constexpr double LAYERS_DEPTH = 1.5;
+constexpr double TIP_CELL = 5.0;  ///< Length of cells at the end of a thin wall over the thickness there.
 /// Part of the narrowest gap that they may fill, from each side.
 /// How often thin cells at walls are tried, each time with this part of the depth before.
 constexpr int    LAYER_ATTEMPTS = 8;
@@ -54,8 +58,10 @@ Eigen::Vector2d turned(const Eigen::Vector2d& point, const Eigen::Vector2d& cent
 class Reader
 {
 public:
-    void read(std::istream& in, Drawing::Loop& outline, std::vector<Drawing::Loop>& holes)
+    void read(std::istream& in, Drawing::Loop& outline, std::vector<Drawing::Loop>& holes,
+              std::vector<Drawing::Loop>& thin)
     {
+        m_thin    = &thin;
         m_outline = &outline;
         m_holes   = &holes;
         std::string line;
@@ -109,24 +115,25 @@ private:
     {
         if (word == "unit")
         {
-            if (m_loop || !m_outline->empty() || !m_holes->empty())
+            if (m_loop || !m_outline->empty() || !m_holes->empty() || !m_thin->empty())
                 fail("the unit must come first");
             m_unit = number("the unit");
             if (!(m_unit > 0.0))
                 fail("the unit must be > 0");
         }
-        else if (word == "outline" || word == "hole")
+        else if (word == "outline" || word == "hole" || word == "thin")
         {
             finish();
             if (word == "outline" && !m_outline->empty())
                 fail("there is an outline already");
             m_loop   = Drawing::Loop{};
             m_isHole = word == "hole";
+            m_isThin = word == "thin";
         }
         else if (word == "from")
         {
             if (!m_loop || m_pen)
-                fail("'from' starts an outline or a hole");
+                fail("'from' starts an outline, a hole or a thin line");
             m_pen = point("x", "y");
         }
         else if (word == "line" || word == "arc")
@@ -165,6 +172,8 @@ private:
     {
         // `outline` followed by a circle is a round domain. Without either it is a hole.
         const bool started = m_loop && m_loop->empty() && !m_pen;
+        if (started && m_isThin)
+            fail("a thin line cannot be a circle");
         const bool outside = started && !m_isHole;
         if (started)
             m_loop.reset();
@@ -175,21 +184,23 @@ private:
             fail("the radius must be > 0");
         const std::string name = patch();
         const Drawing::Loop loop = Drawing::circle(centre, radius, name);
+        m_isThin                 = false;
         (outside ? *m_outline : m_holes->emplace_back()) = loop;
     }
 
     void repeat()
     {
         finish();
-        if (m_holes->empty())
-            fail("there is no hole to repeat");
+        std::vector<Drawing::Loop>& them = m_isThin ? *m_thin : *m_holes;
+        if (them.empty())
+            fail("there is no hole or thin line to repeat");
         const double          count  = number("how many there are");
         const Eigen::Vector2d centre = point("x", "y");
         if (count < 2.0 || count > MAX_COPIES || std::abs(count - std::round(count)) > 0.0)
             fail("the count must be a whole number of 2 or more");
-        const Drawing::Loop first = m_holes->back();
+        const Drawing::Loop first = them.back();
         for (int k = 1; k < static_cast<int>(count); ++k)
-            m_holes->push_back(
+            them.push_back(
                 Drawing::turned(first, centre, 2.0 * std::numbers::pi * k / count));
     }
 
@@ -199,7 +210,14 @@ private:
         if (!m_loop)
             return;
         if (m_loop->empty())
-            fail("an outline or a hole without lines ends here");
+            fail("an outline, a hole or a thin line without lines ends here");
+        if (m_isThin)
+        {
+            m_thin->push_back(*m_loop);
+            m_loop.reset();
+            m_pen.reset();
+            return;
+        }
         double size = 0.0;
         for (const DrawnCurve& c : *m_loop)
             size = std::max({size, (c.end - c.start).norm(), (c.end - m_loop->front().start).norm()});
@@ -219,7 +237,91 @@ private:
     bool                           m_isHole{false};
     Drawing::Loop*                 m_outline{nullptr};
     std::vector<Drawing::Loop>*    m_holes{nullptr};
+    std::vector<Drawing::Loop>*    m_thin{nullptr};
+    bool                           m_isThin{false};
 };
+
+/// Where an end of a thin line touches another line.
+struct Joint
+{
+    Eigen::Vector2d place;
+    std::size_t     thin, other;  ///< Numbers of the lines: the outline, the holes, the thin ones.
+};
+
+std::vector<const Drawing::Loop*> allLines(const Drawing& drawing)
+{
+    std::vector<const Drawing::Loop*> all{&drawing.outline()};
+    for (const Drawing::Loop& hole : drawing.holes())
+        all.push_back(&hole);
+    for (const Drawing::Loop& thin : drawing.thin())
+        all.push_back(&thin);
+    return all;
+}
+
+double sizeOf(const Drawing& drawing)
+{
+    double size = 0.0;
+    for (const DrawnCurve& c : drawing.outline())
+        size = std::max({size, (c.end - c.start).norm(), (c.end - drawing.outline().front().start).norm()});
+    return size;
+}
+
+/// Where the ends of thin lines touch others.
+std::vector<Joint> joints(const Drawing& drawing)
+{
+    const auto         all    = allLines(drawing);
+    const double       same   = SAME_POINT * sizeOf(drawing);
+    std::vector<Joint> result;
+    for (std::size_t k = 1 + drawing.holes().size(); k < all.size(); ++k)
+        for (const Eigen::Vector2d& end : {all[k]->front().start, all[k]->back().end})
+            for (std::size_t other = 0; other < all.size(); ++other)
+                if (other != k && std::ranges::any_of(*all[other], [&](const DrawnCurve& c) {
+                        return nearest(c, end).second < same;
+                    }))
+                    result.push_back({end, k, other});
+    return result;
+}
+
+/// The same drawing with a corner wherever a thin line touches another one, so both can share it.
+Drawing withCorners(const Drawing& drawing)
+{
+    if (drawing.thin().empty())
+        return drawing;
+    const double                 same = SAME_POINT * sizeOf(drawing);
+    std::vector<Eigen::Vector2d> places;
+    for (const Joint& joint : joints(drawing))
+        places.push_back(joint.place);
+    const auto split = [&](const Drawing::Loop& loop) {
+        Drawing::Loop result;
+        for (const DrawnCurve& c : loop)
+        {
+            std::vector<double> shares;
+            for (const Eigen::Vector2d& p : places)
+                if (const auto [share, distance] = nearest(c, p);
+                    distance < same && (p - c.start).norm() >= same && (p - c.end).norm() >= same)
+                    shares.push_back(share);
+            std::ranges::sort(shares);
+            double done = 0.0;
+            shares.push_back(1.0);
+            for (const double share : shares)
+            {
+                const Eigen::Vector2d from = result.empty() || !(done > 0.0) ? c.start : result.back().end;
+                const Eigen::Vector2d to   = share < 1.0 ? along(c, share) : c.end;
+                if ((to - from).norm() < same)
+                    continue;  // two lines end at one place
+                result.push_back({from, to, c.centre, (share - done) * c.angle, c.patch});
+                done = share;
+            }
+        }
+        return result;
+    };
+    std::vector<Drawing::Loop> holes, thin;
+    for (const Drawing::Loop& hole : drawing.holes())
+        holes.push_back(split(hole));
+    for (const Drawing::Loop& line : drawing.thin())
+        thin.push_back(split(line));
+    return Drawing(split(drawing.outline()), holes, thin);
+}
 
 /// Unit vector along a curve at one of its ends.
 [[maybe_unused]] Eigen::Vector2d direction(const DrawnCurve& c, const Eigen::Vector2d& end)
@@ -325,6 +427,8 @@ std::map<std::string, double> sideSizes(const Drawing& drawing, const Config& co
     take(drawing.outline());
     for (const Drawing::Loop& hole : drawing.holes())
         take(hole);
+    for (const Drawing::Loop& line : drawing.thin())
+        take(line);
     return sizes;
 }
 
@@ -382,6 +486,63 @@ std::vector<double> cuts(double centre, double half, double cell, double coarse)
     return places;
 }
 
+/// True if the fluid can get from every cell to every other one.
+[[maybe_unused]] bool isInOnePiece(const UnstructuredMesh& mesh)
+{
+    std::vector<bool> seen(static_cast<std::size_t>(mesh.numCells()), false);
+    std::vector<int>  open{0};
+    seen[0]   = true;
+    int count = 0;
+    while (!open.empty())
+    {
+        const int cell = open.back();
+        open.pop_back();
+        ++count;
+        for (const FaceId f : mesh.cell(CellId{cell}).faces)
+        {
+            if (mesh.isBoundaryFace(f))
+                continue;
+            const MeshFace& face  = mesh.face(f);
+            const int       other = toInt(toInt(face.owner) == cell ? face.neighbour : face.owner);
+            if (!seen[static_cast<std::size_t>(other)])
+            {
+                seen[static_cast<std::size_t>(other)] = true;
+                open.push_back(other);
+            }
+        }
+    }
+    return count == mesh.numCells();
+}
+
+/// Notes a piece of a fan and the direction in which it blows: right, or up if it lies flat.
+[[maybe_unused]] void addFan(const Config& config, const DrawnCurve& c,
+                             std::map<std::string, Eigen::Vector2d>& fans)
+{
+    std::string type = config.get<std::string>("bc." + c.patch + ".type", std::string());
+    std::ranges::transform(type, type.begin(),
+                           [](unsigned char l) { return static_cast<char>(std::toupper(l)); });
+    if (type != "FAN")
+        throw std::invalid_argument("Drawing: the thin line '" + c.patch + "' can only be a WALL or a FAN");
+    if (std::abs(c.angle) > 0.0)
+        throw std::invalid_argument("Drawing: the fan '" + c.patch + "' must be straight");
+    const Eigen::Vector2d along = (c.end - c.start).normalized();
+    Eigen::Vector2d       across(along.y(), -along.x());
+    if (across.x() < -SAME_POINT || (std::abs(across.x()) <= SAME_POINT && across.y() < 0.0))
+        across = -across;
+    const auto [fan, isNew] = fans.emplace(c.patch, across);
+    if (!isNew && (fan->second - across).norm() > SAME_POINT)
+        throw std::invalid_argument("Drawing: the fan '" + c.patch + "' must be straight");
+}
+
+/// Whether a side of the outline or of a hole has this name.
+[[maybe_unused]] bool isOnLoop(const Drawing& drawing, const std::string& name)
+{
+    const auto has = [&](const Drawing::Loop& loop) {
+        return std::ranges::find(loop, name, &DrawnCurve::patch) != loop.end();
+    };
+    return has(drawing.outline()) || std::ranges::any_of(drawing.holes(), has);
+}
+
 /// Area of the fluid.
 double fluidArea(const Drawing& drawing)
 {
@@ -392,8 +553,35 @@ double fluidArea(const Drawing& drawing)
 }
 }  // namespace
 
-Drawing::Drawing(Loop outline, std::vector<Loop> holes)
-    : m_outline(std::move(outline)), m_holes(std::move(holes))
+Eigen::Vector2d along(const DrawnCurve& c, double share)
+{
+    return std::abs(c.angle) > 0.0 ? turned(c.start, c.centre, share * c.angle)
+                                   : Eigen::Vector2d(c.start + share * (c.end - c.start));
+}
+
+std::pair<double, double> nearest(const DrawnCurve& c, const Eigen::Vector2d& p)
+{
+    double share = 0.0;
+    if (std::abs(c.angle) > 0.0)
+    {
+        const Eigen::Vector2d from = c.start - c.centre, to = p - c.centre;
+        double angle = std::atan2(from.x() * to.y() - from.y() * to.x(), from.dot(to));
+        if (c.angle > 0.0 && angle < 0.0)
+            angle += 2.0 * std::numbers::pi;
+        else if (c.angle < 0.0 && angle > 0.0)
+            angle -= 2.0 * std::numbers::pi;
+        share = angle / c.angle;
+        if (share > 1.0)  // beyond one of its ends
+            share = (p - c.start).norm() < (p - c.end).norm() ? 0.0 : 1.0;
+    }
+    else
+        share = std::clamp((p - c.start).dot(c.end - c.start) / (c.end - c.start).squaredNorm(),
+                           0.0, 1.0);
+    return {share, (along(c, share) - p).norm()};
+}
+
+Drawing::Drawing(Loop outline, std::vector<Loop> holes, std::vector<Loop> thin)
+    : m_outline(std::move(outline)), m_holes(std::move(holes)), m_thin(std::move(thin))
 {
     if (m_outline.empty())
         throw std::invalid_argument("Drawing: there is no outline");
@@ -441,21 +629,28 @@ std::string Drawing::problem() const
     };
     std::vector<std::vector<Eigen::Vector2d>> loops;
     std::vector<Piece>                        pieces;
-    const auto                                take = [&](const Loop& loop) {
+    const auto                                take = [&](const Loop& loop, bool open) {
         std::vector<Eigen::Vector2d> points;
         for (const DrawnCurve& c : loop)
         {
             const auto part = samples({c}, std::abs(c.angle) > 0.0 ? ARC_PIECES : 1);
             points.insert(points.end(), part.begin(), part.end());
         }
-        for (std::size_t k = 0; k < points.size(); ++k)
+        const std::size_t count = points.size();
+        if (open)
+            points.push_back(loop.back().end);
+        for (std::size_t k = 0; k < count; ++k)  // the ends of an open one are no neighbours
             pieces.push_back({points[k], points[(k + 1) % points.size()], loops.size(), k,
-                              points.size()});
+                              open ? count + 1 : count});
         loops.push_back(std::move(points));
     };
-    take(m_outline);
+    take(m_outline, false);
     for (const Loop& hole : m_holes)
-        take(hole);
+        take(hole, false);
+    for (const Loop& line : m_thin)
+        take(line, true);
+    const std::vector<Joint> touching = joints(*this);
+    const double             close    = TOUCHING * sizeOf(*this);
 
     // Sorted by their left ends, each piece only meets those that begin before it ends.
     const auto left  = [](const Piece& p) { return std::min(p.a.x(), p.b.x()); };
@@ -471,12 +666,28 @@ std::string Drawing::problem() const
                 continue;  // neighbours share a point
             if (const auto at = meeting(p.a, p.b, q.a, q.b))
             {
+                if (std::ranges::any_of(touching, [&](const Joint& joint) {
+                        return (joint.place - *at).norm() < close
+                               && ((joint.thin == p.loop && joint.other == q.loop)
+                                   || (joint.thin == q.loop && joint.other == p.loop));
+                    }))
+                    continue;
                 std::ostringstream text;
                 text.precision(4);
                 text << "sides cross near (" << at->x() << ", " << at->y() << ")";
                 return text.str();
             }
         }
+    for (std::size_t k = 0; k < m_thin.size(); ++k)
+    {
+        const Eigen::Vector2d middle = along(m_thin[k].front(), 0.5);
+        if (!contains(loops[0], middle))
+            return "a thin line lies outside the outline";
+        for (std::size_t hole = 1; hole <= m_holes.size(); ++hole)
+            if (contains(loops[hole], middle))
+                return "a thin line lies in a hole";
+    }
+    loops.resize(1 + m_holes.size());
     for (std::size_t k = 1; k < loops.size(); ++k)
     {
         if (!contains(loops[0], loops[k].front()))
@@ -493,7 +704,7 @@ bool Drawing::isDrawing(const std::filesystem::path& file) { return file.extensi
 Drawing Drawing::read(std::istream& in)
 {
     Drawing drawing;
-    Reader().read(in, drawing.m_outline, drawing.m_holes);
+    Reader().read(in, drawing.m_outline, drawing.m_holes, drawing.m_thin);
     return drawing;
 }
 
@@ -535,6 +746,11 @@ double expectedCells(const Drawing& drawing, const Config& config)
     strip(drawing.outline());
     for (const Drawing::Loop& hole : drawing.holes())
         strip(hole);
+    for (const Drawing::Loop& line : drawing.thin())  // it has two sides
+    {
+        strip(line);
+        strip(line);
+    }
 
     // Regions may overlap and reach out of the domain, so they are summed up piece by piece.
     const std::vector<FineRegion> regions = fineRegions(drawing, config, c);
@@ -572,10 +788,11 @@ double expectedCells(const Drawing& drawing, const Config& config)
     return sum / triangle;
 }
 
-UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
+UnstructuredMesh drawingMesh(const Drawing& given, const Config& config)
 {
-    if (const std::string problem = drawing.problem(); !problem.empty())
+    if (const std::string problem = given.problem(); !problem.empty())
         throw std::invalid_argument("Drawing: " + problem);
+    const Drawing drawing = withCorners(given);
     if (!(expectedCells(drawing, config) < MAX_CELLS))
         throw std::invalid_argument("Drawing: one of the cell sizes is so small that there would "
                                     "be more than 3 million cells");
@@ -589,6 +806,7 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
     {
         namespace geo   = gmsh::model::geo;
         namespace field = gmsh::model::mesh::field;
+        using Eigen::Vector2d;
         const GmshSession session;
 
         std::vector<std::pair<int, std::string>> patches;
@@ -599,11 +817,21 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
                            [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
             return type == "WALL";
         };
+        std::vector<std::pair<Vector2d, int>> known;  // corners, for thin lines to share
+        const double                          same    = SAME_POINT * sizeOf(drawing);
+        const auto                            pointAt = [&](const Vector2d& p) {
+            if (!drawing.thin().empty())
+                for (const auto& [place, tag] : known)
+                    if ((place - p).norm() < same)
+                        return tag;
+            known.emplace_back(p, geo::addPoint(p.x(), p.y(), 0));
+            return known.back().second;
+        };
         const auto addLoop = [&](const Drawing::Loop& loop) {
             std::vector<int>  points, curves;
             const std::size_t size = loop.size();
             for (const DrawnCurve& c : loop)
-                points.push_back(geo::addPoint(c.start.x(), c.start.y(), 0));
+                points.push_back(pointAt(c.start));
             const double turning = Drawing::area(loop) > 0.0 ? 1.0 : -1.0;
             const double inside  = &loop == &drawing.outline() ? -turning : turning;
             for (std::size_t k = 0; k < size; ++k)
@@ -707,7 +935,47 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
             holes[0].push_back(edge);
         }
         addSurface(outer, holes[0]);
+
+        // Thin lines, by the surface that they lie in. They share points with what they touch.
+        std::set<std::string>           thinWalls;
+        std::map<std::string, Vector2d> fans;
+        std::vector<std::pair<int, int>> within;  // surface and curve
+        for (const Drawing::Loop& line : drawing.thin())
+        {
+            const std::size_t where = region(along(line.front(), 0.5));
+            for (const DrawnCurve& c : line)
+            {
+                if (region(along(c, 1e-3)) != where || region(along(c, 0.5)) != where
+                    || region(along(c, 0.999)) != where)
+                    throw std::invalid_argument("Drawing: a thin line lies across the edge of the rotor "
+                                                "zone. Change rotor.radius or rotor.inner_radius");
+                const bool wall = isWall(c.patch);
+                (wall ? static_cast<void>(thinWalls.insert(c.patch))
+                      : addFan(config, c, fans));
+                const int parts = std::abs(c.angle) > 0.0 ? static_cast<int>(std::ceil(
+                                      std::abs(c.angle) / (0.6 * std::numbers::pi)))
+                                                          : 1;
+                for (int n = 0; n < parts; ++n)
+                {
+                    const int from = pointAt(along(c, static_cast<double>(n) / parts));
+                    const int to   = pointAt(along(c, (n + 1.0) / parts));
+                    patches.emplace_back(parts == 1 && !(std::abs(c.angle) > 0.0)
+                                             ? geo::addLine(from, to)
+                                             : geo::addCircleArc(from, geo::addPoint(c.centre.x(), c.centre.y(), 0), to),
+                                         c.patch);
+                    // Surfaces were made from the inside out.
+                    const std::size_t surface = surfaces.size() - 1 - where;
+                    within.emplace_back(surfaces[surface], patches.back().first);
+                }
+            }
+        }
+        for (const auto& [name, across] : fans)
+            if (thinWalls.contains(name) || isOnLoop(drawing, name))
+                throw std::invalid_argument("Drawing: only thin lines can be fans, and '" + name
+                                            + "' is also something else");
         geo::synchronize();
+        for (const auto& [surface, curve] : within)
+            gmsh::model::mesh::embed(1, {curve}, 2, surface);
 
         // `fine` in the zone, changing by a fifth of the distance outside it.
         const int everywhere = field::add("Ball");
@@ -746,7 +1014,8 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
                               });
                 });
             };
-            return touches(drawing.outline()) || std::ranges::any_of(drawing.holes(), touches);
+            return touches(drawing.outline()) || std::ranges::any_of(drawing.holes(), touches)
+                   || std::ranges::any_of(drawing.thin(), touches);
         };
         for (const FineRegion& fineRegion : regions)
         {
@@ -771,6 +1040,31 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
             if (reachesWall(fineRegion))  // the thin cells there must not be thicker than the others
                 smallest = std::min(smallest, fineRegion.cell);
         }
+        // Flow turns sharply around the end of a thin wall. Long thin cells cannot follow it there.
+        const double tip = TIP_CELL * wallCell(config);
+        if (std::vector<double> tips; tip > 0.0 && tip < smallest)
+        {
+            const std::vector<Joint> touching = joints(drawing);
+            for (const Drawing::Loop& line : drawing.thin())
+                for (const auto& [end, patch] : {std::pair(line.front().start, line.front().patch),
+                                                 std::pair(line.back().end, line.back().patch)})
+                    if (isWall(patch) && std::ranges::none_of(touching, [&, tipAt = end](const Joint& joint) {
+                            return (joint.place - tipAt).norm() < same;
+                        }))
+                        tips.push_back(pointAt(end));
+            if (!tips.empty())
+            {
+                const int distance = field::add("Distance");
+                field::setNumbers(distance, "PointsList", tips);
+                const int growing = field::add("Threshold");
+                field::setNumber(growing, "InField", distance);
+                field::setNumber(growing, "SizeMin", tip);
+                field::setNumber(growing, "SizeMax", coarse);
+                field::setNumber(growing, "DistMin", 0.0);
+                field::setNumber(growing, "DistMax", (coarse - tip) / SIZE_GROWTH);
+                sizes.push_back(growing);
+            }
+        }
         if (sizes.size() == 1)
             field::setAsBackgroundMesh(everywhere);
         else
@@ -782,7 +1076,7 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
 
         int    layers = 0;
         double depth  = 0.0;
-        if (const double first = wallCell(config); first > 0.0 && !walls.empty())
+        if (const double first = wallCell(config); first > 0.0 && !walls.empty() && drawing.thin().empty())
         {
             layers = field::add("BoundaryLayer");
             field::setNumbers(layers, "CurvesList", walls);
@@ -818,7 +1112,26 @@ UnstructuredMesh drawingMesh(const Drawing& drawing, const Config& config)
                 field::setNumber(layers, "Thickness", depth);
             }
         }
-        UnstructuredMesh mesh = copyPlaneMesh(surfaces, patches);
+        UnstructuredMesh mesh = copyPlaneMesh(surfaces, patches, thinWalls, fans);
+        if (!drawing.thin().empty() && !isInOnePiece(mesh))
+            throw std::invalid_argument("Drawing: thin walls close off a part of the domain, so no "
+                                        "fluid can get there");
+
+        if (const double first = wallCell(config); first > 0.0 && !drawing.thin().empty())
+        {
+            // Gmsh cannot do this where thin lines touch something.
+            std::set<std::string> names;
+            for (const auto& [curve, name] : patches)
+                if (isWall(name))
+                    names.insert(name);
+            const auto isOnEdge = [&](const Vector2d& p) {
+                const double r = rotor ? (p - rotor->axis()).norm() : 0.0;
+                return rotor && (std::abs(r - rotor->radius()) < same
+                                 || std::abs(r - rotor->innerRadius()) < same);
+            };
+            mesh = addPlaneLayers(mesh, names, {first, WALL_GROWTH, smallest, LAYERS_DEPTH * smallest},
+                                  isOnEdge);
+        }
 
         double covered = 0.0;
         for (int c = 0; c < mesh.numCells(); ++c)
