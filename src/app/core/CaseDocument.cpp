@@ -785,8 +785,10 @@ bool CaseDocument::isVisible(const Setting& setting) const
     const bool gas = isCompressible();
     if (setting.key == "solver.compressible")
         return !is3D();
-    if (setting.key.startsWith("gas.") || setting.key == "solver.cfl")
+    if (setting.key.startsWith("gas.") || setting.key == "solver.cfl" || setting.key == "mesh.adapt")
         return gas;
+    if (setting.key.startsWith("mesh.adapt_"))
+        return gas && value("mesh.adapt").compare("true", Qt::CaseInsensitive) == 0;
     if (gas)
     {
         if (setting.key == "solver.rho" || setting.key == "solver.nu" || setting.key == "=mu"
@@ -957,6 +959,9 @@ QString CaseDocument::problem(const Setting& setting) const
     {
         if (setting.key == "solver.turbulence" && !offers(setting, current))
             return "A gas works with k-omega SST or without turbulence.";
+        if (setting.key == "mesh.adapt_coarsen"
+            && !(current.toDouble() < number("mesh.adapt_refine")))
+            return "Must be smaller than the value above which cells are split.";
         if (setting.key.startsWith("bc.") && setting.key.endsWith(".pressure")
             && !(current.toDouble() > 0.0))
             return "Pressures are absolute here and must be above 0. The air around us has 101325 Pa.";

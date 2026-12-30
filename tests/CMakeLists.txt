@@ -18,6 +18,7 @@ add_executable(lgflow_tests
     test_rotating_zone.cpp
     test_wall_forces.cpp
     test_unstructured_mesh.cpp
+    test_mesh_refinement.cpp
     test_volume_mesh.cpp
     test_unstructured_field.cpp
     test_unstructured_solver.cpp

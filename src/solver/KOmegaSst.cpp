@@ -67,6 +67,34 @@ void KOmegaSstIn<Dim>::initialize(const Mesh& mesh, std::span<const FaceGeometry
 }
 
 template <int Dim>
+std::vector<std::vector<double>> KOmegaSstIn<Dim>::unknowns() const
+{
+    std::vector<std::vector<double>> values(3, m_eddy);
+    for (std::size_t c = 0; c < m_eddy.size(); ++c)
+    {
+        values[0][c] = (*m_k)[CellId{static_cast<int>(c)}];
+        values[1][c] = (*m_omega)[CellId{static_cast<int>(c)}];
+    }
+    return values;
+}
+
+template <int Dim>
+void KOmegaSstIn<Dim>::setUnknowns(const std::vector<std::vector<double>>& values)
+{
+    require(values.size() == 3
+                && std::ranges::all_of(values, [this](const std::vector<double>& v) {
+                       return v.size() == m_eddy.size();
+                   }),
+            "k, omega and the eddy viscosity are needed in every cell");
+    for (std::size_t c = 0; c < m_eddy.size(); ++c)
+    {
+        (*m_k)[CellId{static_cast<int>(c)}]     = values[0][c];
+        (*m_omega)[CellId{static_cast<int>(c)}] = values[1][c];
+    }
+    m_eddy = values[2];
+}
+
+template <int Dim>
 void KOmegaSstIn<Dim>::updateWalls()
 {
     for (int f = m_mesh->numInteriorFaces(); f < m_mesh->numFaces(); ++f)

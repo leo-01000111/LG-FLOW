@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/BoundaryCondition.hpp"
+#include "mesh/MeshRefinement.hpp"
 #include "mesh/UnstructuredField.hpp"
 #include "mesh/UnstructuredMesh.hpp"
 #include "solver/BlockSystem.hpp"
@@ -33,6 +34,12 @@
  *   pressure and the total energy, and the turbulent Prandtl number is 0.9.
  * - The implicit side has the first-order fluxes of Rusanov, and is solved by a BlockSystem.
  *
+ * With `mesh.adapt` = true the mesh refines itself: every `mesh.adapt_every` (100) steps, cells in
+ * which the pressure changes much are split, up to `mesh.adapt_levels` (2) times, and cells in which it
+ * changes little are joined again. The measure is the pressure gradient times the size of the cell, over
+ * its mean over the area; above `mesh.adapt_refine` (2) a cell is split, below `mesh.adapt_coarsen`
+ * (0.5) joined. It ends when next to nothing changes, or after MOST_ADAPTIONS.
+ *
  * Boundary conditions, all pressures absolute [Pa] and temperatures in [K]:
  * - PRESSURE_INLET: `.pressure` and `.temperature` (293.15) are those of the gas at rest; it comes in
  *   at right angles.
@@ -48,6 +55,9 @@ class CompressibleSolver
 public:
     /// Relative change of the turbulence in a step of a converged run.
     static constexpr double TURBULENCE_TOLERANCE = 1e-4;
+
+    /// The mesh stays as it is after this many changes.
+    static constexpr int MOST_ADAPTIONS = 10;
 
     /** @brief True for `solver.compressible` = true.
      *  @throws std::invalid_argument if it is neither true nor false. */
@@ -76,8 +86,10 @@ public:
     [[nodiscard]] bool isConverged() const
     {
         return m_iteration > 0 && m_residual < m_tolerance
-               && m_turbulenceResidual < TURBULENCE_TOLERANCE;
+               && m_turbulenceResidual < TURBULENCE_TOLERANCE && !m_refinement;
     }
+    /** @brief How often the mesh was changed. mesh() is another one after each time. */
+    [[nodiscard]] int adaptions() const { return m_adaptions; }
     [[nodiscard]] int  iteration() const { return m_iteration; }
 
     [[nodiscard]] const UnstructuredMesh& mesh() const { return m_mesh; }
@@ -112,6 +124,11 @@ private:
     /// One value per variable: pressure, velocity in x and y, temperature.
     using Values = Eigen::Vector4d;
 
+    /// Prepares everything that belongs to a mesh, with the gas at rest or as it comes in.
+    void setUp(const UnstructuredMesh& mesh);
+    /// Refines the mesh where the pressure changes much, and carries the flow over.
+    void adapt();
+    [[nodiscard]] bool isTimeToAdapt() const;
     void readBoundaries();
     [[nodiscard]] Gas::State startState() const;
     /// State on a boundary face for a state of the gas next to it.
@@ -153,6 +170,15 @@ private:
 
     std::unique_ptr<TurbulenceModel> m_turbulence;
     double                           m_referenceDensity{1.0};  ///< For the turbulence model.
+
+    std::unique_ptr<MeshRefinement> m_refinement;  ///< Null when the mesh is to stay.
+    int                             m_adaptions{0};
+    int                             m_lastAdaption{0};  ///< Step.
+    int                             m_adaptEvery{100};
+    int                             m_adaptLevels{2};
+    double                          m_adaptRefine{2.0};
+    double                          m_adaptCoarsen{0.5};
+    bool                            m_adapts{false};
 
     BlockSystem m_system;
     double      m_residual{1.0};

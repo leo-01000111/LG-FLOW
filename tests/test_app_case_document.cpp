@@ -706,6 +706,15 @@ TEST(CaseDocument, IsVisible_Gas_ShowsWhatTheCompressibleSolverReads)
     // sqrt(2 cp T (1 - (p / p0)^(2/7))) for 0.7369 atm out of 0.9 atm at 300 K.
     EXPECT_NEAR(document.largestBoundarySpeed(), 183.0, 0.5);
 
+    EXPECT_TRUE(shown("mesh.adapt"));
+    EXPECT_FALSE(shown("mesh.adapt_refine"));
+    document.setValue("mesh.adapt", "true");
+    EXPECT_TRUE(shown("mesh.adapt_refine"));
+    document.setValue("mesh.adapt_coarsen", "3");
+    EXPECT_FALSE(document.blockingProblems().empty());
+    document.setValue("mesh.adapt_coarsen", "0.5");
+    EXPECT_TRUE(document.blockingProblems().empty());
+
     document.setValue("bc.outlet.pressure", "0");
     EXPECT_FALSE(document.blockingProblems().empty());
     document.setValue("bc.outlet.pressure", "74666");

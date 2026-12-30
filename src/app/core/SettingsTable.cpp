@@ -158,6 +158,18 @@ std::vector<Setting> buildSettings()
              "Thickness of the first cell at walls. They grow by 20 % each until they have the "
              "normal size. 0 leaves the mesh as it is. Around a solid in 3D only the solid gets "
              "them. Turbulent flow needs a y+ of about 1 or less, which the status bar shows."),
+        choice("mesh.adapt", "mesh", "While it runs", "Refine by itself", "false",
+               {{"false", "Off"}, {"true", "Where the pressure changes"}},
+               "Splits cells at shocks and other places where the pressure changes much, and joins "
+               "cells again where it does not."),
+        integer("mesh.adapt_every", "mesh", "While it runs", "Every", "steps", "100", 1, 1000000,
+                "The flow needs some steps to settle on the new cells."),
+        integer("mesh.adapt_levels", "mesh", "While it runs", "Split up to", "times", "2", 1, 5,
+                "Each time makes a cell half as large."),
+        positive("mesh.adapt_refine", "mesh", "While it runs", "Split above", "", "2",
+                 "Pressure change across a cell, over its mean. Smaller gives more cells."),
+        real("mesh.adapt_coarsen", "mesh", "While it runs", "Join below", "", "0.5", 0.0, UNBOUNDED,
+             false, "Must be smaller than the value above."),
         derived("=cells", "mesh", "Cells", "Total", "", "Number of cells in the whole domain."),
         derived("=angle", "mesh", "Quality", "Smallest angle", "°",
                 "The sharpest corner of all cells in the mesh shown. Flat triangles make a result "

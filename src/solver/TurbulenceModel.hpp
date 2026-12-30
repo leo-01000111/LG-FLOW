@@ -86,6 +86,11 @@ public:
 
     /** @brief Energy k of the turbulence per cell [m²/s²]; null for a model without it. */
     [[nodiscard]] virtual const CellField<double>* energy() const { return nullptr; }
+    /** @brief What the model solves for, and the eddy viscosity, per cell each. Empty for a model that
+     *         cannot go on from them. */
+    [[nodiscard]] virtual std::vector<std::vector<double>> unknowns() const { return {}; }
+    /** @brief Goes on from unknowns(), on the mesh that initialize() got. */
+    virtual void setUnknowns(const std::vector<std::vector<double>>&) {}
     /** @brief Eddy viscosity at a face [m²/s]. 0 on walls, apart from wall functions. */
     [[nodiscard]] double atFace(int face) const;
     /** @brief Molecular viscosity of the fluid [m²/s]. */

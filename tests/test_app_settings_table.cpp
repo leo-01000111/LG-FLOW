@@ -129,7 +129,7 @@ TEST(SettingsTable, Settings_ValueOutsideRange_IsRejectedByTableAndSolver)
         EXPECT_FALSE(SettingsTable::validate(s, bad).isEmpty()) << s.key.toStdString();
         Config config = walls();
         config.set<std::string>(s.key.toStdString(), bad.toStdString());
-        if (s.key.startsWith("gas.") || s.key == "solver.cfl")
+        if (s.key.startsWith("gas.") || s.key == "solver.cfl" || s.key.startsWith("mesh.adapt"))
             config.set<std::string>("solver.compressible", "true");
         EXPECT_ANY_THROW(construct(config)) << s.key.toStdString();
     }

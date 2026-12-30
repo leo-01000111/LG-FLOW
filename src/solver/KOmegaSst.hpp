@@ -34,6 +34,9 @@ public:
     void solve(std::span<const double> flux, const CellField<Tensor>& gradient) override;
     [[nodiscard]] double inCell(CellId cell) const override;
     [[nodiscard]] const CellField<double>* energy() const override { return m_k ? &*m_k : nullptr; }
+    [[nodiscard]] std::vector<std::vector<double>> unknowns() const override;
+    /** @throws std::invalid_argument if a value per cell is missing. */
+    void setUnknowns(const std::vector<std::vector<double>>& values) override;
 
 private:
     /// omega on walls, which follows the viscosity next to them.

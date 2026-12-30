@@ -205,13 +205,19 @@ void SolverWorker::run(const RunRequest& request)
         {
             CompressibleSolver solver(request.config);
             solver.initialize();
-            const ShapeRaster raster(solver, request.lx, request.ly);
-            const auto        edges =
-                std::make_shared<const std::vector<QLineF>>(ShapeRaster::edges(solver.mesh()));
+            std::optional<ShapeRaster>                 raster;
+            std::shared_ptr<const std::vector<QLineF>> edges;
+            int                                        adaptions = -1;
             runLoop(
                 *this, request, solver, step, log,
                 [&](FlowSnapshot& snapshot) {
-                    raster.fill(solver, snapshot);
+                    if (std::exchange(adaptions, solver.adaptions()) != solver.adaptions())
+                    {
+                        raster.emplace(solver, request.lx, request.ly);
+                        edges = std::make_shared<const std::vector<QLineF>>(
+                            ShapeRaster::edges(solver.mesh()));
+                    }
+                    raster->fill(solver, snapshot);
                     snapshot.forces    = solver.wallForces();
                     snapshot.walls     = ShapeRaster::walls(solver);
                     snapshot.meshEdges = edges;
@@ -220,7 +226,7 @@ void SolverWorker::run(const RunRequest& request)
                     snapshot.meshCells = solver.mesh().numCells();
                     snapshot.massFlow  = true;
                     if (UnstructuredNavierStokesSolver::isAxisymmetric(request.config))
-                        snapshot.axisDistance = raster.corner().y();
+                        snapshot.axisDistance = raster->corner().y();
                     for (int p = 0; p < solver.mesh().numPatches(); ++p)
                     {
                         const std::string& side = solver.mesh().patchName(p);

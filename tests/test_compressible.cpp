@@ -229,3 +229,57 @@ TEST(CompressibleSolver, Iterate_SlowChannelWithFriction_IsPoiseuilleFlow)
     EXPECT_TRUE(solver.isConverged());
     EXPECT_NEAR(flow, ideal, 0.02 * ideal);
 }
+
+TEST(CompressibleSolver, Iterate_MeshThatAdapts_IsFineAtTheShockOnly)
+{
+    // The wedge of above on a coarse mesh.
+    const double slope = std::tan(10.0 * std::numbers::pi / 180.0);
+    Config       c;
+    c.set("gas.viscosity", 0.0);
+    c.set("solver.tolerance", 1e-4);
+    c.set("mesh.adapt", std::string("true"));
+    c.set("mesh.adapt_every", 40);
+    c.set("bc.left.type", std::string("INLET"));
+    c.set("bc.left.value_x", 2.0 * std::sqrt(1.4 * 287.05 * 300.0));
+    c.set("bc.left.pressure", 1e5);
+    c.set("bc.left.temperature", 300.0);
+    c.set("bc.right.type", std::string("OUTLET"));
+    c.set("bc.right.pressure", 1e5);
+    c.set("bc.top.type", std::string("OUTLET"));
+    c.set("bc.top.pressure", 1e5);
+    c.set("bc.bottom.type", std::string("SYMMETRY"));
+    CompressibleSolver solver(c);
+    solver.initialize(between(30, 20, 1.5, [&](double x) { return std::max(0.0, x - 0.5) * slope; },
+                              [](double) { return 1.2; }));
+    const int steps = solve(solver, 1000);
+    EXPECT_TRUE(solver.isConverged());
+    EXPECT_GE(solver.adaptions(), 2);
+
+    // The shock starts at the wedge and stands at 39.31 degrees.
+    const double angle = std::tan(39.31 * std::numbers::pi / 180.0);
+    double       behind = 0.0, area = 0.0, smallest = 1.0, ahead = 1.0;
+    for (int k = 0; k < solver.mesh().numCells(); ++k)
+    {
+        const MeshCell& cell = solver.mesh().cell(CellId{k});
+        const double    x    = cell.centre.x() - 0.5;
+        if (x > 0.6 && cell.centre.y() < 0.6 * x)
+        {
+            behind += cell.volume * solver.state(CellId{k}).pressure / 1e5;
+            area += cell.volume;
+        }
+        if (x > 0.3 && std::abs(cell.centre.y() - angle * x) < 0.03)
+            smallest = std::min(smallest, cell.volume);
+        if (x < -0.1)
+            ahead = std::min(ahead, cell.volume);
+    }
+    const double first = 0.05 * 0.06;
+    std::printf("adapted wedge: %d steps, %d cells, p %.4f\n", steps, solver.mesh().numCells(),
+                behind / area);
+    EXPECT_NEAR(behind / area, 1.707, 0.01);
+    EXPECT_LT(smallest, 0.08 * first);
+    EXPECT_NEAR(ahead, first, 1e-9);
+    EXPECT_LT(solver.mesh().numCells(), 600 * 16 / 2);
+    // What comes in also goes out.
+    EXPECT_NEAR(solver.massFlowOut("left") + solver.massFlowOut("right") + solver.massFlowOut("top"), 0.0,
+                1e-3 * std::abs(solver.massFlowOut("left")));
+}
