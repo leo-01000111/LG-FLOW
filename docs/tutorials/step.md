@@ -5,7 +5,7 @@ floor, and further on it comes back to the floor. The question is how far behind
 
 This follows the first two exercises of a university course on Ansys
 ([1](https://ccfd.github.io/courses/momp_lab01_EN.html),
-[2](https://ccfd.github.io/courses/momp_lab02_EN.html)). It needs LG-Flow newer than 0.9.0.
+[2](https://ccfd.github.io/courses/momp_lab02_EN.html)). It needs LG-Flow 0.10.0 or later.
 
 ## The case
 
