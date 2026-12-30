@@ -122,16 +122,16 @@
 <section id="app">
   <div class="head">
     <h2>The buttons, since you asked</h2>
-    <p>The tree on the left has every setting of the case. While the solver runs you can watch the flow and the residuals change.</p>
+    <p>Geometry, Physics, Solve, Results, and that is also the order you need them in. While the solver runs you can watch the flow and the residuals change.</p>
   </div>
   <div class="seg pick" role="group" aria-label="Case shown">
-    <button type="button" data-shot="app-heat" aria-pressed="true">Warm wall, 2D</button><button type="button" data-shot="app-cube" aria-pressed="false">Cube, 3D</button><button type="button" data-shot="app-hotcube" aria-pressed="false">Hot cube, 3D</button><button type="button" data-shot="app-dough" aria-pressed="false">Doughnut, 3D</button>
+    <button type="button" data-shot="app-sketch" aria-pressed="true">Sketch</button><button type="button" data-shot="app-heat" aria-pressed="false">Warm wall, 2D</button><button type="button" data-shot="app-cube" aria-pressed="false">Cube, 3D</button><button type="button" data-shot="app-hotcube" aria-pressed="false">Hot cube, 3D</button><button type="button" data-shot="app-dough" aria-pressed="false">Doughnut, 3D</button>
   </div>
   <div class="shot">
-    <img id="shot" data-look="app-heat" src="assets/app-heat-cool-light.webp" width="1440" height="900" loading="lazy" alt="The LG-Flow window: case tree on the left, the result in the middle, residuals below, settings on the right">
+    <img id="shot" data-look="app-sketch" src="assets/app-sketch-cool-light.webp" width="1440" height="900" loading="lazy" alt="The LG-Flow window: four stages along the top, settings on the left, and a drawing or a result next to them">
   </div>
   <div class="text">
-    <p>You can put a circle, a rectangle or your own outline in the flow, or in 3D an STL file, and the app meshes around it and reports the drag and lift. You give it a mesh, a fluid and what happens at each edge (a wall, an inlet or an outlet). If a value makes no sense, the app says why next to the field and won't run until it's fixed.</p>
+    <p>You can draw the shape yourself. Lines snap to each other, sizes have names, and one size can be calculated from another, so a longer blade can take its housing along. In 3D you load an STL file, or place surfaces without thickness. The app makes the mesh and reports the drag and lift. You give it a mesh, a fluid and what happens at each edge (a wall, an inlet or an outlet). If a value makes no sense, the app says why next to the field and won't run until it's fixed.</p>
     <p>Older runs stay in a list for the session, and any of them can be drawn over the current one. Cases are text files, so they also run from the command line. Results can be exported for ParaView, as CSV, or as a report of one page with pictures.</p>
     <p>On Windows the app updates itself, and you can switch that off.</p>
   </div>
@@ -195,11 +195,11 @@
 <section id="limits">
   <div class="head">
     <h2>Please don’t ask it to</h2>
-    <p>Version 0.9.0 can’t do these. The CAD files are on their way.</p>
+    <p>Version 0.10.0 can’t do these. Fast air is next, and the CAD files come after it.</p>
   </div>
   <dl class="cant">
     <div><dt>Heat and turbulence together</dt><dd>Pick one.</dd></div>
-    <div><dt>CAD files</dt><dd>It opens STL files in 3D, but no STEP files. In 2D you can load an outline as a list of points.</dd></div>
+    <div><dt>CAD files</dt><dd>It opens STL files in 3D, but no STEP files. The sketch editor is for 2D.</dd></div>
     <div><dt>Fast air</dt><dd>It treats air as if it can’t be squeezed, which holds up to about 100 m/s.</dd></div>
     <div><dt>Turbulent flow that changes in time</dt><dd>Turbulence works for steady flow only. Smooth flow can change as it likes.</dd></div>
   </dl>
@@ -212,7 +212,7 @@
   </div>
   <ol class="stages">
     <li><h3>The third dimension</h3><p>Flow, heat and turbulence work in 3D now, also around your own shapes. The turbulence model agrees with NASA’s bump that has sides, too.</p></li>
-    <li><h3>A whole lab course</h3><p>Six exercises that engineering students do in Ansys, done here from the first mesh to the last plot. Water over a step comes first.</p></li>
+    <li><h3>A whole lab course</h3><p>Six exercises that engineering students do in Ansys, done here from the first mesh to the last plot. Five of them work, among them the <a href="step.html">step</a>, the <a href="fan.html">fan</a> and the <a href="delta-wing.html">delta wing</a>. The last one is a nozzle at the speed of sound.</p></li>
     <li><h3>CAD files</h3><p>Open a STEP file and get a mesh out of it. For STL files this already works.</p></li>
     <li><h3>Solid things that bend</h3><p>Stress and vibration, tested on the NAFEMS cases.</p></li>
     <li><h3>All of it at once</h3><p>A flexible flap in a flow, where each one keeps moving the other.</p></li>
@@ -225,6 +225,7 @@
     <p>On Windows, the installed app finds new versions by itself from 0.7.0 on. Older ones have to be updated by hand once.</p>
   </div>
   <dl class="news">
+    <div><dt>0.10.0 <span>30 December 2026</span></dt><dd>A sketch editor, and an app in four stages. Fans that turn, round pipes, surfaces without thickness, and a third turbulence model. Four new tutorials.</dd></div>
     <div><dt>0.9.0 <span>26 December 2026</span></dt><dd>Your own 3D shapes, from STL files. Versions for Mac and Linux. Reports of a run, and cases that open with a double-click.</dd></div>
     <div><dt>0.8.0 <span>26 December 2026</span></dt><dd>Heat and turbulence in 3D. It uses several cores, so turbulent runs take less than half the time. The wing no longer blows up when you tilt it.</dd></div>
     <div><dt>0.7.0 <span>25 December 2026</span></dt><dd>3D boxes in the app, with a slice you can move. Updates by itself on Windows.</dd></div>

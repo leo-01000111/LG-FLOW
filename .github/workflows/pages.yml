@@ -32,11 +32,14 @@ jobs:
           fetch-depth: 0  # with the tags
       - name: Write the patch notes from CHANGELOG.md
         run: python3 site/make_changes.py
-      - name: Write the settings and accuracy pages from the README of the newest release
+      - name: Write the settings, accuracy and tutorial pages from the newest release
         run: |
           tag=$(git tag -l 'v*' --sort=-v:refname | head -n 1)
           git show "$tag:README.md" > /tmp/README.md
           python3 site/make_docs.py /tmp/README.md
+          mkdir -p /tmp/tutorials
+          git archive "$tag" docs/tutorials | tar -x -C /tmp/tutorials
+          python3 site/make_tutorials.py /tmp/tutorials/docs/tutorials
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

@@ -43,3 +43,9 @@ output/
 vcpkg_installed/
 
 PLAN.md
+
+# Site pages that make_tutorials.py writes from docs/tutorials
+site/step.html
+site/fan.html
+site/expansion.html
+site/delta-wing.html
