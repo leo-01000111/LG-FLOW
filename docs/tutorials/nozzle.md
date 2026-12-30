@@ -59,7 +59,7 @@ outlet stayed the same. The flow is choked: only the state in front of the throa
 The shock is as wide as the cells it lies in. Small cells everywhere would be slow, and where the shock will
 be is not known before the run.
 
-1. Under Geometry, Mesh, set "Refine by itself" to "Where the pressure changes".
+1. Under Geometry, Mesh, set "Refine by itself" to "By pressure".
 2. Run again, and switch on the mesh in the list next to that of the fields.
 
 Every 100 steps the cells with a large change of pressure are split, and those where it is small are joined

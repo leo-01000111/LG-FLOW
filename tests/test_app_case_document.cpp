@@ -705,6 +705,11 @@ TEST(CaseDocument, IsVisible_Gas_ShowsWhatTheCompressibleSolverReads)
     EXPECT_TRUE(document.blockingProblems().empty());
     // sqrt(2 cp T (1 - (p / p0)^(2/7))) for 0.7369 atm out of 0.9 atm at 300 K.
     EXPECT_NEAR(document.largestBoundarySpeed(), 183.0, 0.5);
+    for (const SettingObject& object : document.objects())
+        if (object.id == "fluid")
+        {
+            EXPECT_EQ(document.summary(object), "Gas, 287.05 J/(kg·K)");
+        }
 
     EXPECT_TRUE(shown("mesh.adapt"));
     EXPECT_FALSE(shown("mesh.adapt_refine"));

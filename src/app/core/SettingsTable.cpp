@@ -159,7 +159,7 @@ std::vector<Setting> buildSettings()
              "normal size. 0 leaves the mesh as it is. Around a solid in 3D only the solid gets "
              "them. Turbulent flow needs a y+ of about 1 or less, which the status bar shows."),
         choice("mesh.adapt", "mesh", "While it runs", "Refine by itself", "false",
-               {{"false", "Off"}, {"true", "Where the pressure changes"}},
+               {{"false", "Off"}, {"true", "By pressure"}},
                "Splits cells at shocks and other places where the pressure changes much, and joins "
                "cells again where it does not."),
         integer("mesh.adapt_every", "mesh", "While it runs", "Every", "steps", "100", 1, 1000000,

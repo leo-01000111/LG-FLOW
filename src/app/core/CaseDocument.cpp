@@ -1259,7 +1259,8 @@ QString CaseDocument::summary(const SettingObject& object) const
         return choiceLabel("shape.type");
     }
     if (id == "fluid")
-        return with("solver.rho", "kg/m³") + ", " + with("solver.nu", "m²/s");
+        return isCompressible() ? "Gas, " + with("gas.constant", "J/(kg·K)")
+                                :  with("solver.rho", "kg/m³") + ", " + with("solver.nu", "m²/s");
     if (id == "turbulence")
         return choiceLabel("solver.turbulence");
     if (id == "rotor")
