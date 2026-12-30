@@ -193,7 +193,7 @@ void runVolume(const Config& config)
 int main(int argc, char* argv[])
 {
     Logger& log = Logger::get();
-    log.info("LG-Flow - incompressible Navier-Stokes solver");
+    log.info("LG-Flow");
 
     const std::string usage = "Usage: lgflow <config-file> | --check | --help";
     if (argc < 2)

@@ -1934,3 +1934,28 @@ Rules:
 - Changes:
   - Version 0.10.0: the four stages, the sketch editor, labs 1 to 4 and 6 of the course, flow around an
     axis, rotating zones, thin walls and fans.
+
+## 2026-12-30 (Europe/Warsaw) - Compressible flow and a mesh that refines itself
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `CompressibleSolver`: density-based finite volumes with HLLC fluxes, limited linear reconstruction and
+    implicit local time steps, for an ideal gas in 2D or around an axis, laminar or with k-omega SST.
+  - `MeshRefinement` splits cells and joins them again. Neighbours of split cells become polygons with a
+    corner in the middle of a side. Stretched cells are only halved along the wall, through the layer.
+  - `mesh.adapt` uses it every 100 steps, by the pressure gradient times the cell size.
+  - The app has the settings, the Mach number, the density and the mass flows.
+  - `cases/nozzle` and a tutorial.
+- Notes:
+  - HLLC alone let the rows of cells along a shock drift apart, and the residual never settled. On faces
+    that run along a shock the flux now turns to HLL. It starts at a pressure ratio of 0.85 between
+    neighbours: any earlier and it smears the boundary layer.
+  - The mean for the refinement is taken over the area. Over the cells it is much too low, because of the
+    many thin cells at walls, and nearly every cell was split.
+  - In the nozzle with a shock and separated flow, second order does not settle. Neither order settles fully
+    at 0.9 atm on the refined mesh.
+- Validation:
+  - `NozzleShock`: shock at 8.250 m, theory 8.243 m; mass flow within 0.04 %.
+  - `CompressibleFlatPlate`: skin friction within 1.7 % of NASA's on 10 752 cells.
+  - Wedge of 10 degrees at Mach 2: pressure ratio 1.707 as in theory, also on a mesh that refines itself.
+  - `cases/nozzle`: 4.23 kg/s at 0.9 atm and 5.17 kg/s at 1.1 atm, 1 % below the limit without friction.

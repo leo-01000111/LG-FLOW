@@ -1,4 +1,4 @@
-# LG-Flow: 2D incompressible Navier-Stokes CFD solver
+# LG-Flow: open-source flow simulation
 
 Website: <https://lgflow.leongorecki.eu>, with a [download for Windows](https://lgflow.leongorecki.eu/install.html)
 and a [first run](https://lgflow.leongorecki.eu/guide.html).
@@ -14,7 +14,7 @@ The structured-grid solver is the main code path. It has unit tests, a
 manufactured-solution order test, and validation against Ghia et al. (1982) and
 plane Poiseuille flow. A second solver runs on unstructured meshes of triangles and
 quadrilaterals and is checked against the DFG cylinder benchmark. It also has heat and turbulence, in
-2D and 3D.
+2D and 3D. A third one is for compressible flow in 2D, with shocks.
 
 ## Dependencies
 
@@ -346,6 +346,35 @@ With `mesh.axis = x` a 2D case is the cross-section of something round, such as 
 same all around the line y = 0, and y is the distance from it. The side on that line has to be of the
 type `SYMMETRY`, and nothing may lie below it. Forces [N] and flow rates [m³/s] are those all the way
 around. There is no swirl, and it does not work together with a rotor or a solid that conducts heat.
+
+### Compressible flow
+
+With `solver.compressible = true` the fluid is an ideal gas whose density follows the pressure and the
+temperature, in steady 2D flow or around an axis. It covers speeds from about Mach 0.1 to well past the
+speed of sound, with shocks. The solver is density-based: mass, momentum and energy are solved together,
+with HLLC fluxes and implicit steps.
+
+All pressures are absolute. `bc.<patch>.pressure` is needed at a `PRESSURE_INLET` (of the gas at rest) and
+an `OUTLET`, and `bc.<patch>.temperature` [K] belongs to inlets and is 293.15 by default. At an `INLET`
+the pressure only counts for gas that comes in faster than sound. Turbulence is `laminar` or `SST`.
+`solver.rho` and `solver.nu` have no effect. There are no rotors, solids or inlet profiles.
+
+| Key | Default | Description |
+|---|---|---|
+| `solver.compressible` | `false` | `true` for a gas |
+| `gas.constant` | `287.05` | Gas constant [J/(kg K)] |
+| `gas.gamma` | `1.4` | Ratio of the specific heats |
+| `gas.viscosity` | `1.789e-5` | Dynamic viscosity [Pa s]; 0 lets the gas slip along walls |
+| `gas.prandtl` | `0.72` | Prandtl number |
+| `solver.cfl` | `100` | Courant number of the steps. About 50 with `linear_upwind`, up to 300 with `upwind` |
+| `solver.tolerance` | `1e-6` | Limit for the imbalance of the mass, relative to the first steps |
+| `mesh.adapt` | `false` | `true` refines the mesh during the run where the pressure changes much |
+| `mesh.adapt_every` | `100` | Steps between two changes of the mesh. There are 10 at most |
+| `mesh.adapt_levels` | `2` | How often a cell can be split |
+| `mesh.adapt_refine`, `mesh.adapt_coarsen` | `2`, `0.5` | Cells are split above the first and joined again below the second. The measure is the pressure gradient times the cell size, over its mean |
+
+A split triangle or quadrilateral becomes four cells. The thin cells at a wall are only halved along it,
+through the whole layer. New points on a curved wall lie on the straight edges of the first mesh.
 
 ### Inlet profiles
 
@@ -864,6 +893,23 @@ NASA Turbulence Modeling Resource ([SA](https://tmbwg.github.io/turbmodels/flatp
 | CFL3D, finest grid | | | 0.002706 | 0.002691 |
 | FUN3D, finest grid | | | 0.002705 | 0.002691 |
 
+The compressible solver at Mach 0.2 gives 0.00259 and 0.00264 with SST on these two meshes (CTest
+`CompressibleFlatPlate`, slow).
+
+### Shock in a nozzle
+
+A slender 2D nozzle without friction, 200 x 12 cells, with the outlet pressure at which one-dimensional
+theory (Anderson, *Modern Compressible Flow*) puts a shock where the nozzle is 1.25 times as high as its
+throat. CTest `NozzleShock`, slow.
+
+| | Place of the shock | Mach number before it | Mass flow |
+|---|---|---|---|
+| LG-Flow | 8.25 m | 1.580 | 233.26 kg/(s m) |
+| Theory | 8.24 m | 1.600 | 233.34 kg/(s m) |
+
+The Mach number is the mean over the height. A wedge of 10 degrees at Mach 2 gives a pressure ratio of
+1.707, as in theory (unit test).
+
 ### NACA 0012, turbulent
 
 Re = 6 million, 28 000 cells, compared with the codes of the NASA Turbulence Modeling Resource
@@ -1110,6 +1156,7 @@ unstructured solver or the turbulence cases.
 | `cases/cylinder/case_re100.cfg` | unstructured, needs Gmsh | Vortex shedding, DFG benchmark 2D-2 |
 | `cases/step/case.cfg` | unstructured | Water over a step of 1 cm in a channel, Re = 230 on the step height. [Tutorial](docs/tutorials/step.md) |
 | `cases/expansion/case.cfg`, `case_walls.cfg` | unstructured, needs Gmsh | Turbulent water flow through a pipe that widens suddenly, with wall functions or resolved walls. [Tutorial](docs/tutorials/expansion.md) |
+| `cases/nozzle/case.cfg` | compressible, needs Gmsh | Turbulent air through a round nozzle, at up to Mach 1.1, or with a shock. [Tutorial](docs/tutorials/nozzle.md) |
 | `cases/fan/case.cfg` | unstructured, needs Gmsh | A radial fan with 11 blades at 300 rad/s, 12.0 to 12.5 m²/s per metre of depth. [Tutorial](docs/tutorials/fan.md) |
 | `cases/delta_wing/case.cfg` | unstructured, 3D, needs Gmsh | Half a delta wing at 30 degrees in a wind tunnel, with a fan. [Tutorial](docs/tutorials/delta_wing.md) |
 | `cases/heated_cavity/case_ra1e5.cfg` | unstructured | Air in a box with a warm and a cold side wall, Ra = 1e5. 1.179 W/m on 60 x 60 cells, reference 1.169 W/m |
@@ -1165,6 +1212,7 @@ LG-FLOW/
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
 | Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`), lift and drag over a bump within 2 % (`Bump`) |
+| Compressible flow | Steady 2D and axisymmetric flow of an ideal gas, with k-omega SST and a mesh that refines itself. Shock in a nozzle within 1 % of theory (`NozzleShock`), skin friction of a flat plate within 2 % of the NASA reference (`CompressibleFlatPlate`) |
 | Three dimensions | Laminar flow, heat and turbulence on tetrahedra, pyramids, prisms and hexahedra. Boxes and mesh files, in `lgflow` and the desktop app. Drag of a sphere within 1.6 % (`Sphere` runs a coarser mesh). Cube with a moving lid within 2.5 % of published values (`CubeCavity`), heated cube within 0.4 % (`HeatedCube`), friction in a turbulent square duct within 2 % with SA and 4 % with SST (`SquareDuct`), lift and drag of NASA's 3D bump within 3 % (`Bump3D` runs a coarser mesh) |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 

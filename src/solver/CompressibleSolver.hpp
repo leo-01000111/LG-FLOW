@@ -28,8 +28,7 @@
  * - Convection: HLLC fluxes (see Gas) between the values at the two sides of a face. With
  *   `solver.convection_scheme` = upwind those are the cell values (first order), with
  *   linear_upwind (default) they are extrapolated with gradients limited after Venkatakrishnan (1995).
- *   Between cells next to a shock the flux turns to HLL with the cube of the pressure ratio, as in
- *   Kim et al., J. Comput. Phys. 185 (2003).
+ *   On faces that run along a shock the flux turns to HLL, after Quirk (1994).
  * - Friction and heat conduction: central, with the over-relaxed non-orthogonal correction. Without
  *   viscosity walls let the gas slip.
  * - Turbulence: `solver.turbulence` = SST, solved after every step. Its energy k is left out of the

@@ -23,6 +23,9 @@ constexpr double LARGEST_CHANGE   = 0.2;  ///< Of density and energy of a cell i
 constexpr double LIMITER_START    = 5.0;  ///< K of Venkatakrishnan.
 constexpr double ROOM_TEMPERATURE = 293.15;
 constexpr double TURBULENT_PRANDTL = 0.9;
+/// Pressure ratio of neighbours in flow without a shock, and at one. Nothing may happen above SMOOTH, or
+/// the boundary layers get smeared.
+constexpr double SMOOTH = 0.85, SHOCK = 0.6;
 constexpr double SETTLED          = 0.01;  ///< The mesh stays when fewer of its cells change.
 constexpr double TURN             = 2.0 * std::numbers::pi;
 
@@ -630,7 +633,9 @@ void CompressibleSolver::iterate()
         const std::size_t p = at(toInt(face.owner)), q = at(toInt(face.neighbour));
         const double      a = m_state[p].pressure, b = m_state[q].pressure;
         const double      across = std::min(a, b) / std::max(a, b);
-        return 1.0 - std::pow(across, 3) * (1.0 - std::pow(std::min(evenness[p], evenness[q]), 3));
+        const double      jump =
+            std::clamp((SMOOTH - std::min(evenness[p], evenness[q])) / (SMOOTH - SHOCK), 0.0, 1.0);
+        return 1.0 - std::pow(across, 3) * jump;
     };
     std::vector<double>         wave(at(faces)), diffusion(at(faces), 0.0);
     Parallel::forRange(faces, [&](int first, int last) {
