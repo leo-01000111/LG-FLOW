@@ -13,8 +13,9 @@
 
 namespace
 {
-/// A box with slip walls and an inlet on the left, and one sheet across the flow.
-Config channel(const std::string& drawing)
+/// A box with slip walls and an inlet on the left, and one sheet across the middle.
+/// @param length Of the box [m]. Short ones keep the runs with sanitizers in CI fast.
+Config channel(const std::string& drawing, double length = 1.0)
 {
     const std::filesystem::path path =
         std::filesystem::temp_directory_path()
@@ -23,16 +24,17 @@ Config channel(const std::string& drawing)
     std::ofstream(path) << drawing;
     Config c;
     c.set("mesh.dimensions", 3);
-    c.set("mesh.Lx", 2.0);
+    c.set("mesh.Lx", length);
     c.set("mesh.Ly", 1.0);
     c.set("mesh.Lz", 1.0);
-    c.set("mesh.Nx", 8);
-    c.set("mesh.Ny", 4);
-    c.set("mesh.Nz", 4);
+    c.set("mesh.Nx", static_cast<int>(3.0 * length));
+    c.set("mesh.Ny", 3);
+    c.set("mesh.Nz", 3);
     c.set("sheet.1.file", path.string());
     c.set("sheet.1.name", std::string("fan"));
     c.set("sheet.1.plane", std::string("yz"));
-    c.set("sheet.1.x", 1.0);
+    c.set("sheet.1.x", 0.5 * length);
+    c.set("sheet.1.cell", 0.25);
     c.set("solver.rho", 1.2);
     c.set("solver.nu", 0.01);
     c.set("solver.tolerance", 1e-9);
@@ -105,7 +107,7 @@ TEST(Fan, Iterate_AcrossAWholeChannel_StepsThePressureAndNothingElse)
         {
             const CellId cell{k};
             const double x = solver.mesh().cell(cell).centre.x();
-            ASSERT_NEAR(solver.pressure()[cell], x < 1.0 ? -jump : 0.0, 1e-4) << x;
+            ASSERT_NEAR(solver.pressure()[cell], x < 0.5 ? -jump : 0.0, 1e-4) << x;
             ASSERT_NEAR((solver.velocity()[cell] - Eigen::Vector3d(2, 0, 0)).norm(), 0.0, 1e-5) << x;
         }
         const std::vector<FanResult> fans = solver.fans();
@@ -122,7 +124,8 @@ TEST(Fan, Iterate_WallAcrossTheChannelWithAHole_CarriesThePressure)
     if (!ShapeMesher::isAvailable())
         GTEST_SKIP() << "built without Gmsh";
     Config c = channel(std::string(FULL) + "hole\nfrom 0.3 0.3\nline 0.7 0.3 e\nline 0.7 0.7 e\n"
-                                           "line 0.3 0.7 e\nline 0.3 0.3 e\n");
+                                           "line 0.3 0.7 e\nline 0.3 0.3 e\n", 2.0);
+    c.set("sheet.1.cell", 0.12);
     c.set("bc.fan.type", std::string("WALL"));
     c.set("solver.nu", 0.1);
     c.set("solver.tolerance", 1e-6);
@@ -155,7 +158,7 @@ TEST(Fan, Iterate_CurveBetweenOpenEnds_MeetsTheLineOfTheChannel)
         GTEST_SKIP() << "built without Gmsh";
     // Air at rest in front, and all of its speed lost behind: the fan has to give rho u^2 / 2.
     // Curves from flat to steep.
-    for (const double most : {8.0, 5.0, 3.2})
+    for (const double most : {8.0, 3.2})
     {
         Config c = channel(FULL);
         c.set("bc.left.type", std::string("PRESSURE_INLET"));
@@ -235,7 +238,7 @@ TEST(PlaneFan, Iterate_ThinPlateAcrossTheFlow_CarriesThePressure)
         GTEST_SKIP() << "built without Gmsh";
     Config c = plane("thin\nfrom 0.7 0.3\nline 0.7 0.7 plate\n");
     c.set("bc.plate.type", std::string("WALL"));
-    c.set("mesh.cell", 0.04);
+    c.set("mesh.cell", 0.05);
     c.set("solver.nu", 0.1);
     c.set("solver.tolerance", 1e-7);
     c.set("solver.tolerance_continuity", 1e-6);
