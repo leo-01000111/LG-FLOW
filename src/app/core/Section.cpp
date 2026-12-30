@@ -104,6 +104,8 @@ FieldKind sectionField(const SectionSpec& spec)
         return FieldKind::TEMPERATURE;
     case SectionQuantity::ENERGY:
         return FieldKind::TURBULENT_ENERGY;
+    case SectionQuantity::MACH:
+        return FieldKind::MACH;
     case SectionQuantity::FRICTION:  // not a field
     case SectionQuantity::VELOCITY:
         break;

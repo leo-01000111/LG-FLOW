@@ -231,7 +231,10 @@ void BottomPane::setForces(const FlowSnapshot* snapshot)
     const bool whole = volume || (snapshot && snapshot->axisDistance);  // not per metre of depth
     m_forces->headerItem()->setText(1, whole ? "Force x, N" : "Force x, N/m");
     m_forces->headerItem()->setText(2, whole ? "Force y, N" : "Force y, N/m");
-    m_forces->headerItem()->setText(FLOW_COLUMN, whole ? "Flow in, m³/s" : "Flow in, m²/s");
+    m_forces->headerItem()->setText(
+        FLOW_COLUMN, snapshot && snapshot->massFlow ? (whole ? "Mass in, kg/s" : "Mass in, kg/(s·m)")
+                     : whole                        ? "Flow in, m³/s"
+                                                    : "Flow in, m²/s");
     m_forces->headerItem()->setText(HEAT_COLUMN, volume ? "Heat, W" : "Heat, W/m");
 
     const bool heated = snapshot && !snapshot->heat.empty() && count > 0;

@@ -21,7 +21,7 @@ constexpr double LINEAR_REDUCTION = 0.05;
 constexpr int    LINEAR_STEPS     = 40;
 constexpr double LARGEST_CHANGE   = 0.2;  ///< Of density and energy of a cell in one step.
 constexpr double LIMITER_START    = 5.0;  ///< K of Venkatakrishnan.
-constexpr double ROOM_TEMPERATURE = 288.15;
+constexpr double ROOM_TEMPERATURE = 293.15;
 constexpr double TURBULENT_PRANDTL = 0.9;
 constexpr double TURN             = 2.0 * std::numbers::pi;
 
@@ -58,7 +58,9 @@ bool isOpen(BoundaryType type)
 
 bool CompressibleSolver::isNeeded(const Config& config)
 {
-    return toUpper(config.get<std::string>("solver.compressible", "false")) == "TRUE";
+    const std::string value = toUpper(config.get<std::string>("solver.compressible", "false"));
+    require(value == "TRUE" || value == "FALSE", "solver.compressible must be true or false");
+    return value == "TRUE";
 }
 
 CompressibleSolver::CompressibleSolver(const Config& config)
@@ -411,10 +413,15 @@ void CompressibleSolver::computeGradients()
 
 Gas::State CompressibleSolver::atFace(CellId cell, int face) const
 {
+    return stateAt(cell, m_mesh.face(FaceId{face}).centre);
+}
+
+Gas::State CompressibleSolver::stateAt(CellId cell, const Eigen::Vector2d& position) const
+{
     const std::size_t c = at(toInt(cell));
     if (!m_secondOrder)
         return m_state[c];
-    const Eigen::Vector2d offset = m_mesh.face(FaceId{face}).centre - m_mesh.cell(cell).centre;
+    const Eigen::Vector2d offset = position - m_mesh.cell(cell).centre;
     const Gas::State s = stateOf(valuesOf(m_state[c])
                                  + m_limiter[c].cwiseProduct(m_gradient[c] * offset));
     return s.pressure > 0.0 && s.temperature > 0.0 ? s : m_state[c];

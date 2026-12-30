@@ -7,6 +7,7 @@
 #include "mesh/ShapeMesher.hpp"
 #include "sketch/Sketch.hpp"
 #include "solver/NavierStokesSolver.hpp"
+#include "solver/CompressibleSolver.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include <QElapsedTimer>
@@ -52,24 +53,30 @@ void runLoop(SolverWorker& worker, const RunRequest& request, const Solver& solv
         auto snapshot = std::make_shared<FlowSnapshot>();
         snapshot->run                = request.run;
         snapshot->step               = step;
-        snapshot->velocityResidual   = solver.velocityResidual();
-        snapshot->continuityResidual = solver.continuityResidual();
+        if constexpr (requires { solver.velocityResidual(); })
+        {
+            snapshot->velocityResidual   = solver.velocityResidual();
+            snapshot->continuityResidual = solver.continuityResidual();
+        }
+        else
+            snapshot->velocityResidual = snapshot->continuityResidual = solver.residual();
+        snapshot->nu = nu;  // that of a gas is up to fillFields
         snapshot->boundaries         = request.boundaries;
         fillFields(*snapshot);
         snapshot->newResiduals = std::move(residuals);
         residuals.clear();
         snapshot->warnings = log.take();
-        snapshot->nu     = nu;
         snapshot->speed  = request.speed;
         if (!snapshot->volume)
             snapshot->grid = std::make_shared<const FlowGrid>(*snapshot);
         if (step > 0 && snapshot->grid)
-            snapshot->streamlines =
-                streamlines(stream,
-                            snapshot->axisDistance
-                                ? snapshot->grid->timesRadius(*snapshot->axisDistance)
-                                : *snapshot->grid,
-                            snapshot->boundaries);
+        {
+            FlowGrid flux = snapshot->density.empty() ? *snapshot->grid
+                                                      : snapshot->grid->timesDensity();
+            if (snapshot->axisDistance)
+                flux = flux.timesRadius(*snapshot->axisDistance);
+            snapshot->streamlines = streamlines(stream, flux, snapshot->boundaries);
+        }
         emit worker.snapshotReady(std::move(snapshot));
     };
 
@@ -192,6 +199,42 @@ void SolverWorker::run(const RunRequest& request)
                     return std::array{solver.velocityResidual(), solver.continuityResidual(), 0.0};
                 },
                 [&] { return !transient && solver.isConverged(); });
+            return;
+        }
+        if (CompressibleSolver::isNeeded(request.config))
+        {
+            CompressibleSolver solver(request.config);
+            solver.initialize();
+            const ShapeRaster raster(solver, request.lx, request.ly);
+            const auto        edges =
+                std::make_shared<const std::vector<QLineF>>(ShapeRaster::edges(solver.mesh()));
+            runLoop(
+                *this, request, solver, step, log,
+                [&](FlowSnapshot& snapshot) {
+                    raster.fill(solver, snapshot);
+                    snapshot.forces    = solver.wallForces();
+                    snapshot.walls     = ShapeRaster::walls(solver);
+                    snapshot.meshEdges = edges;
+                    snapshot.size      = request.size;
+                    snapshot.nu        = request.viscosity;
+                    snapshot.meshCells = solver.mesh().numCells();
+                    snapshot.massFlow  = true;
+                    if (UnstructuredNavierStokesSolver::isAxisymmetric(request.config))
+                        snapshot.axisDistance = raster.corner().y();
+                    for (int p = 0; p < solver.mesh().numPatches(); ++p)
+                    {
+                        const std::string& side = solver.mesh().patchName(p);
+                        if (const double out = solver.massFlowOut(side); std::abs(out) > 0.0)
+                            snapshot.inflow.emplace_back(side, -out);
+                    }
+                    if (solver.turbulence())
+                        snapshot.yPlus = solver.largestYPlus();
+                },
+                [&] {
+                    solver.iterate();
+                    return std::array{solver.residual(), solver.residual(), 0.0};
+                },
+                [&] { return solver.isConverged(); });
             return;
         }
         if (UnstructuredNavierStokesSolver::isNeeded(request.config))

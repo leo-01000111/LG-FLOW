@@ -22,6 +22,7 @@ enum class SectionQuantity
     SPEED,
     PRESSURE,
     TEMPERATURE,
+    MACH,
     ENERGY,  ///< k of the turbulence.
     FRICTION  ///< Along the wall nearest to the line, positive to the right or up.
 };

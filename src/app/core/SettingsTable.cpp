@@ -197,6 +197,19 @@ std::vector<Setting> buildSettings()
         real("shape.refinement", "shape", "Mesh", "Refinement", "", "4", 1.0, 50.0, false,
              "How many times smaller the cells at the shape are than those far away."),
 
+        choice("solver.compressible", "fluid", "Properties", "Density is", "false",
+               {{"false", "Constant"}, {"true", "That of a gas"}},
+               "Constant is right for liquids, and for air below about 100 m/s. A gas can be "
+               "squeezed, which it needs for the speed of sound and shocks. All pressures are then "
+               "absolute, so the air around us has 101325 Pa."),
+        positive("gas.constant", "fluid", "Gas", "Gas constant", "J/(kg·K)", "287.05",
+                 "Of this gas: 8314 over its molar mass in g/mol. Air has 287."),
+        real("gas.gamma", "fluid", "Gas", "Ratio of heats", "", "1.4", 1.0, 2.0, true,
+             "Specific heat at constant pressure over that at constant volume. Air has 1.4."),
+        real("gas.viscosity", "fluid", "Gas", "Dynamic viscosity", "Pa·s", "1.789e-5", 0.0,
+             UNBOUNDED, false, "Zero means that the gas slips along walls."),
+        positive("gas.prandtl", "fluid", "Gas", "Prandtl number", "", "0.72",
+                 "Viscosity over how well heat is conducted. Air has 0.72."),
         positive("solver.rho", "fluid", "Properties", "Density", "kg/m³", "1", "Fluid density."),
         real("solver.nu", "fluid", "Properties", "Kinematic viscosity", "m²/s", "0.01", 0.0,
              UNBOUNDED, false, "Viscosity divided by density. Zero means inviscid."),
@@ -303,6 +316,9 @@ std::vector<Setting> buildSettings()
                {{"steady", "Steady"}, {"bdf2", "Time-accurate"}},
                "A steady run goes straight to the final flow. A time-accurate run follows it in "
                "time, for example vortex shedding."),
+        positive("solver.cfl", "timestep", "Step", "Courant number", "", "100",
+                 "How far sound travels in a step, counted in cells. Larger is faster, smaller is "
+                 "steadier. With Linear upwind around 50, with Upwind up to 300."),
         positive("solver.dt", "timestep", "Step", "Time step", "s", "0.01",
                  "Largest time step. The CFL limits can shorten it."),
         positive("solver.max_cfl_conv", "timestep", "Limits", "Convective CFL", "", "0.5",
@@ -341,6 +357,7 @@ std::vector<Setting> buildSettings()
                                 {"pressure", "Pressure"},
                                 {"temperature", "Temperature"},
                                 {"energy", "Turbulent energy, k"},
+                                {"mach", "Mach number"},
                                 {"friction", "Wall friction"}},
                                "Velocity is u on a vertical line and v on a horizontal one, "
                                "which cross the line. "

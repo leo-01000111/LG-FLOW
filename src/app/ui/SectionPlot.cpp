@@ -54,6 +54,8 @@ QString quantityName(const SectionSpec& spec)
         return "Speed, m/s";
     case FieldKind::TEMPERATURE:
         return "Temperature, K";
+    case FieldKind::MACH:
+        return "Mach number";
     default:
         break;
     }
@@ -182,7 +184,8 @@ void SectionPlot::paintEvent(QPaintEvent*)
         return range;
     };
     // k is far larger in some places than along most lines.
-    const bool ownRange = friction || m_spec.quantity == SectionQuantity::ENERGY;
+    const bool ownRange = friction || m_spec.quantity == SectionQuantity::ENERGY
+                          || m_spec.quantity == SectionQuantity::MACH;
     auto [lo, hi] = ownRange ? rangeAlong(profile) : m_grid->range(field);
     lo = std::min(lo, 0.0);
     hi = std::max(hi, 0.0);

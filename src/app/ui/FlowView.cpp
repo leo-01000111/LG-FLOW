@@ -197,6 +197,10 @@ QString FlowView::fieldTitle() const
         return "Eddy viscosity over viscosity";
     case FieldKind::TURBULENT_ENERGY:
         return "Turbulent energy, m²/s²";
+    case FieldKind::MACH:
+        return "Mach number";
+    case FieldKind::DENSITY:
+        return "Density, kg/m³";
     case FieldKind::PRESSURE:
         break;
     }

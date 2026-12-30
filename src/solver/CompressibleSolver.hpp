@@ -34,7 +34,7 @@
  * - The implicit side has the first-order fluxes of Rusanov, and is solved by a BlockSystem.
  *
  * Boundary conditions, all pressures absolute [Pa] and temperatures in [K]:
- * - PRESSURE_INLET: `.pressure` and `.temperature` (288.15) are those of the gas at rest; it comes in
+ * - PRESSURE_INLET: `.pressure` and `.temperature` (293.15) are those of the gas at rest; it comes in
  *   at right angles.
  * - INLET: `.value_x`, `.value_y`, `.temperature`, and `.pressure`, which only counts where the gas
  *   comes in faster than sound.
@@ -49,7 +49,8 @@ public:
     /// Relative change of the turbulence in a step of a converged run.
     static constexpr double TURBULENCE_TOLERANCE = 1e-4;
 
-    /** @brief True for `solver.compressible` = true. */
+    /** @brief True for `solver.compressible` = true.
+     *  @throws std::invalid_argument if it is neither true nor false. */
     [[nodiscard]] static bool isNeeded(const Config& config);
 
     /**
@@ -82,6 +83,8 @@ public:
     [[nodiscard]] const UnstructuredMesh& mesh() const { return m_mesh; }
     [[nodiscard]] const Gas&              gas() const { return m_gas; }
     [[nodiscard]] const Gas::State&       state(CellId cell) const;
+    /** @brief State at a point in a cell, on the profile that the scheme uses there. */
+    [[nodiscard]] Gas::State stateAt(CellId cell, const Eigen::Vector2d& position) const;
     /** @brief State at a boundary face. */
     [[nodiscard]] const Gas::State& boundaryState(FaceId face) const;
 

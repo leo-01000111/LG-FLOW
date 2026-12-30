@@ -65,6 +65,8 @@ struct FlowSnapshot
     std::vector<double> t;  ///< Temperature [K]; empty without heat.
     std::vector<double> eddy;        ///< Eddy over molecular viscosity; empty in laminar flow.
     std::vector<double> energy;      ///< k of the turbulence [m²/s²]; empty without it.
+    std::vector<double> mach;        ///< Mach number; empty for a constant density.
+    std::vector<double> density;     ///< [kg/m³]; empty where it is constant.
     double              yPlus{0.0};  ///< Largest at the walls; 0 in laminar flow.
     /** @brief (velocity, continuity, pressure) residuals since the previous snapshot. */
     std::vector<std::array<double, 3>> newResiduals;
@@ -80,6 +82,7 @@ struct FlowSnapshot
     std::vector<WallPiece> walls;   ///< Every wall face of a 2D run.
     /** @brief What flows in through each open side [m²/s], where a pressure drives the flow. */
     std::vector<std::pair<std::string, double>> inflow;
+    bool massFlow{false};  ///< `inflow` is a mass, in kg/s, and per metre of depth without an axis.
     std::optional<double>  torque;  ///< Of the fluid on the rotor per metre of depth [N].
     std::vector<WallHeat>  heat;    ///< One entry per wall [W/m], in 3D [W]; empty without heat.
     bool   solid{false};            ///< The temperature is also known inside the shape.
@@ -111,7 +114,9 @@ enum class FieldKind
     VORTICITY,  ///< dv/dx - du/dy [1/s].
     TEMPERATURE,  ///< [K], 0 everywhere without heat.
     EDDY_VISCOSITY,  ///< Over that of the fluid; 0 everywhere in laminar flow.
-    TURBULENT_ENERGY  ///< k [m²/s²]; only in 2D, 0 everywhere for a model without it.
+    TURBULENT_ENERGY,  ///< k [m²/s²]; only in 2D, 0 everywhere for a model without it.
+    MACH,     ///< 0 everywhere for a constant density.
+    DENSITY   ///< [kg/m³]; the same.
 };
 
 /**
@@ -134,6 +139,9 @@ public:
      * @param start Distance of the lower edge from the axis [m].
      */
     [[nodiscard]] FlowGrid timesRadius(double start) const;
+
+    /** @brief The velocity times the density, for the streamlines of a gas. */
+    [[nodiscard]] FlowGrid timesDensity() const;
 
     /**
      * @brief Value at a physical point, clamped to the domain.
@@ -203,6 +211,8 @@ private:
     std::vector<double> m_t;  ///< Temperature.
     std::vector<double> m_e;  ///< Eddy viscosity ratio.
     std::vector<double> m_k;  ///< Energy of the turbulence.
+    std::vector<double> m_mach;
+    std::vector<double> m_density;
     std::vector<WallPiece> m_walls;
 };
 

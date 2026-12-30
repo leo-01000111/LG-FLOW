@@ -592,7 +592,8 @@ void MainWindow::documentChanged()
     for (const Eigen::Vector2d& p : m_document.shapeOutline())
         outline << QPointF(p.x(), p.y());
     m_centre->setShape(outline);
-    m_centre->setHeat(m_document.hasHeat());
+    m_centre->setHeat(m_document.hasHeat() || m_document.isCompressible());
+    m_centre->setGas(m_document.isCompressible());
     m_centre->setTurbulent(m_document.isTurbulent(), m_document.hasTurbulentEnergy());
     m_document.showField(m_centre->field());
     m_centre->setColourRanges(m_document.colourRanges());

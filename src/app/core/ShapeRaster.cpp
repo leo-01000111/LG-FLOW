@@ -27,18 +27,47 @@ bool contains(const UnstructuredMesh& mesh, const MeshCell& cell, const Eigen::V
     }
     return left || right;
 }
+
+template <typename Solver>
+std::vector<WallPiece> wallsOf(const Solver& solver)
+{
+    const UnstructuredMesh& mesh   = solver.mesh();
+    const Eigen::Vector2d   corner = PlaneMesh::corner(mesh);
+    std::vector<WallPiece>  pieces;
+    for (const WallForce& wall : solver.wallForces())
+        for (FaceId f : mesh.patchFaces(wall.wall))
+        {
+            const Eigen::Vector2d a = mesh.node(mesh.face(f).nodes[0]).position - corner;
+            const Eigen::Vector2d b = mesh.node(mesh.face(f).nodes[1]).position - corner;
+            const Eigen::Vector2d friction = solver.wallFriction(f);
+            pieces.push_back({QLineF(a.x(), a.y(), b.x(), b.y()),
+                              QPointF(friction.x(), friction.y())});
+        }
+    return pieces;
+}
 }  // namespace
 
 ShapeRaster::ShapeRaster(const UnstructuredNavierStokesSolver& solver, double lx, double ly)
-    : m_lx(lx), m_ly(ly), m_corner(PlaneMesh::corner(solver.mesh()))
+    : ShapeRaster(solver.mesh(), solver.heat() ? solver.heat()->solidMesh() : nullptr, lx, ly)
 {
-    const double points = std::min(POINTS_PER_CELL * solver.mesh().numCells(), MAX_POINTS);
+}
+
+ShapeRaster::ShapeRaster(const CompressibleSolver& solver, double lx, double ly)
+    : ShapeRaster(solver.mesh(), nullptr, lx, ly)
+{
+}
+
+ShapeRaster::ShapeRaster(const UnstructuredMesh& mesh, const UnstructuredMesh* solid, double lx,
+                         double ly)
+    : m_lx(lx), m_ly(ly), m_corner(PlaneMesh::corner(mesh))
+{
+    const double points = std::min(POINTS_PER_CELL * mesh.numCells(), MAX_POINTS);
     const double step   = std::sqrt(lx * ly / points);
     m_nx                = std::max(static_cast<int>(std::lround(lx / step)), 8);
     m_ny                = std::max(static_cast<int>(std::lround(ly / step)), 8);
-    m_cell = locate(solver.mesh());
-    if (solver.heat() && solver.heat()->solidMesh())
-        m_solidCell = locate(*solver.heat()->solidMesh());
+    m_cell = locate(mesh);
+    if (solid)
+        m_solidCell = locate(*solid);
 
     // Breadth-first from the fluid into the shape.
     m_nearest.assign(m_cell.size(), -1);
@@ -149,6 +178,49 @@ void ShapeRaster::fill(const UnstructuredNavierStokesSolver& solver, FlowSnapsho
         }
 }
 
+Eigen::Vector2d ShapeRaster::pointAt(std::size_t k) const
+{
+    const int i = static_cast<int>(k) / m_ny, j = static_cast<int>(k) % m_ny;
+    return m_corner + Eigen::Vector2d((i + 0.5) * m_lx / m_nx, (j + 0.5) * m_ly / m_ny);
+}
+
+void ShapeRaster::fill(const CompressibleSolver& solver, FlowSnapshot& snapshot) const
+{
+    snapshot.nx = m_nx;
+    snapshot.ny = m_ny;
+    snapshot.lx = m_lx;
+    snapshot.ly = m_ly;
+    const TurbulenceModel*           turbulence = solver.turbulence();
+    const UnstructuredField<double>* energy     = turbulence ? turbulence->energy() : nullptr;
+    for (std::vector<double>* field : {&snapshot.u, &snapshot.v, &snapshot.p, &snapshot.t,
+                                       &snapshot.mach, &snapshot.density})
+        field->assign(m_cell.size(), 0.0);
+    snapshot.eddy.assign(turbulence ? m_cell.size() : 0, 0.0);
+    snapshot.energy.assign(energy ? m_cell.size() : 0, 0.0);
+    for (std::size_t k = 0; k < m_cell.size(); ++k)
+    {
+        // In the shape, pressure, temperature and density are those of the nearest fluid.
+        const bool fluid = m_cell[k] >= 0;
+        if (!fluid && m_nearest[k] < 0)
+            continue;
+        const std::size_t from = fluid ? k : static_cast<std::size_t>(m_nearest[k]);
+        const CellId      cell{m_cell[from]};
+        const Gas::State  state = solver.stateAt(cell, pointAt(from));
+        snapshot.p[k]           = state.pressure;
+        snapshot.t[k]           = state.temperature;
+        snapshot.density[k]     = solver.gas().density(state);
+        if (!fluid)
+            continue;
+        snapshot.u[k]    = state.velocity.x();
+        snapshot.v[k]    = state.velocity.y();
+        snapshot.mach[k] = solver.gas().mach(state);
+        if (turbulence)
+            snapshot.eddy[k] = turbulence->inCell(cell) / turbulence->molecular();
+        if (energy)
+            snapshot.energy[k] = (*energy)[cell];
+    }
+}
+
 std::vector<QLineF> ShapeRaster::edges(const UnstructuredMesh& mesh)
 {
     const Eigen::Vector2d corner = PlaneMesh::corner(mesh);
@@ -166,17 +238,7 @@ std::vector<QLineF> ShapeRaster::edges(const UnstructuredMesh& mesh)
 
 std::vector<WallPiece> ShapeRaster::walls(const UnstructuredNavierStokesSolver& solver)
 {
-    const UnstructuredMesh& mesh   = solver.mesh();
-    const Eigen::Vector2d   corner = PlaneMesh::corner(mesh);
-    std::vector<WallPiece>  pieces;
-    for (const WallForce& wall : solver.wallForces())
-        for (FaceId f : mesh.patchFaces(wall.wall))
-        {
-            const Eigen::Vector2d a = mesh.node(mesh.face(f).nodes[0]).position - corner;
-            const Eigen::Vector2d b = mesh.node(mesh.face(f).nodes[1]).position - corner;
-            const Eigen::Vector2d friction = solver.wallFriction(f);
-            pieces.push_back({QLineF(a.x(), a.y(), b.x(), b.y()),
-                              QPointF(friction.x(), friction.y())});
-        }
-    return pieces;
+    return wallsOf(solver);
 }
+
+std::vector<WallPiece> ShapeRaster::walls(const CompressibleSolver& solver) { return wallsOf(solver); }

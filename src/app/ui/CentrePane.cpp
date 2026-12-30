@@ -172,7 +172,8 @@ void CentrePane::buildColourMenu()
         action->setData(static_cast<int>(option.kind));
         action->setVisible(option.kind != FieldKind::W && option.kind != FieldKind::TEMPERATURE
                            && option.kind != FieldKind::EDDY_VISCOSITY
-                           && option.kind != FieldKind::TURBULENT_ENERGY);
+                           && option.kind != FieldKind::TURBULENT_ENERGY
+                           && option.kind != FieldKind::MACH && option.kind != FieldKind::DENSITY);
         group->addAction(action);
         m_fields.push_back(action);
         connect(action, &QAction::triggered, this, [this, kind = option.kind] {
@@ -330,7 +331,7 @@ std::vector<std::pair<QString, QImage>> CentrePane::pictures()
         // The components and the vorticity only when one of them is what the user looks at.
         const bool main = kind == FieldKind::SPEED || kind == FieldKind::PRESSURE
                           || kind == FieldKind::TEMPERATURE || kind == FieldKind::EDDY_VISCOSITY
-                          || kind == FieldKind::TURBULENT_ENERGY;
+                          || kind == FieldKind::TURBULENT_ENERGY || kind == FieldKind::MACH;
         if (action->isVisible() && (main || kind == m_field))
             fields.push_back(kind);
     }
@@ -459,6 +460,14 @@ void CentrePane::setHeat(bool heat)
     for (QAction* action : m_fields)
         if (action->data().toInt() == static_cast<int>(FieldKind::TEMPERATURE))
             offer(action, heat);
+}
+
+void CentrePane::setGas(bool gas)
+{
+    for (QAction* action : m_fields)
+        if (const auto kind = static_cast<FieldKind>(action->data().toInt());
+            kind == FieldKind::MACH || kind == FieldKind::DENSITY)
+            offer(action, gas);
 }
 
 void CentrePane::setTurbulent(bool turbulent, bool hasEnergy)

@@ -71,6 +71,8 @@ public:
     void setMeshState(MeshState state);
     /** @brief Offers the temperature only for cases that have one. */
     void setHeat(bool heat);
+    /** @brief Offers the Mach number and the density of a gas. */
+    void setGas(bool gas);
     /**
      * @brief Offers the eddy viscosity only for turbulent cases.
      * @param hasEnergy Also offers k.

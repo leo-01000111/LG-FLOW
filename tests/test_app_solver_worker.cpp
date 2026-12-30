@@ -261,3 +261,44 @@ TEST(SolverWorker, Run_HeatedCube_SendsTemperatureAndHeat)
     for (std::size_t k = 0; k < 6; ++k)
         EXPECT_EQ(last.heat[k].wall, last.volume->forces[k].wall);  // the table relies on it
 }
+
+TEST(SolverWorker, Run_Gas_SendsMachNumberDensityAndMassFlow)
+{
+    RunRequest request;
+    request.run = 1;
+    request.lx  = 0.4;
+    request.ly  = 0.1;
+    request.maxIterations = 400;
+    request.viscosity     = 1.0;
+    Config& c = request.config;
+    c.set("mesh.Lx", 0.4);
+    c.set("mesh.Ly", 0.1);
+    c.set("mesh.Nx", 8);
+    c.set("mesh.Ny", 4);
+    c.set<std::string>("solver.compressible", "true");
+    c.set("gas.viscosity", 0.0);
+    c.set<std::string>("bc.left.type", "PRESSURE_INLET");
+    c.set("bc.left.pressure", 1.2e5);
+    c.set("bc.left.temperature", 300.0);
+    c.set<std::string>("bc.right.type", "OUTLET");
+    c.set("bc.right.pressure", 1e5);
+    c.set<std::string>("bc.top.type", "SYMMETRY");
+    c.set<std::string>("bc.bottom.type", "SYMMETRY");
+    const Result result = runOnThread(request);
+    ASSERT_TRUE(result.finished);
+    EXPECT_EQ(result.outcome, RunOutcome::CONVERGED);
+    ASSERT_FALSE(result.snapshots.empty());
+    const FlowSnapshot& last = *result.snapshots.back();
+    ASSERT_FALSE(last.mach.empty());
+    // Isentropic: M² = 5 ((p0 / p)^(2/7) - 1), T = T0 / (1 + M²/5), rho = p / (R T).
+    const double mach = std::sqrt(5.0 * (std::pow(1.2, 2.0 / 7.0) - 1.0));
+    const double t = 300.0 / (1.0 + 0.2 * mach * mach), rho = 1e5 / (287.05 * t);
+    EXPECT_NEAR(last.mach[last.mach.size() / 2], mach, 1e-3);
+    EXPECT_NEAR(last.density[last.density.size() / 2], rho, 1e-3);
+    ASSERT_TRUE(last.grid);
+    EXPECT_NEAR(last.grid->sample(FieldKind::MACH, 0.2, 0.05), mach, 1e-3);
+    EXPECT_TRUE(last.massFlow);
+    ASSERT_EQ(last.inflow.size(), 2u);
+    EXPECT_NEAR(std::abs(last.inflow[0].second),
+                0.1 * rho * mach * std::sqrt(1.4 * 287.05 * t), 0.05);
+}

@@ -211,6 +211,12 @@ public:
     /** @brief True if there is a shape in the domain that the solver meshes around. */
     [[nodiscard]] bool hasShape() const;
 
+    /** @brief True if the fluid is a gas that can be squeezed. */
+    [[nodiscard]] bool isCompressible() const;
+
+    /** @brief Kinematic viscosity [m²/s]. Of a gas: at the pressure of the outlet. */
+    [[nodiscard]] double kinematicViscosity() const;
+
     /** @brief True if the case solves for the temperature. */
     [[nodiscard]] bool hasHeat() const;
 
@@ -218,6 +224,15 @@ public:
     [[nodiscard]] bool hasFreeMesh() const;
 
 private:
+    /// Largest total pressure and its temperature at the inlets of a gas, lowest pressure at outlets.
+    struct GasEnds
+    {
+        double inlet{0.0};
+        double outlet{0.0};
+        double temperature{0.0};
+    };
+    [[nodiscard]] GasEnds gasEnds() const;
+
     [[nodiscard]] double number(const QString& key) const;
     /// The value of a choice as shown.
     [[nodiscard]] QString choiceLabel(const QString& key) const;

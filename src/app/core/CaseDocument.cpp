@@ -502,6 +502,9 @@ bool CaseDocument::offers(const Setting& setting, const QString& choice) const
         return isSheet(sideOf(setting.key)) ? fan || choice.compare("wall", Qt::CaseInsensitive) == 0
                                             : !fan;
     }
+    if (setting.key == "solver.turbulence" && isCompressible())
+        return choice.compare("laminar", Qt::CaseInsensitive) == 0
+               || choice.compare("SST", Qt::CaseInsensitive) == 0;
     return !is3D() || setting.key != "bc.shape.thermal" || choice != "solid";
 }
 
@@ -731,8 +734,10 @@ bool CaseDocument::isShown(const SettingObject& object) const
         };
         return is3D() && !usesMeshFile() && (k == 1 || given(k) || given(k - 1));
     }
+    if (object.id == "heat")
+        return !isCompressible();
     if (object.id == "rotor")
-        return !is3D() && (usesMeshFile() || hasRotor());
+        return !is3D() && !isCompressible() && (usesMeshFile() || hasRotor());
     return !is3D() || object.id != "section";  // a line in a plane
 }
 
@@ -776,6 +781,30 @@ bool CaseDocument::isVisible(const Setting& setting) const
         const QString shown = QString("colours.") + nameOf(m_shownField).id + ".range";
         return setting.key == shown
                || (setting.key.startsWith(shown.chopped(5)) && value(shown) == "hand");
+    }
+    const bool gas = isCompressible();
+    if (setting.key == "solver.compressible")
+        return !is3D();
+    if (setting.key.startsWith("gas.") || setting.key == "solver.cfl")
+        return gas;
+    if (gas)
+    {
+        if (setting.key == "solver.rho" || setting.key == "solver.nu" || setting.key == "=mu"
+            || setting.key == "=peclet" || setting.key == "solver.alpha_u"
+            || setting.key == "solver.alpha_p" || setting.key == "solver.time_scheme"
+            || setting.key == "solver.tolerance_continuity" || setting.key.endsWith(".profile"))
+            return false;
+        if (setting.key.startsWith("bc.") && setting.key.endsWith(".temperature"))
+        {
+            const auto type = parseType(value("bc." + sideOf(setting.key) + ".type"));
+            return type == BoundaryType::INLET || type == BoundaryType::PRESSURE_INLET;
+        }
+        if (setting.key.startsWith("bc.") && setting.key.endsWith(".pressure"))
+        {
+            const auto type = parseType(value("bc." + sideOf(setting.key) + ".type"));
+            return type == BoundaryType::INLET || type == BoundaryType::OUTLET
+                   || type == BoundaryType::PRESSURE_INLET;
+        }
     }
     if (setting.key.startsWith("rotor.") && setting.key != "rotor.speed")
         return hasRotor() && (setting.key != "rotor.cell" || m_mesh.drawing);
@@ -924,6 +953,20 @@ QString CaseDocument::problem(const Setting& setting) const
             return "Linear upwind needs 3D, a mesh file, a shape, heat or turbulence. Use Van Leer "
                    "for second order.";
     }
+    if (isCompressible())
+    {
+        if (setting.key == "solver.turbulence" && !offers(setting, current))
+            return "A gas works with k-omega SST or without turbulence.";
+        if (setting.key.startsWith("bc.") && setting.key.endsWith(".pressure")
+            && !(current.toDouble() > 0.0))
+            return "Pressures are absolute here and must be above 0. The air around us has 101325 Pa.";
+        if (setting.key.startsWith("bc.") && setting.key.endsWith(".temperature")
+            && !(current.toDouble() > 0.0))
+            return "Must be above 0 K.";
+        if (setting.key.startsWith("bc.") && setting.key.endsWith(".type")
+            && parseType(current) == BoundaryType::PARABOLIC_INLET)
+            return "A parabolic inlet does not work with a gas. Use a pressure inlet.";
+    }
     if (setting.key == "solver.turbulence" && isTurbulent())
     {
         if (hasHeat())
@@ -1055,8 +1098,9 @@ SectionSpec CaseDocument::section() const
                     : quantity == "along"    ? SectionQuantity::ALONG
                     : quantity == "pressure" ? SectionQuantity::PRESSURE
                     : quantity == "friction" ? SectionQuantity::FRICTION
+                    : quantity == "mach" && isCompressible() ? SectionQuantity::MACH
                     : quantity == "energy" && hasTurbulentEnergy() ? SectionQuantity::ENERGY
-                    : quantity == "temperature" && hasHeat()
+                    : quantity == "temperature" && (hasHeat() || isCompressible())
                         ? SectionQuantity::TEMPERATURE
                                              : SectionQuantity::VELOCITY;
     // The reference flows have no body in them, and no heat.
@@ -1310,6 +1354,18 @@ double CaseDocument::largestBoundarySpeed() const
         else if (type == BoundaryType::OUTLET)
             out = std::min(out.value_or(pressure), pressure);
     }
+    if (isCompressible())
+    {
+        // The speed that the gas reaches without friction and shocks.
+        const GasEnds ends  = gasEnds();
+        const double  gamma = number("gas.gamma");
+        if (ends.outlet > 0.0 && ends.inlet > ends.outlet && gamma > 1.0)
+            speed = std::max(speed, std::sqrt(2.0 * gamma / (gamma - 1.0) * number("gas.constant")
+                                              * ends.temperature
+                                              * (1.0 - std::pow(ends.outlet / ends.inlet,
+                                                                (gamma - 1.0) / gamma))));
+        return speed;
+    }
     const double rho = number("solver.rho");
     if (in && out && *in > *out && rho > 0.0)
         speed = std::max(speed, std::sqrt(2.0 * (*in - *out) / rho));
@@ -1322,7 +1378,7 @@ QString CaseDocument::derived(const QString& key) const
     const double ny = number("mesh.Ny");
     const double lx = number("mesh.Lx");
     const double ly = number("mesh.Ly");
-    const double nu = number("solver.nu");
+    const double nu = kinematicViscosity();
     if (usesMeshFile() ? m_mesh.cells == 0 : !(nx > 0 && ny > 0 && lx > 0 && ly > 0))
         return "–";
     if (key == "=cells" && usesMeshFile())
@@ -1430,13 +1486,45 @@ bool CaseDocument::namesShape() const
     return shape != "none" && !shape.isEmpty();
 }
 
-bool CaseDocument::hasRotor() const { return !is3D() && std::abs(number("rotor.speed")) > 0.0; }
+bool CaseDocument::isCompressible() const
+{
+    return !is3D() && value("solver.compressible").compare("true", Qt::CaseInsensitive) == 0;
+}
+
+double CaseDocument::kinematicViscosity() const
+{
+    if (!isCompressible())
+        return number("solver.nu");
+    const GasEnds ends = gasEnds();
+    return ends.outlet > 0.0 && ends.temperature > 0.0
+               ? number("gas.viscosity") * number("gas.constant") * ends.temperature / ends.outlet
+               : 0.0;
+}
+
+CaseDocument::GasEnds CaseDocument::gasEnds() const
+{
+    GasEnds ends;
+    for (const QString& side : sides())
+    {
+        const QString prefix = "bc." + side + ".";
+        const auto    type   = parseType(value(prefix + "type"));
+        if (type == BoundaryType::PRESSURE_INLET || type == BoundaryType::INLET)
+            ends.temperature = number(prefix + "temperature");
+        if (type == BoundaryType::PRESSURE_INLET)
+            ends.inlet = std::max(ends.inlet, number(prefix + "pressure"));
+        if (type == BoundaryType::OUTLET && (!(ends.outlet > 0.0) || number(prefix + "pressure") < ends.outlet))
+            ends.outlet = number(prefix + "pressure");
+    }
+    return ends;
+}
+
+bool CaseDocument::hasRotor() const { return !is3D() && !isCompressible() && std::abs(number("rotor.speed")) > 0.0; }
 
 bool CaseDocument::hasShape() const { return !usesMeshFile() && namesShape(); }
 
 bool CaseDocument::hasHeat() const
 {
-    return value("heat.enabled").compare("true", Qt::CaseInsensitive) == 0;
+    return !isCompressible() && value("heat.enabled").compare("true", Qt::CaseInsensitive) == 0;
 }
 
 bool CaseDocument::isTurbulent() const
@@ -1474,7 +1562,7 @@ std::vector<QString> CaseDocument::fileKeys() const
 
 bool CaseDocument::usesUnstructured() const
 {
-    if (is3D() || usesMeshFile() || hasHeat() || isTurbulent() || hasShape() || hasRotor()
+    if (isCompressible() || is3D() || usesMeshFile() || hasHeat() || isTurbulent() || hasShape() || hasRotor()
         || isAxisymmetric())
         return true;
     const std::vector<QString> all = sides();

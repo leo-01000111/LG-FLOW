@@ -1,6 +1,7 @@
 // Every row of the app's settings table must mean something to the solver.
 #include "core/SettingsTable.hpp"
 #include "io/VTKWriter.hpp"
+#include "solver/CompressibleSolver.hpp"
 #include "solver/NavierStokesSolver.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
@@ -61,6 +62,11 @@ Config wallsOfABox()
 
 void construct(const Config& config)
 {
+    if (CompressibleSolver::isNeeded(config))
+    {
+        CompressibleSolver{config};
+        return;
+    }
     NavierStokesSolver solver(config);
     solver.initialize();
 }
@@ -123,6 +129,8 @@ TEST(SettingsTable, Settings_ValueOutsideRange_IsRejectedByTableAndSolver)
         EXPECT_FALSE(SettingsTable::validate(s, bad).isEmpty()) << s.key.toStdString();
         Config config = walls();
         config.set<std::string>(s.key.toStdString(), bad.toStdString());
+        if (s.key.startsWith("gas.") || s.key == "solver.cfl")
+            config.set<std::string>("solver.compressible", "true");
         EXPECT_ANY_THROW(construct(config)) << s.key.toStdString();
     }
 }

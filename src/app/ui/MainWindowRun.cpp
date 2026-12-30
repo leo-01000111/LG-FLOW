@@ -74,6 +74,7 @@ void MainWindow::startRun()
     request.ly            = m_document.height();
     request.size          = m_document.flowLength();
     request.speed         = m_document.largestBoundarySpeed();
+    request.viscosity     = m_document.kinematicViscosity();
     request.boundaries    = m_document.boundaries();
     request.rayleigh      = m_document.hasHeat() ? m_document.value("=ra").toDouble() : 0.0;
     request.cancel        = m_cancel;

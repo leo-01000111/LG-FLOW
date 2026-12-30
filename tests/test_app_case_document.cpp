@@ -687,3 +687,28 @@ TEST(CaseDocument, Sheets_DeltaWing_AreSidesThatCanBeFans)
     EXPECT_FALSE(shown("bc.fan.type"));
     EXPECT_TRUE(document.problems().empty());
 }
+
+TEST(CaseDocument, IsVisible_Gas_ShowsWhatTheCompressibleSolverReads)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/nozzle/case.cfg");
+    ASSERT_TRUE(document.isCompressible());
+    const auto shown = [&](const char* key) {
+        const Setting* setting = document.find(key);
+        return setting && document.isVisible(*setting);
+    };
+    for (const char* key : {"gas.gamma", "solver.cfl", "bc.inlet.temperature", "bc.outlet.pressure"})
+        EXPECT_TRUE(shown(key)) << key;
+    for (const char* key : {"solver.rho", "solver.nu", "solver.alpha_u", "heat.enabled", "rotor.speed",
+                            "bc.outlet.temperature"})
+        EXPECT_FALSE(shown(key)) << key;
+    EXPECT_TRUE(document.blockingProblems().empty());
+    // sqrt(2 cp T (1 - (p / p0)^(2/7))) for 0.7369 atm out of 0.9 atm at 300 K.
+    EXPECT_NEAR(document.largestBoundarySpeed(), 183.0, 0.5);
+
+    document.setValue("bc.outlet.pressure", "0");
+    EXPECT_FALSE(document.blockingProblems().empty());
+    document.setValue("bc.outlet.pressure", "74666");
+    document.setValue("solver.turbulence", "KE");
+    EXPECT_FALSE(document.blockingProblems().empty());
+}

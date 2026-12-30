@@ -60,6 +60,8 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
     m_t.assign(count, 0.0);
     m_e.assign(count, 0.0);
     m_k.assign(count, 0.0);
+    m_mach.assign(count, 0.0);
+    m_density.assign(count, 0.0);
     m_walls = s.walls;
 
     for (int i = 0; i <= m_nx + 1; ++i)
@@ -77,6 +79,10 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
                 m_e[node(i, j)] = s.eddy[cell];
             if (!s.energy.empty())
                 m_k[node(i, j)] = s.energy[cell];
+            if (!s.mach.empty())
+                m_mach[node(i, j)] = s.mach[cell];
+            if (!s.density.empty())
+                m_density[node(i, j)] = s.density[cell];
         }
     }
 
@@ -110,6 +116,17 @@ FlowGrid::FlowGrid(const FlowSnapshot& s)
         apply(Side::TOP, i, m_ny + 1);
     }
     differentiate();
+}
+
+FlowGrid FlowGrid::timesDensity() const
+{
+    FlowGrid scaled = *this;
+    for (std::size_t k = 0; k < m_density.size(); ++k)
+    {
+        scaled.m_u[k] *= m_density[k];
+        scaled.m_v[k] *= m_density[k];
+    }
+    return scaled;
 }
 
 FlowGrid FlowGrid::timesRadius(double start) const
@@ -162,6 +179,10 @@ const std::vector<double>& FlowGrid::values(FieldKind field) const
         return m_e;
     case FieldKind::TURBULENT_ENERGY:
         return m_k;
+    case FieldKind::MACH:
+        return m_mach;
+    case FieldKind::DENSITY:
+        return m_density;
     default:
         break;
     }
