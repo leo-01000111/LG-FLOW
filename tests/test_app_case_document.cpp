@@ -688,6 +688,30 @@ TEST(CaseDocument, Sheets_DeltaWing_AreSidesThatCanBeFans)
     EXPECT_TRUE(document.problems().empty());
 }
 
+TEST(CaseDocument, BlockingProblems_MeshThatRefinesItself_OnlyInSteadyPlaneFlow)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/cylinder/case_re20.cfg");
+    const auto shown = [&](const char* key) {
+        const Setting* setting = document.find(key);
+        return setting && document.isVisible(*setting);
+    };
+    EXPECT_TRUE(shown("mesh.adapt"));
+    EXPECT_FALSE(shown("mesh.adapt_by"));
+    document.setValue("mesh.adapt", "true");
+    EXPECT_TRUE(shown("mesh.adapt_by"));
+    EXPECT_TRUE(document.blockingProblems().empty());
+    document.setValue("mesh.adapt_by", "temperature");  // without heat
+    EXPECT_FALSE(document.blockingProblems().empty());
+    document.setValue("mesh.adapt_by", "auto");
+    document.setValue("solver.time_scheme", "bdf2");
+    EXPECT_FALSE(document.blockingProblems().empty());
+    EXPECT_TRUE(shown("mesh.adapt"));  // to turn it off
+    document.setValue("mesh.adapt", "false");
+    EXPECT_FALSE(shown("mesh.adapt"));
+    EXPECT_TRUE(document.blockingProblems().empty());
+}
+
 TEST(CaseDocument, IsVisible_Gas_ShowsWhatTheCompressibleSolverReads)
 {
     CaseDocument document;
@@ -718,6 +742,9 @@ TEST(CaseDocument, IsVisible_Gas_ShowsWhatTheCompressibleSolverReads)
     document.setValue("mesh.adapt_coarsen", "3");
     EXPECT_FALSE(document.blockingProblems().empty());
     document.setValue("mesh.adapt_coarsen", "0.5");
+    EXPECT_TRUE(document.blockingProblems().empty());
+
+    document.setValue("mesh.adapt_by", "temperature");
     EXPECT_TRUE(document.blockingProblems().empty());
 
     document.setValue("bc.outlet.pressure", "0");

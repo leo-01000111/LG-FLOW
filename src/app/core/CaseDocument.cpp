@@ -505,6 +505,8 @@ bool CaseDocument::offers(const Setting& setting, const QString& choice) const
     if (setting.key == "solver.turbulence" && isCompressible())
         return choice.compare("laminar", Qt::CaseInsensitive) == 0
                || choice.compare("SST", Qt::CaseInsensitive) == 0;
+    if (setting.key == "mesh.adapt_by")
+        return choice.compare("temperature", Qt::CaseInsensitive) != 0 || isCompressible() || hasHeat();
     return !is3D() || setting.key != "bc.shape.thermal" || choice != "solid";
 }
 
@@ -785,10 +787,12 @@ bool CaseDocument::isVisible(const Setting& setting) const
     const bool gas = isCompressible();
     if (setting.key == "solver.compressible")
         return !is3D();
-    if (setting.key.startsWith("gas.") || setting.key == "solver.cfl" || setting.key == "mesh.adapt")
+    if (setting.key.startsWith("gas.") || setting.key == "solver.cfl")
         return gas;
+    if (setting.key == "mesh.adapt")
+        return canAdapt() || adapts();  // left on, it has to be there to turn it off
     if (setting.key.startsWith("mesh.adapt_"))
-        return gas && value("mesh.adapt").compare("true", Qt::CaseInsensitive) == 0;
+        return adapts();
     if (gas)
     {
         if (setting.key == "solver.rho" || setting.key == "solver.nu" || setting.key == "=mu"
@@ -955,13 +959,17 @@ QString CaseDocument::problem(const Setting& setting) const
             return "Linear upwind needs 3D, a mesh file, a shape, heat or turbulence. Use Van Leer "
                    "for second order.";
     }
+    if (setting.key == "mesh.adapt" && adapts() && !canAdapt())
+        return "Only works for steady flow in 2D, without a rotor or a solid that conducts heat. "
+               "Turn it off.";
+    if (setting.key == "mesh.adapt_by" && !offers(setting, current))
+        return "There is no temperature without heat.";
+    if (setting.key == "mesh.adapt_coarsen" && !(current.toDouble() < number("mesh.adapt_refine")))
+        return "Must be smaller than the value above which cells are split.";
     if (isCompressible())
     {
         if (setting.key == "solver.turbulence" && !offers(setting, current))
             return "A gas works with k-omega SST or without turbulence.";
-        if (setting.key == "mesh.adapt_coarsen"
-            && !(current.toDouble() < number("mesh.adapt_refine")))
-            return "Must be smaller than the value above which cells are split.";
         if (setting.key.startsWith("bc.") && setting.key.endsWith(".pressure")
             && !(current.toDouble() > 0.0))
             return "Pressures are absolute here and must be above 0. The air around us has 101325 Pa.";
@@ -1566,9 +1574,23 @@ std::vector<QString> CaseDocument::fileKeys() const
     return keys;
 }
 
+bool CaseDocument::adapts() const
+{
+    return value("mesh.adapt").compare("true", Qt::CaseInsensitive) == 0;
+}
+
+bool CaseDocument::canAdapt() const
+{
+    if (isCompressible())
+        return true;
+    const bool solid = hasHeat() && hasShape() && value("bc.shape.thermal") == "solid";
+    return !is3D() && !hasRotor() && !solid
+           && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) != 0;
+}
+
 bool CaseDocument::usesUnstructured() const
 {
-    if (isCompressible() || is3D() || usesMeshFile() || hasHeat() || isTurbulent() || hasShape() || hasRotor()
+    if (isCompressible() || is3D() || adapts() || usesMeshFile() || hasHeat() || isTurbulent() || hasShape() || hasRotor()
         || isAxisymmetric())
         return true;
     const std::vector<QString> all = sides();

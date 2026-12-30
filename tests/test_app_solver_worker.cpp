@@ -302,3 +302,32 @@ TEST(SolverWorker, Run_Gas_SendsMachNumberDensityAndMassFlow)
     EXPECT_NEAR(std::abs(last.inflow[0].second),
                 0.1 * rho * mach * std::sqrt(1.4 * 287.05 * t), 0.05);
 }
+
+TEST(SolverWorker, Run_MeshThatRefinesItself_SendsTheNewMesh)
+{
+    RunRequest request;
+    request.run = 1;
+    request.lx = request.ly = 1.0;
+    request.maxIterations   = 400;
+    Config& c = request.config;
+    c.set("mesh.Lx", 1.0);
+    c.set("mesh.Ly", 1.0);
+    c.set("mesh.Nx", 10);
+    c.set("mesh.Ny", 10);
+    c.set("solver.nu", 0.01);
+    c.set("solver.tolerance", 1e-4);
+    c.set<std::string>("mesh.adapt", "true");
+    c.set("mesh.adapt_every", 20);
+    for (const char* side : {"left", "right", "bottom", "top"})
+        c.set<std::string>(std::string("bc.") + side + ".type", "WALL");
+    c.set("bc.top.value_x", 1.0);
+    const Result result = runOnThread(request);
+    ASSERT_TRUE(result.finished);
+    EXPECT_EQ(result.outcome, RunOutcome::CONVERGED);
+    ASSERT_FALSE(result.snapshots.empty());
+    const FlowSnapshot& last = *result.snapshots.back();
+    EXPECT_GT(last.meshCells, 100);
+    ASSERT_TRUE(last.meshEdges);
+    EXPECT_GT(last.meshEdges->size(), 220u);  // of the first mesh
+    ASSERT_TRUE(last.grid);
+}

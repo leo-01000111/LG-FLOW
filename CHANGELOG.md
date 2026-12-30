@@ -11,7 +11,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.10.0.
 - Compressible flow (`solver.compressible = true`): air and other gases up to speeds past that of sound,
   with shocks, in 2D and around an axis, laminar or with k-omega SST. In `lgflow` and in the app, with
   the Mach number and the density as pictures and the mass flow under Forces.
-- A mesh that refines itself in compressible flow (`mesh.adapt`), where the pressure changes much.
+- A mesh that refines itself in steady 2D flow (`mesh.adapt`), where the pressure, the velocity or the
+  temperature changes much. New points follow the curve of the wall.
 - `cases/nozzle`, air through a round nozzle, with a tutorial.
 
 ## [0.10.0] - 2026-12-30

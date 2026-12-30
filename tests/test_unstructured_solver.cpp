@@ -485,3 +485,94 @@ TEST(UnstructuredSolver, IsNeeded_PressureGivenAtASide_IsTrue)
     setPatch(config, "left", "PRESSURE_INLET");
     EXPECT_TRUE(UnstructuredNavierStokesSolver::isNeeded(config));
 }
+
+TEST(UnstructuredSolver, Adapt_CylinderInAChannel_ReachesTheDragOfTheBenchmark)
+{
+    // Schaefer & Turek (1996), case 2D-1: a drag coefficient of 5.5795, so 0.011159 N/m here.
+    Config c;
+    c.set("mesh.Lx", 2.2);
+    c.set("mesh.Ly", 0.41);
+    c.set("mesh.Nx", 28);
+    c.set("mesh.Ny", 5);
+    c.set<std::string>("shape.type", "circle");
+    c.set("shape.x", 0.2);
+    c.set("shape.y", 0.2);
+    c.set("shape.width", 0.1);
+    c.set("shape.refinement", 6);
+    c.set("solver.nu", 0.001);
+    c.set("solver.tolerance", 1e-5);
+    c.set<std::string>("mesh.adapt", "true");
+    c.set<std::string>("bc.left.type", "PARABOLIC_INLET");
+    c.set("bc.left.value_x", 0.2);
+    c.set<std::string>("bc.right.type", "OUTLET");
+    for (const char* wall : {"top", "bottom", "shape"})
+        c.set<std::string>(std::string("bc.") + wall + ".type", "WALL");
+    ASSERT_TRUE(UnstructuredNavierStokesSolver::isNeeded(c));
+    UnstructuredNavierStokesSolver solver(c);
+    solver.initialize();
+    const int first = solver.mesh().numCells();
+    for (int k = 0; k < 2000 && !solver.isConverged(); ++k)
+        solver.iterate();
+    EXPECT_TRUE(solver.isConverged());
+    EXPECT_GE(solver.adaptions(), 2);
+    EXPECT_GT(solver.mesh().numCells(), first);
+    EXPECT_LT(solver.mesh().numCells(), 4 * first);
+    for (const WallForce& force : solver.wallForces())
+        if (force.wall == "shape")
+        {
+            EXPECT_NEAR(force.total().x(), 0.011159, 0.005 * 0.011159);
+        }
+    EXPECT_NEAR(solver.flowOut("left") + solver.flowOut("right"), 0.0, 1e-8);
+}
+
+TEST(UnstructuredSolver, Adapt_EveryTurbulenceModel_KeepsItsState)
+{
+    for (const char* model : {"SA", "SST", "KE"})
+    {
+        Config c;
+        c.set("mesh.Lx", 1.0);
+        c.set("mesh.Ly", 0.1);
+        c.set("mesh.Nx", 20);
+        c.set("mesh.Ny", 8);
+        c.set("solver.nu", 1e-5);
+        c.set<std::string>("solver.turbulence", model);
+        c.set<std::string>("mesh.adapt", "true");
+        c.set("mesh.adapt_every", 30);
+        c.set<std::string>("bc.left.type", "INLET");
+        c.set("bc.left.value_x", 1.0);
+        c.set<std::string>("bc.right.type", "OUTLET");
+        c.set<std::string>("bc.top.type", "WALL");
+        c.set<std::string>("bc.bottom.type", "WALL");
+        UnstructuredNavierStokesSolver solver(c);
+        solver.initialize();
+        const auto mean = [&] {
+            double sum = 0.0, area = 0.0;
+            for (int k = 0; k < solver.mesh().numCells(); ++k)
+            {
+                const double size = solver.mesh().cell(CellId{k}).volume;
+                sum += size * solver.turbulence()->inCell(CellId{k});
+                area += size;
+            }
+            return sum / area;
+        };
+        for (int k = 0; k < 30; ++k)
+            solver.iterate();
+        const double before = mean();
+        solver.iterate();  // on the new mesh
+        EXPECT_EQ(solver.adaptions(), 1) << model;
+        EXPECT_NEAR(mean(), before, 0.15 * before) << model;
+    }
+}
+
+TEST(UnstructuredSolver, Adapt_WhereItDoesNotWork_Throws)
+{
+    Config c;
+    c.set<std::string>("mesh.adapt", "true");
+    EXPECT_NO_THROW(UnstructuredNavierStokesSolver{c});
+    c.set<std::string>("mesh.adapt_by", "temperature");
+    EXPECT_THROW(UnstructuredNavierStokesSolver{c}, std::invalid_argument);
+    c.set<std::string>("mesh.adapt_by", "velocity");
+    EXPECT_THROW(VolumeNavierStokesSolver{c}, std::invalid_argument);
+    c.set<std::string>("solver.time_scheme", "bdf2");
+    EXPECT_THROW(UnstructuredNavierStokesSolver{c}, std::invalid_argument);
+}

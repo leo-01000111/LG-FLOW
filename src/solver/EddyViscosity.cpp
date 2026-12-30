@@ -124,5 +124,23 @@ double EddyViscosityIn<Dim>::inCell(CellId cell) const
     return value * fv1(value / m_nu);
 }
 
+template <int Dim>
+std::vector<std::vector<double>> EddyViscosityIn<Dim>::unknowns() const
+{
+    std::vector<double> values(at(m_nuTilde->size()));
+    for (std::size_t c = 0; c < values.size(); ++c)
+        values[c] = (*m_nuTilde)[CellId{static_cast<int>(c)}];
+    return {std::move(values)};
+}
+
+template <int Dim>
+void EddyViscosityIn<Dim>::setUnknowns(const std::vector<std::vector<double>>& values)
+{
+    if (values.size() != 1 || values.front().size() != at(m_nuTilde->size()))
+        throw std::invalid_argument("EddyViscosity: one value per cell is needed");
+    for (std::size_t c = 0; c < values.front().size(); ++c)
+        (*m_nuTilde)[CellId{static_cast<int>(c)}] = values.front()[c];
+}
+
 template class EddyViscosityIn<2>;
 template class EddyViscosityIn<3>;

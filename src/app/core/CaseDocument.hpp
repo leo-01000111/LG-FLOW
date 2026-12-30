@@ -242,6 +242,10 @@ private:
     [[nodiscard]] bool namesShape() const;
     /// The unstructured solver runs this case: 3D, a mesh file, a shape, heat or turbulence.
     [[nodiscard]] bool usesUnstructured() const;
+    /// The mesh refines itself during the run.
+    [[nodiscard]] bool adapts() const;
+    /// The case is of a kind for which that works.
+    [[nodiscard]] bool canAdapt() const;
     /** @brief True for a flow around the line y = 0. */
     [[nodiscard]] bool isAxisymmetric() const;
     /// Given temperature of a side or the shape; none where it is not given.

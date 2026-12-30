@@ -368,13 +368,22 @@ the pressure only counts for gas that comes in faster than sound. Turbulence is 
 | `gas.prandtl` | `0.72` | Prandtl number |
 | `solver.cfl` | `100` | Courant number of the steps. About 50 with `linear_upwind`, up to 300 with `upwind` |
 | `solver.tolerance` | `1e-6` | Limit for the imbalance of the mass, relative to the first steps |
-| `mesh.adapt` | `false` | `true` refines the mesh during the run where the pressure changes much |
+
+#### A mesh that refines itself
+
+In a steady 2D run, with a gas or without, the mesh can follow the flow. It does not work with a rotor or
+a solid that conducts heat.
+
+| Key | Default | Description |
+|---|---|---|
+| `mesh.adapt` | `false` | `true` refines the mesh during the run where the flow changes much |
+| `mesh.adapt_by` | `auto` | What to look at: `pressure`, `velocity` or `temperature`. `auto` is the pressure in a gas and the velocity otherwise |
 | `mesh.adapt_every` | `100` | Steps between two changes of the mesh. There are 10 at most |
 | `mesh.adapt_levels` | `2` | How often a cell can be split |
-| `mesh.adapt_refine`, `mesh.adapt_coarsen` | `2`, `0.5` | Cells are split above the first and joined again below the second. The measure is the pressure gradient times the cell size, over its mean |
+| `mesh.adapt_refine`, `mesh.adapt_coarsen` | `2`, `0.5` | Cells are split above the first and joined again below the second. The measure is the gradient times the cell size, over its mean |
 
 A split triangle or quadrilateral becomes four cells. The thin cells at a wall are only halved along it,
-through the whole layer. New points on a curved wall lie on the straight edges of the first mesh.
+through the whole layer. New points on a curved wall lie on a curve through the points of the first mesh.
 
 ### Inlet profiles
 

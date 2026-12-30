@@ -1959,3 +1959,23 @@ Rules:
   - `CompressibleFlatPlate`: skin friction within 1.7 % of NASA's on 10 752 cells.
   - Wedge of 10 degrees at Mach 2: pressure ratio 1.707 as in theory, also on a mesh that refines itself.
   - `cases/nozzle`: 4.23 kg/s at 0.9 atm and 5.17 kg/s at 1.1 atm, 1 % below the limit without friction.
+
+## 2026-12-30 (Europe/Warsaw) - A mesh that refines itself, for all steady 2D flows
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `MeshAdaption` decides when and where the mesh changes. Both 2D solvers use it, and each carries its own
+    flow over: parts of a split cell take the value on the profile in it, joined cells their mean.
+  - `mesh.adapt_by` picks the pressure, the velocity or the temperature. By default a gas takes the pressure
+    and other flows the velocity.
+  - All turbulence models hand their state over to a new mesh.
+  - New points at a boundary lie on a curve through the given ones, and thin layers bend with it.
+- Notes:
+  - By pressure the cylinder needs 18 000 cells for what 4 800 do by velocity.
+  - Every boundary layer gets finer by velocity. The aerofoil goes from 19 700 to 102 000 cells.
+  - `cases/expansion` diverges with two levels. It also does on a mesh that is twice as fine everywhere, so
+    the refinement is not the reason. With one level it runs, and the force on the step is 1 % lower.
+- Validation:
+  - Cylinder at Re = 20: 0.011148 N/m on 1 600 cells and 0.011167 on 4 800. The benchmark has 0.011159.
+  - Heated cavity at Ra = 1e5, by temperature: 1.1723 W/m on 2 700 cells, against 1.1795 on 3 600 equal
+    ones. De Vahl Davis has 1.1686.

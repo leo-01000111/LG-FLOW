@@ -295,8 +295,8 @@ and a tutorial.
 - [x] **Nozzle.** `#lab-5` Compressible flow, a mesh that refines itself. **L+**
 - [ ] **More for compressible flow.** `#compressible` Second order that settles with a shock and separated
       flow, time-accurate runs, 3D, heat through walls in the app. **L**
-- [ ] **Self-refining mesh for all flows.** `#adapt-everywhere` Also in the incompressible solver, with a
-      choice of quantity, and new points on the true curve of a wall. **M**
+- [x] **Self-refining mesh for all flows.** `#adapt-everywhere` Also in the incompressible solver, with a
+      choice of quantity, and new points on the curve of a wall. **M**
 
 - The course has no numbers to match for labs 4 and 6. They need another reference, or the same
   exercise in Fluent.

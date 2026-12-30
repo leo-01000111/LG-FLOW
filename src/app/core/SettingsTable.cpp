@@ -158,19 +158,26 @@ std::vector<Setting> buildSettings()
              "Thickness of the first cell at walls. They grow by 20 % each until they have the "
              "normal size. 0 leaves the mesh as it is. Around a solid in 3D only the solid gets "
              "them. Turbulent flow needs a y+ of about 1 or less, which the status bar shows."),
+        derived("=cells", "mesh", "Cells", "Total", "", "Number of cells in the whole domain."),
         choice("mesh.adapt", "mesh", "While it runs", "Refine by itself", "false",
-               {{"false", "Off"}, {"true", "By pressure"}},
-               "Splits cells at shocks and other places where the pressure changes much, and joins "
-               "cells again where it does not."),
+               {{"false", "Off"}, {"true", "On"}},
+               "Splits cells where the flow changes much, and joins them again where it does not. "
+               "For steady flow in 2D, without a rotor or a solid that conducts heat."),
+        choice("mesh.adapt_by", "mesh", "While it runs", "Look at", "auto",
+               {{"auto", "Automatic"},
+                {"pressure", "Pressure"},
+                {"velocity", "Velocity"},
+                {"temperature", "Temperature"}},
+               "Which change counts. Automatic takes the pressure in a gas, which shows shocks, and "
+               "the velocity otherwise."),
         integer("mesh.adapt_every", "mesh", "While it runs", "Every", "steps", "100", 1, 1000000,
                 "The flow needs some steps to settle on the new cells."),
         integer("mesh.adapt_levels", "mesh", "While it runs", "Split up to", "times", "2", 1, 5,
                 "Each time makes a cell half as large."),
         positive("mesh.adapt_refine", "mesh", "While it runs", "Split above", "", "2",
-                 "Pressure change across a cell, over its mean. Smaller gives more cells."),
+                 "Change across a cell, over its mean. Smaller gives more cells."),
         real("mesh.adapt_coarsen", "mesh", "While it runs", "Join below", "", "0.5", 0.0, UNBOUNDED,
              false, "Must be smaller than the value above."),
-        derived("=cells", "mesh", "Cells", "Total", "", "Number of cells in the whole domain."),
         derived("=angle", "mesh", "Quality", "Smallest angle", "°",
                 "The sharpest corner of all cells in the mesh shown. Flat triangles make a result "
                 "less accurate: 60 is the best, and below 15 is worth a look. Worst cells in the "

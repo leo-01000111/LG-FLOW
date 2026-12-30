@@ -26,7 +26,6 @@ constexpr double TURBULENT_PRANDTL = 0.9;
 /// Pressure ratio of neighbours in flow without a shock, and at one. Nothing may happen above SMOOTH, or
 /// the boundary layers get smeared.
 constexpr double SMOOTH = 0.85, SHOCK = 0.6;
-constexpr double SETTLED          = 0.01;  ///< The mesh stays when fewer of its cells change.
 constexpr double TURN             = 2.0 * std::numbers::pi;
 
 using Values = Eigen::Vector4d;
@@ -84,17 +83,8 @@ CompressibleSolver::CompressibleSolver(const Config& config)
     m_tolerance   = config.get<double>("solver.tolerance", m_tolerance);
     require(m_cfl > 0.0, "solver.cfl must be > 0");
     require(m_tolerance > 0.0, "solver.tolerance must be > 0");
-    const std::string adapt = toUpper(config.get<std::string>("mesh.adapt", "false"));
-    require(adapt == "TRUE" || adapt == "FALSE", "mesh.adapt must be true or false");
-    m_adapts       = adapt == "TRUE";
-    m_adaptEvery   = config.get<int>("mesh.adapt_every", m_adaptEvery);
-    m_adaptLevels  = config.get<int>("mesh.adapt_levels", m_adaptLevels);
-    m_adaptRefine  = config.get<double>("mesh.adapt_refine", m_adaptRefine);
-    m_adaptCoarsen = config.get<double>("mesh.adapt_coarsen", m_adaptCoarsen);
-    require(m_adaptEvery > 0, "mesh.adapt_every must be > 0");
-    require(m_adaptLevels > 0, "mesh.adapt_levels must be > 0");
-    require(m_adaptCoarsen >= 0.0 && m_adaptRefine > m_adaptCoarsen,
-            "mesh.adapt_refine must be above mesh.adapt_coarsen, which must be >= 0");
+    if (MeshAdaption::isEnabled(config))
+        m_adaption.emplace(config, MeshAdaption::Quantity::PRESSURE);
     const TurbulenceKind model = turbulenceKind(config);
     require(model == TurbulenceKind::LAMINAR || model == TurbulenceKind::SST,
             "solver.turbulence must be none or SST in compressible flow");
@@ -107,8 +97,8 @@ void CompressibleSolver::initialize() { initialize(caseMesh(m_config)); }
 
 void CompressibleSolver::initialize(const UnstructuredMesh& mesh)
 {
-    m_refinement = m_adapts ? std::make_unique<MeshRefinement>(mesh, m_adaptLevels) : nullptr;
-    m_adaptions = m_lastAdaption = 0;
+    if (m_adaption)
+        m_adaption->start(mesh);
     m_turbulenceResidual = 0.0;
     m_iteration   = 0;
     setUp(mesh);
@@ -342,7 +332,7 @@ void CompressibleSolver::computeGradients()
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
         m_onBoundary[at(f)] =
             onBoundary(f, m_state[at(toInt(m_mesh.face(FaceId{f}).owner))]);
-    if (!m_secondOrder && !(m_gas.viscosity > 0.0) && !m_refinement)
+    if (!m_secondOrder && !(m_gas.viscosity > 0.0) && !m_adaption)
         return;
 
     UnstructuredField<double>          pressure(m_mesh, 0.0), temperature(m_mesh, 0.0);
@@ -528,90 +518,55 @@ Gas::Conserved CompressibleSolver::viscousFlux(int f) const
     return f4;
 }
 
-bool CompressibleSolver::isTimeToAdapt() const
+bool CompressibleSolver::isSettled() const
 {
-    const int since = m_iteration - m_lastAdaption;
-    return m_refinement && since > 0
-           && (since >= m_adaptEvery
-               || (m_residual < m_tolerance && m_turbulenceResidual < TURBULENCE_TOLERANCE));
+    return m_iteration > 0 && m_residual < m_tolerance && m_turbulenceResidual < TURBULENCE_TOLERANCE;
 }
 
 void CompressibleSolver::adapt()
 {
-    const std::size_t old = m_state.size();
-    // Volume of a cell in the plane: around an axis, that of a radian over the distance from it.
-    std::vector<double> size(old), change(old);
-    double              mean = 0.0, area = 0.0;
+    const std::size_t   old = m_state.size();
+    std::vector<double> size(old), gradient(old);
     computeGradients();
     for (std::size_t c = 0; c < old; ++c)
     {
-        const MeshCell& cell = m_refinement->mesh().cell(CellId{static_cast<int>(c)});
-        change[c]            = std::sqrt(cell.volume) * m_gradient[c].row(0).norm();
-        size[c]              = m_mesh.cell(CellId{static_cast<int>(c)}).volume;
-        mean += cell.volume * change[c];
-        area += cell.volume;
+        const auto& g = m_gradient[c];
+        gradient[c]   = m_adaption->quantity() == MeshAdaption::Quantity::PRESSURE ? g.row(0).norm()
+                        : m_adaption->quantity() == MeshAdaption::Quantity::VELOCITY
+                            ? g.middleRows<2>(1).norm()
+                            : g.row(3).norm();
+        size[c]       = m_mesh.cell(CellId{static_cast<int>(c)}).volume;
     }
-    mean /= area;
-    std::vector<CellChange> wanted(old, CellChange::KEEP);
-    for (std::size_t c = 0; c < old; ++c)
-        if (change[c] > m_adaptRefine * mean)
-            wanted[c] = CellChange::REFINE;
-        else if (change[c] < m_adaptCoarsen * mean)
-            wanted[c] = CellChange::COARSEN;
-
-    const std::vector<std::vector<CellId>> origin = m_refinement->change(wanted);
-    const UnstructuredMesh&                mesh   = m_refinement->mesh();
+    const auto sources = m_adaption->change(m_iteration, gradient);
+    if (!sources)
+        return;
     const std::vector<std::vector<double>> before =
         m_turbulence ? m_turbulence->unknowns() : std::vector<std::vector<double>>{};
-    std::vector<std::vector<double>> after(before.size(), std::vector<double>(origin.size(), 0.0));
-    std::vector<Gas::State>          state(origin.size());
-    std::vector<int>                 parts(old, 0);
-    for (const std::vector<CellId>& from : origin)
-        for (CellId cell : from)
-            ++parts[at(toInt(cell))];
-    std::size_t changed = 0;
-    for (std::size_t c = 0; c < origin.size(); ++c)
+    std::vector<std::vector<double>> after(before.size());
+    std::vector<Gas::State>          state;
+    for (const MeshAdaption::Source& source : *sources)
     {
-        const std::vector<CellId>& from = origin[c];
-        const bool split = from.size() == 1 && parts[at(toInt(from.front()))] > 1;
-        changed += split || from.size() > 1 ? 1 : 0;
+        for (std::size_t q = 0; q < before.size(); ++q)
+            after[q].push_back(meanOf(source, size, 0.0, [&](CellId k) { return before[q][at(toInt(k))]; }));
         // A part of a cell takes its place on the profile in it, joined cells their mean.
-        Gas::Conserved sum   = Gas::Conserved::Zero();
-        double         total = 0.0;
-        for (CellId cell : from)
-        {
-            const std::size_t k = at(toInt(cell));
-            sum += size[k] * m_gas.conserved(m_state[k]);
-            total += size[k];
-            for (std::size_t q = 0; q < before.size(); ++q)
-                after[q][c] += size[k] * before[q][k];
-        }
-        for (std::vector<double>& values : after)
-            values[c] /= total;
-        state[c] = split ? stateAt(from.front(), mesh.cell(CellId{static_cast<int>(c)}).centre)
-                         : m_gas.state(sum / total);
+        state.push_back(source.split
+                            ? stateAt(source.cells.front(), source.centre)
+                            : m_gas.state(meanOf(source, size, Gas::Conserved(Gas::Conserved::Zero()),
+                                                 [&](CellId k) -> Gas::Conserved {
+                                                     return m_gas.conserved(m_state[at(toInt(k))]);
+                                                 })));
     }
-    ++m_adaptions;
-    m_lastAdaption = m_iteration;
-    if (changed > 0)
-    {
-        setUp(mesh);
-        m_state = std::move(state);
-        if (m_turbulence)
-            m_turbulence->setUnknowns(after);
-        m_currentCfl = std::min(FIRST_CFL, m_cfl);
-        Logger::get().info("CompressibleSolver: the mesh now has " + std::to_string(origin.size())
-                           + " cells (step " + std::to_string(m_iteration) + ")");
-    }
-    if (m_adaptions >= MOST_ADAPTIONS
-        || static_cast<double>(changed) < SETTLED * static_cast<double>(origin.size()))
-        m_refinement.reset();
+    setUp(m_adaption->mesh());
+    m_state = std::move(state);
+    if (m_turbulence)
+        m_turbulence->setUnknowns(after);
+    m_currentCfl = std::min(FIRST_CFL, m_cfl);
 }
 
 void CompressibleSolver::iterate()
 {
     require(!m_state.empty(), "initialize() must be called before iterate()");
-    if (isTimeToAdapt())
+    if (m_adaption && m_adaption->isTime(m_iteration, isSettled()))
         adapt();
     computeGradients();
 

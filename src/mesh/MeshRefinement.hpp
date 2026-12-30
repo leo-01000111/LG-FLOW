@@ -28,11 +28,16 @@ enum class CellChange
  * long side of a stretched cell would get one: the line between the centres would then run along the
  * side instead of across it. So a layer is always split through its whole thickness.
  *
- * New nodes at a boundary lie on the sides of the mesh that was given, not on the curve behind them.
+ * New nodes at a boundary lie on a curve through the nodes of the given mesh, not on the straight sides
+ * between them, so a circle becomes rounder. The curvature of a side is the smaller one of those at its two
+ * ends, which keeps straight sides straight right up to where a curve begins. The layers at a wall bend
+ * with it.
  */
 class MeshRefinement
 {
 public:
+    /// Where a boundary turns by more than this [rad] it has a corner. 30 degrees.
+    static constexpr double CORNER = 0.5236;
     /// A quadrilateral is stretched when it is more than this many times as long as wide.
     static constexpr double STRETCHED = 3.0;
 
@@ -75,6 +80,8 @@ private:
     [[nodiscard]] double      length(int a, int b) const;
     /// First corner of a long side of a stretched quadrilateral, 0 or 1; -1 for all other cells.
     [[nodiscard]] int longSide(const Piece& piece) const;
+    /// Finds how far the middles of the boundary sides, and of the layers on them, lie off the sides.
+    void bend(const UnstructuredMesh& mesh);
     /// Node in the middle of a side.
     [[nodiscard]] int middle(int a, int b);
     void              split(int piece);
@@ -92,6 +99,8 @@ private:
     std::vector<Piece>                      m_pieces;
     std::unordered_map<Edge, int, PairHash> m_middle;
     std::unordered_map<Edge, int, PairHash> m_patch;    ///< Of boundary sides.
+    /// From the middle of a side to the curve; no entry for straight ones.
+    std::unordered_map<Edge, Eigen::Vector2d, PairHash> m_bulge;
     std::vector<bool>                       m_isCorner;  ///< Per node, of a cell in the mesh.
     std::vector<int>                        m_cells;     ///< Piece per cell of the present mesh.
     std::vector<std::string>                m_patchNames;

@@ -2,6 +2,7 @@
 
 #include "core/BoundaryCondition.hpp"
 #include "io/VTKWriter.hpp"
+#include "mesh/MeshAdaption.hpp"
 #include "mesh/MeshTraits.hpp"
 #include "solver/AlgebraicMultigrid.hpp"
 #include "solver/TurbulenceModel.hpp"
@@ -62,6 +63,7 @@ struct FanResult
  *   RotatingZone).
  * - Fans: in 3D, sheets (see Sheet) with `bc.NAME.type` = FAN raise the pressure by
  *   `bc.NAME.pressure_jump` [Pa] where the flow goes through them, in the direction of the sheet.
+ * - With `mesh.adapt` = true the mesh of a steady 2D run refines itself (see MeshAdaption).
  * - Boundaries: conditions act on the faces; cells are never overwritten.
  *
  * Config keys: `mesh.file` (Gmsh 2.x ASCII, or a Drawing), or a shape (see ShapeMesher), or `mesh.Nx`,
@@ -158,6 +160,8 @@ public:
     [[nodiscard]] double temperatureResidual() const;
     /** @brief All residuals are below their tolerances. */
     [[nodiscard]] bool isConverged() const;
+    /** @brief How often `mesh.adapt` changed the mesh. mesh() and the fields are others after that. */
+    [[nodiscard]] int adaptions() const;
     /** @brief True for a time-accurate (bdf2) run. */
     [[nodiscard]] bool isTransient() const;
     /** @brief Physical time reached by a bdf2 run [s]. */
@@ -219,6 +223,12 @@ private:
     enum class TimeScheme { STEADY, BDF2 };
 
     void checkInitialized(const char* caller) const;
+    /// Prepares everything that belongs to a mesh, with the flow of a new run.
+    void setUp(const Mesh& mesh, const Mesh* solid);
+    /// Changes the mesh to suit the flow, and carries the flow over.
+    void adapt();
+    /// The residuals are below their limits.
+    [[nodiscard]] bool isSettled() const;
     void readBoundaries();
     /// Fluxes of the turning frame and the cells in it, for the mesh in use.
     void initializeRotor();
@@ -279,6 +289,7 @@ private:
     std::vector<double> m_inletK, m_inletEpsilon;  ///< Per face from profiles, NaN elsewhere.
     std::vector<double>                 m_flux;
     std::optional<RotatingZone>         m_rotor;
+    std::optional<MeshAdaption>         m_adaption;
     bool                                m_axisymmetric{false};  ///< Around y = 0; areas per radian.
     std::vector<char>                   m_turns;      ///< Per cell; empty without a rotor.
     std::vector<double>                 m_frameFlux;  ///< (w x r)·S; empty without a rotor.

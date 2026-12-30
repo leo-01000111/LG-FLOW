@@ -383,6 +383,12 @@ double HeatTransferIn<Dim>::temperatureAt(CellId cell, const Vector& point) cons
 }
 
 template <int Dim>
+auto HeatTransferIn<Dim>::gradient(CellId cell) const -> const Vector&
+{
+    return (*m_fluid.gradient)[cell];
+}
+
+template <int Dim>
 auto HeatTransferIn<Dim>::solidMesh() const -> const Mesh*
 {
     return m_solidMesh ? &*m_solidMesh : nullptr;

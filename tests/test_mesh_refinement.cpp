@@ -5,7 +5,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <stdexcept>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace
@@ -186,4 +189,81 @@ TEST(MeshRefinement, Change_WrongInput_Throws)
     EXPECT_THROW(MeshRefinement(grid(1, 1, 1.0, 1.0), -1), std::invalid_argument);
     MeshRefinement refinement(grid(2, 1, 2.0, 1.0), 1);
     EXPECT_THROW((void)refinement.change(std::vector<CellChange>(1)), std::invalid_argument);
+}
+
+TEST(MeshRefinement, Change_RingWithLayers_NewNodesLieOnTheCircles)
+{
+    // Rings around a circle of radius 1, thinner at it than the sides of the circle bend.
+    constexpr int       AROUND = 24;
+    std::vector<double> radius{1.0};
+    for (double step = 1e-3; radius.back() < 1.5; step *= 1.5)
+        radius.push_back(radius.back() + step);
+    const int        rings = static_cast<int>(radius.size()) - 1;
+    UnstructuredMesh mesh;
+    for (const double r : radius)
+        for (int i = 0; i < AROUND; ++i)
+        {
+            const double angle = 2.0 * std::numbers::pi * i / AROUND;
+            mesh.addNode(MeshNode{{r * std::cos(angle), r * std::sin(angle)}});
+        }
+    const auto id = [&](int ring, int i) { return NodeId{ring * AROUND + i % AROUND}; };
+    std::unordered_map<std::pair<int, int>, int, PairHash> sides;
+    const int inner = mesh.addPatch("inner"), outer = mesh.addPatch("outer");
+    for (int i = 0; i < AROUND; ++i)
+    {
+        for (int r = 0; r < rings; ++r)
+            mesh.addCell(std::array{id(r, i), id(r + 1, i), id(r + 1, i + 1), id(r, i + 1)});
+        for (const auto& [ring, patch] : {std::pair{0, inner}, std::pair{rings, outer}})
+        {
+            const int a = toInt(id(ring, i)), b = toInt(id(ring, i + 1));
+            sides[{std::min(a, b), std::max(a, b)}] = patch;
+        }
+    }
+    mesh.buildConnectivity(sides);
+    MeshRefinement refinement(mesh, 2);
+    for (int k = 0; k < 2; ++k)
+        (void)refinement.change(std::vector<CellChange>(
+            static_cast<std::size_t>(refinement.mesh().numCells()), CellChange::REFINE));
+    const UnstructuredMesh& fine = refinement.mesh();
+    EXPECT_GE(fine.patchFaces("inner").size(), 4u * AROUND);
+    for (const char* patch : {"inner", "outer"})
+        for (FaceId f : fine.patchFaces(patch))
+            for (NodeId n : fine.face(f).nodes)
+                EXPECT_NEAR(fine.position(n).norm(), patch[0] == 'i' ? 1.0 : radius.back(), 3e-5);
+    for (int c = 0; c < fine.numCells(); ++c)
+        EXPECT_GT(fine.cell(CellId{c}).volume, 0.0);
+}
+
+TEST(MeshRefinement, Change_LineIntoAnArc_LeavesTheLineStraight)
+{
+    // The top goes along y = 1 up to x = 0 and then down along a circle.
+    UnstructuredMesh mesh;
+    const auto       height = [](double x) { return x <= 0.0 ? 1.0 : std::sqrt(4.0 - x * x) - 1.0; };
+    for (int i = -4; i <= 4; ++i)
+        for (const double y : {0.0, height(0.25 * i)})
+            mesh.addNode(MeshNode{{0.25 * i, y}});
+    std::unordered_map<std::pair<int, int>, int, PairHash> sides;
+    const int wall = mesh.addPatch("wall"), rest = mesh.addPatch("rest");
+    for (int i = 0; i < 8; ++i)
+    {
+        mesh.addCell(std::array{NodeId{2 * i}, NodeId{2 * i + 2}, NodeId{2 * i + 3}, NodeId{2 * i + 1}});
+        sides[{2 * i, 2 * i + 2}]     = rest;
+        sides[{2 * i + 1, 2 * i + 3}] = wall;
+    }
+    sides[{0, 1}] = sides[{16, 17}] = rest;
+    mesh.buildConnectivity(sides);
+    MeshRefinement refinement(mesh, 1);
+    (void)refinement.change(std::vector<CellChange>(8, CellChange::REFINE));
+    for (FaceId f : refinement.mesh().patchFaces("wall"))
+        for (NodeId n : refinement.mesh().face(f).nodes)
+        {
+            const Eigen::Vector2d& p = refinement.mesh().position(n);
+            // The first side of the arc gets half of its bend, 0.25 squared over 8 over 2.
+            EXPECT_NEAR(p.y(), height(p.x()), p.x() <= 0.0 ? SMALL : p.x() < 0.25 ? 2.1e-3 : 2e-4);
+        }
+    for (FaceId f : refinement.mesh().patchFaces("rest"))
+    {
+        EXPECT_NEAR(std::min(refinement.mesh().face(f).centre.y(),
+                             1.0 - std::abs(refinement.mesh().face(f).centre.x())), 0.0, SMALL);
+    }
 }

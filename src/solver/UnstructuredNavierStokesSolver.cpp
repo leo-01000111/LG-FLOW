@@ -156,6 +156,17 @@ SimpleSolver<Dim>::SimpleSolver(const Config& config)
 
     if (HeatTransfer::isEnabled(config))
         m_heat.emplace(config, m_convection == Convection::LINEAR_UPWIND);
+    if (MeshAdaption::isEnabled(config))
+    {
+        require(Dim == 2, "mesh.adapt only works in 2D yet");
+        require(m_timeScheme == TimeScheme::STEADY, "mesh.adapt only works in a steady run");
+        require(!HeatTransfer::hasSolid(config),
+                "mesh.adapt does not work with a solid body that conducts heat");
+        require(!m_rotor, "mesh.adapt does not work with a rotor");
+        m_adaption.emplace(config, MeshAdaption::Quantity::VELOCITY);
+        require(m_heat || m_adaption->quantity() != MeshAdaption::Quantity::TEMPERATURE,
+                "mesh.adapt_by = temperature needs heat");
+    }
     m_turbulence = TurbulenceModelIn<Dim>::create(config, m_convection == Convection::LINEAR_UPWIND);
     if (m_turbulence)
     {
@@ -194,7 +205,8 @@ bool SimpleSolver<Dim>::isNeeded(const Config& config)
         return !is3D
                && (pressureGiven || profile || isAxisymmetric(config) || config.has("mesh.file")
                    || ShapeMesher::hasShape(config)
-                   || HeatTransfer::isEnabled(config) || RotatingZone::read(config).has_value()
+                   || HeatTransfer::isEnabled(config) || MeshAdaption::isEnabled(config)
+                   || RotatingZone::read(config).has_value()
                    || turbulenceKind(config) != TurbulenceKind::LAMINAR);
     }
 }
@@ -242,6 +254,23 @@ void SimpleSolver<Dim>::initialize()
 template <int Dim>
 void SimpleSolver<Dim>::initialize(const Mesh& mesh,
                                                 const Mesh* solid)
+{
+    if constexpr (Dim == 2)
+        if (m_adaption)
+            m_adaption->start(mesh);
+    m_iteration     = 0;
+    m_timeStep      = 0;
+    m_velResidual   = 1.0;
+    m_contResidual  = 1.0;
+    m_contReference = 0.0;
+    setUp(mesh, solid);
+    Logger::get().info("UnstructuredNavierStokesSolver::initialize() - "
+                       + std::to_string(m_mesh.numCells()) + " cells, "
+                       + std::to_string(m_mesh.numFaces()) + " faces");
+}
+
+template <int Dim>
+void SimpleSolver<Dim>::setUp(const Mesh& mesh, const Mesh* solid)
 {
     m_mesh = mesh;
     m_geometry = faceGeometry(m_mesh);
@@ -314,17 +343,74 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
     m_patternKnown  = false;
     m_multigrid.regroup();
     m_levelsAreOld  = true;
-    m_iteration     = 0;
-    m_timeStep      = 0;
-    m_velResidual   = 1.0;
-    m_contResidual  = 1.0;
-    m_contReference = 0.0;
     m_initialized   = true;
     setVelocity(*m_velocity);
+}
 
-    Logger::get().info("UnstructuredNavierStokesSolver::initialize() - "
-                       + std::to_string(m_mesh.numCells()) + " cells, "
-                       + std::to_string(m_mesh.numFaces()) + " faces");
+template <int Dim>
+void SimpleSolver<Dim>::adapt()
+{
+    if constexpr (Dim == 2)
+    {
+        *m_gradU = m_velocityGradient->compute(*m_velocity, m_faceVelocity);
+        updateBoundaryValues();
+        updatePressureGradient();
+        const std::size_t   old = at(m_mesh.numCells());
+        std::vector<double> size(old), gradient(old);
+        for (std::size_t c = 0; c < old; ++c)
+        {
+            const CellId cell{static_cast<int>(c)};
+            size[c]     = m_mesh.cell(cell).volume;
+            gradient[c] = m_adaption->quantity() == MeshAdaption::Quantity::PRESSURE
+                              ? (*m_gradP)[cell].norm()
+                          : m_adaption->quantity() == MeshAdaption::Quantity::VELOCITY
+                              ? (*m_gradU)[cell].norm()
+                              : m_heat->gradient(cell).norm();
+        }
+        const auto sources = m_adaption->change(m_iteration, gradient);
+        if (!sources)
+            return;
+        // A part of a cell takes its place on the profile in it, joined cells their mean.
+        const std::vector<std::vector<double>> before =
+            m_turbulence ? m_turbulence->unknowns() : std::vector<std::vector<double>>{};
+        std::vector<std::vector<double>> after(before.size());
+        std::vector<double>              pressure, temperature;
+        std::vector<Vector>              velocity;
+        for (const MeshAdaption::Source& source : *sources)
+        {
+            const CellId first = source.cells.front();
+            for (std::size_t q = 0; q < before.size(); ++q)
+                after[q].push_back(
+                    meanOf(source, size, 0.0, [&](CellId k) { return before[q][at(toInt(k))]; }));
+            pressure.push_back(source.split ? pressureAt(first, source.centre)
+                                            : meanOf(source, size, 0.0,
+                                                     [&](CellId k) { return (*m_pressure)[k]; }));
+            velocity.push_back(source.split ? velocityAt(first, source.centre)
+                                            : meanOf(source, size, Vector(Vector::Zero()),
+                                                     [&](CellId k) { return (*m_velocity)[k]; }));
+            if (m_heat)
+                temperature.push_back(source.split
+                                          ? m_heat->temperatureAt(first, source.centre)
+                                          : meanOf(source, size, 0.0, [&](CellId k) {
+                                                return m_heat->temperature()[k];
+                                            }));
+        }
+        setUp(m_adaption->mesh(), nullptr);
+        CellField<Vector> start(m_mesh, Vector::Zero());
+        CellField<double> warmth(m_mesh, 0.0);
+        for (int c = 0; c < m_mesh.numCells(); ++c)
+        {
+            (*m_pressure)[CellId{c}] = pressure[at(c)];
+            start[CellId{c}]         = velocity[at(c)];
+            if (m_heat)
+                warmth[CellId{c}] = temperature[at(c)];
+        }
+        setVelocity(start);
+        if (m_heat)
+            m_heat->setTemperature(warmth);
+        if (m_turbulence)
+            m_turbulence->setUnknowns(after);
+    }
 }
 
 template <int Dim>
@@ -1045,6 +1131,8 @@ template <int Dim>
 void SimpleSolver<Dim>::iterate()
 {
     checkInitialized("iterate");
+    if (m_adaption && m_adaption->isTime(m_iteration, isSettled()))
+        adapt();
     if (m_timeScheme == TimeScheme::BDF2 && m_oldVelocity.empty())
         storeOldState();
     const CellField<Vector> before = *m_velocity;
@@ -1212,7 +1300,19 @@ template <int Dim>
 double SimpleSolver<Dim>::continuityResidual() const { return m_contResidual; }
 
 template <int Dim>
+int SimpleSolver<Dim>::adaptions() const
+{
+    return m_adaption ? m_adaption->count() : 0;
+}
+
+template <int Dim>
 bool SimpleSolver<Dim>::isConverged() const
+{
+    return isSettled() && !(m_adaption && m_adaption->isActive());
+}
+
+template <int Dim>
+bool SimpleSolver<Dim>::isSettled() const
 {
     return m_velResidual < m_tolerance && m_contResidual < m_toleranceContinuity
            && temperatureResidual() < m_tolerance

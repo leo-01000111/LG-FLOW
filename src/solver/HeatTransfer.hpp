@@ -110,6 +110,9 @@ public:
     /** @brief Temperature at a point of a cell, from the cell value and its gradient. */
     [[nodiscard]] double temperatureAt(CellId cell, const Vector& point) const;
 
+    /** @brief Gradient of the temperature in a cell [K/m]. */
+    [[nodiscard]] const Vector& gradient(CellId cell) const;
+
     /** @brief Mesh of the solid body; null without one. */
     [[nodiscard]] const Mesh* solidMesh() const;
 

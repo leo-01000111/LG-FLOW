@@ -1,6 +1,9 @@
 #include "mesh/MeshRefinement.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <optional>
 #include <stdexcept>
 
 namespace
@@ -29,7 +32,93 @@ MeshRefinement::MeshRefinement(const UnstructuredMesh& mesh, int deepest)
         for (FaceId f : mesh.patchFaces(p))
             m_patch[edge(toInt(mesh.face(f).nodes[0]), toInt(mesh.face(f).nodes[1]))] = p;
     }
+    bend(mesh);
     build();
+}
+
+void MeshRefinement::bend(const UnstructuredMesh& mesh)
+{
+    // Boundary sides run with the fluid on their left, as their cells go round.
+    std::vector<std::array<int, 2>> sides;
+    std::vector<int>                owner, before(m_position.size(), -1), after = before;
+    std::vector<bool>               shared(m_position.size(), false);  // by more than two sides
+    for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
+    {
+        const MeshFace& face = mesh.face(FaceId{f});
+        int             a = toInt(face.nodes[0]), b = toInt(face.nodes[1]);
+        const Eigen::Vector2d along = m_position[at(b)] - m_position[at(a)];
+        if (Eigen::Vector2d(along.y(), -along.x()).dot(face.normal) < 0.0)
+            std::swap(a, b);
+        const int side = static_cast<int>(sides.size());
+        shared[at(a)]  = shared[at(a)] || after[at(a)] >= 0;
+        shared[at(b)]  = shared[at(b)] || before[at(b)] >= 0;
+        after[at(a)]   = side;
+        before[at(b)]  = side;
+        sides.push_back({a, b});
+        owner.push_back(toInt(face.owner));
+    }
+    const auto patchOf = [&](int side) {
+        const auto found = m_patch.find(edge(sides[at(side)][0], sides[at(side)][1]));
+        return found == m_patch.end() ? -1 : found->second;
+    };
+    // Turn per length, to the left; nothing where the boundary has a corner or changes its name.
+    const auto curvature = [&](int node) -> std::optional<double> {
+        const int in = before[at(node)], out = after[at(node)];
+        if (in < 0 || out < 0 || shared[at(node)] || patchOf(in) != patchOf(out))
+            return std::nullopt;
+        const Eigen::Vector2d u = m_position[at(node)] - m_position[at(sides[at(in)][0])];
+        const Eigen::Vector2d v = m_position[at(sides[at(out)][1])] - m_position[at(node)];
+        const double turn = std::atan2(u.x() * v.y() - u.y() * v.x(), u.dot(v));
+        if (std::abs(turn) > CORNER)
+            return std::nullopt;
+        return 2.0 * turn / (u.norm() + v.norm());
+    };
+    // Cells at an edge, to follow the layers from the wall.
+    std::unordered_map<Edge, std::array<int, 2>, PairHash> cellsAt;
+    for (std::size_t k = 0; k < m_pieces.size(); ++k)
+        for (std::size_t s = 0; s < m_pieces[k].corners.size(); ++s)
+        {
+            const std::vector<int>& c = m_pieces[k].corners;
+            const auto [found, isNew] = cellsAt.try_emplace(edge(c[s], c[(s + 1) % c.size()]),
+                                                            std::array{static_cast<int>(k), -1});
+            if (!isNew)
+                found->second[1] = static_cast<int>(k);
+        }
+    for (std::size_t s = 0; s < sides.size(); ++s)
+    {
+        const auto [a, b]  = sides[s];
+        const auto first = curvature(a), last = curvature(b);
+        if (!first && !last)
+            continue;
+        const double one = first.value_or(last.value_or(0.0)), two = last.value_or(one);
+        if (one * two <= 0.0)
+            continue;
+        const double          bent  = std::abs(one) < std::abs(two) ? one : two;
+        const Eigen::Vector2d along = m_position[at(b)] - m_position[at(a)];
+        // Sagitta of an arc: curvature times length squared over 8, to the right of a left turn.
+        const Eigen::Vector2d bulge =
+            bent * along.norm() / 8.0 * Eigen::Vector2d(along.y(), -along.x());
+        Edge here = edge(a, b);
+        int  cell = owner[s];
+        m_bulge[here] = bulge;
+        while (cell >= 0)
+        {
+            const Piece& piece = m_pieces[at(cell)];
+            const int    side  = longSide(piece);
+            if (side < 0)
+                break;
+            const std::vector<int>& c = piece.corners;
+            const Edge near = edge(c[at(side)], c[at(side + 1)]);
+            const Edge far  = edge(c[at(side + 2)], c[at((side + 3) % 4)]);
+            if (here != near && here != far)
+                break;
+            here = here == near ? far : near;
+            if (!m_bulge.emplace(here, bulge).second)
+                break;
+            const std::array<int, 2>& both = cellsAt.at(here);
+            cell                           = both[0] == cell ? both[1] : both[0];
+        }
+    }
 }
 
 int MeshRefinement::level(CellId cell) const
@@ -63,6 +152,13 @@ int MeshRefinement::middle(int a, int b)
     if (isNew)
     {
         m_position.emplace_back(0.5 * (m_position[at(a)] + m_position[at(b)]));
+        if (const auto bulge = m_bulge.find(edge(a, b)); bulge != m_bulge.end())
+        {
+            const Eigen::Vector2d off = bulge->second;
+            m_position.back() += off;
+            // Half an arc has a quarter of the height.
+            m_bulge[edge(a, node)] = m_bulge[edge(node, b)] = 0.25 * off;
+        }
         if (const auto patch = m_patch.find(edge(a, b)); patch != m_patch.end())
         {
             const int side           = patch->second;

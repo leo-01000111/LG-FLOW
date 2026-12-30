@@ -247,15 +247,21 @@ void SolverWorker::run(const RunRequest& request)
         {
             UnstructuredNavierStokesSolver solver(request.config);
             solver.initialize();
-            const ShapeRaster raster(solver, request.lx, request.ly);
-            const auto        edges =
-                std::make_shared<const std::vector<QLineF>>(ShapeRaster::edges(solver.mesh()));
+            std::optional<ShapeRaster>                 raster;
+            std::shared_ptr<const std::vector<QLineF>> edges;
+            int                                        adaptions = -1;
             const bool transient = solver.isTransient();
             const std::vector<std::string> openSides = solver.pressureSides();
             runLoop(
                 *this, request, solver, step, log,
                 [&](FlowSnapshot& snapshot) {
-                    raster.fill(solver, snapshot);
+                    if (std::exchange(adaptions, solver.adaptions()) != solver.adaptions())
+                    {
+                        raster.emplace(solver, request.lx, request.ly);
+                        edges = std::make_shared<const std::vector<QLineF>>(
+                            ShapeRaster::edges(solver.mesh()));
+                    }
+                    raster->fill(solver, snapshot);
                     snapshot.forces    = solver.wallForces();
                     snapshot.torque    = solver.rotorTorque();
                     for (const std::string& side : openSides)
@@ -264,7 +270,7 @@ void SolverWorker::run(const RunRequest& request)
                     snapshot.meshEdges = edges;
                     snapshot.size      = request.size;
                     if (UnstructuredNavierStokesSolver::isAxisymmetric(request.config))
-                        snapshot.axisDistance = raster.corner().y();
+                        snapshot.axisDistance = raster->corner().y();
                     snapshot.meshCells = solver.mesh().numCells();
                     snapshot.rayleigh  = request.rayleigh;
                     if (solver.turbulence())

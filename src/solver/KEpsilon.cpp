@@ -254,5 +254,31 @@ void KEpsilonIn<Dim>::solve(std::span<const double> flux, const CellField<Tensor
 template <int Dim>
 double KEpsilonIn<Dim>::inCell(CellId cell) const { return m_eddy[at(toInt(cell))]; }
 
+template <int Dim>
+std::vector<std::vector<double>> KEpsilonIn<Dim>::unknowns() const
+{
+    std::vector<std::vector<double>> values(2, std::vector<double>(m_eddy.size()));
+    for (std::size_t c = 0; c < m_eddy.size(); ++c)
+    {
+        values[0][c] = (*m_k)[CellId{static_cast<int>(c)}];
+        values[1][c] = (*m_epsilon)[CellId{static_cast<int>(c)}];
+    }
+    return values;
+}
+
+template <int Dim>
+void KEpsilonIn<Dim>::setUnknowns(const std::vector<std::vector<double>>& values)
+{
+    require(values.size() == 2 && values[0].size() == m_eddy.size()
+                && values[1].size() == m_eddy.size(),
+            "k and epsilon are needed in every cell");
+    for (std::size_t c = 0; c < m_eddy.size(); ++c)
+    {
+        (*m_k)[CellId{static_cast<int>(c)}]       = values[0][c];
+        (*m_epsilon)[CellId{static_cast<int>(c)}] = values[1][c];
+    }
+    updateEddy();
+}
+
 template class KEpsilonIn<2>;
 template class KEpsilonIn<3>;

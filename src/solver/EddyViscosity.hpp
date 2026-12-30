@@ -33,6 +33,9 @@ public:
                     std::span<const BoundaryType> faceTypes, double speed) override;
     void solve(std::span<const double> flux, const CellField<Tensor>& gradient) override;
     [[nodiscard]] double inCell(CellId cell) const override;
+    [[nodiscard]] std::vector<std::vector<double>> unknowns() const override;
+    /** @throws std::invalid_argument if a value per cell is missing. */
+    void setUnknowns(const std::vector<std::vector<double>>& values) override;
 
 private:
     using TurbulenceModelIn<Dim>::m_nu;
