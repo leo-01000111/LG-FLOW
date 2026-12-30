@@ -5,7 +5,7 @@ are surfaces without thickness: air cannot pass the wing, and the fan raises the
 that goes through it. The wind blows at 10 m/s.
 
 This follows the fourth exercise of a university course on Ansys
-([4](https://ccfd.github.io/courses/momp_lab04.html)). It needs LG-Flow newer than 0.9.0, with the mesh
+([4](https://ccfd.github.io/courses/momp_lab04.html)). It needs LG-Flow 0.10.0 or later, with the mesh
 generator Gmsh.
 
 ## The case

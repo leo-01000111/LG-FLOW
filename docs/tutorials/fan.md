@@ -5,7 +5,7 @@ through an opening on the right. The question is how much air the fan moves, and
 is to turn.
 
 This follows the sixth exercise of a university course on Ansys
-([momp_lab06](https://ccfd.github.io/courses/momp_lab06.html)). It needs LG-Flow newer than 0.9.0.
+([momp_lab06](https://ccfd.github.io/courses/momp_lab06.html)). It needs LG-Flow 0.10.0 or later.
 
 If you only want the result, open "Radial fan" from the list at the top left and go to
 [The run](#the-run).

@@ -1929,3 +1929,8 @@ Rules:
   - Delta wing of aspect ratio 1 at 20 degrees: lift coefficient 0.694 and 0.747 on two meshes, measured
     0.71 (Tosti, in Polhamus, NASA TN D-3767).
   - Fan alone in air at 10 m/s, 200 Pa: 15.73 m/s through the disc, theory 15.41 m/s.
+
+## 2026-12-30 (Europe/Warsaw) - Release 0.10.0
+- Changes:
+  - Version 0.10.0: the four stages, the sketch editor, labs 1 to 4 and 6 of the course, flow around an
+    axis, rotating zones, thin walls and fans.

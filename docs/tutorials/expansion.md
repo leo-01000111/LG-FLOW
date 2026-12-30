@@ -6,7 +6,7 @@ and the mean speed of the wide pipe.
 
 This follows the third exercise of a university course on Ansys
 ([3](https://ccfd.github.io/courses/momp_lab03.html)), which has measurements to compare with. It needs
-LG-Flow newer than 0.9.0.
+LG-Flow 0.10.0 or later.
 
 ## The case
 
