@@ -63,7 +63,10 @@ struct Gas
      * @brief Flux between two states, HLLC with the wave speeds of Einfeldt.
      *
      * Reference: Toro, Riemann Solvers and Numerical Methods for Fluid Dynamics (2009), sec. 10.4-10.6.
+     * @param contact Share of HLLC, the rest is HLL. HLL smears layers in which the gas slides past
+     *        other gas, but HLLC alone lets the cells along a shock drift apart (Quirk 1994).
      */
     [[nodiscard]] Conserved flux(const State& left, const State& right,
-                                 const Eigen::Vector2d& normal) const;
+                                 const Eigen::Vector2d& normal,
+                                 double contact = 1.0) const;
 };

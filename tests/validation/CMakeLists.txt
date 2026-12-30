@@ -124,7 +124,7 @@ set_tests_properties(ManufacturedSolution PROPERTIES TIMEOUT 900 LABELS "slow;va
 
 # ── Unstructured solver: Poiseuille channel, and the DFG cylinder benchmarks 2D-1 and 2D-2 ──
 add_executable(lgflow_unstructured_validation
-    test_cylinder.cpp test_delta_wing.cpp test_fan.cpp test_flat_plate.cpp test_heated_cavity.cpp test_heated_cube.cpp test_naca0012.cpp test_bump.cpp test_bump3d.cpp test_cube_cavity.cpp test_sphere.cpp test_expansion.cpp test_sphere_axis.cpp test_square_duct.cpp test_step.cpp test_unstructured_channel.cpp)
+    test_cylinder.cpp test_delta_wing.cpp test_fan.cpp test_flat_plate.cpp test_heated_cavity.cpp test_heated_cube.cpp test_naca0012.cpp test_nozzle.cpp test_bump.cpp test_bump3d.cpp test_cube_cavity.cpp test_sphere.cpp test_expansion.cpp test_sphere_axis.cpp test_square_duct.cpp test_step.cpp test_unstructured_channel.cpp)
 target_link_libraries(lgflow_unstructured_validation PRIVATE
     flowcore_lib GTest::GTest GTest::Main)
 if(WIN32)
@@ -164,6 +164,8 @@ set_tests_properties(Expansion PROPERTIES TIMEOUT 3600 LABELS "slow;validation")
 add_test(NAME CompressibleFlatPlate
     COMMAND lgflow_unstructured_validation --gtest_filter=CompressibleFlatPlate.*)
 set_tests_properties(CompressibleFlatPlate PROPERTIES TIMEOUT 1800 LABELS "slow;validation")
+add_test(NAME NozzleShock COMMAND lgflow_unstructured_validation --gtest_filter=NozzleShock.*)
+set_tests_properties(NozzleShock PROPERTIES TIMEOUT 1800 LABELS "slow;validation")
 add_test(NAME DeltaWing COMMAND lgflow_unstructured_validation --gtest_filter=DeltaWing.*:FanDisc.*
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(DeltaWing PROPERTIES TIMEOUT 3600 LABELS "slow;validation")

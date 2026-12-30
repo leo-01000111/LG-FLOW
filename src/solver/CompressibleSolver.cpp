@@ -105,10 +105,10 @@ void CompressibleSolver::initialize() { initialize(caseMesh(m_config)); }
 void CompressibleSolver::initialize(const UnstructuredMesh& mesh)
 {
     m_refinement = m_adapts ? std::make_unique<MeshRefinement>(mesh, m_adaptLevels) : nullptr;
-    setUp(mesh);
     m_adaptions = m_lastAdaption = 0;
     m_turbulenceResidual = 0.0;
     m_iteration   = 0;
+    setUp(mesh);
     m_residual    = 1.0;
     m_firstChange = 0.0;
     m_currentCfl  = std::min(FIRST_CFL, m_cfl);
@@ -615,6 +615,23 @@ void CompressibleSolver::iterate()
     const std::size_t           cells = m_state.size();
     const int                   faces = m_mesh.numFaces(), inner = m_mesh.numInteriorFaces();
     std::vector<Gas::Conserved> flux(at(faces));
+    // Lowest ratio of the pressures of a cell and a neighbour: far below 1 at shocks only.
+    std::vector<double> evenness(cells, 1.0);
+    for (int f = 0; f < inner; ++f)
+    {
+        const std::size_t p = at(toInt(m_mesh.face(FaceId{f}).owner));
+        const std::size_t q = at(toInt(m_mesh.face(FaceId{f}).neighbour));
+        const double      a = m_state[p].pressure, b = m_state[q].pressure;
+        const double      ratio = std::min(a, b) / std::max(a, b);
+        evenness[p]             = std::min(evenness[p], ratio);
+        evenness[q]             = std::min(evenness[q], ratio);
+    }
+    const auto contact = [&](const MeshFace& face) {
+        const std::size_t p = at(toInt(face.owner)), q = at(toInt(face.neighbour));
+        const double      a = m_state[p].pressure, b = m_state[q].pressure;
+        const double      across = std::min(a, b) / std::max(a, b);
+        return 1.0 - std::pow(across, 3) * (1.0 - std::pow(std::min(evenness[p], evenness[q]), 3));
+    };
     std::vector<double>         wave(at(faces)), diffusion(at(faces), 0.0);
     Parallel::forRange(faces, [&](int first, int last) {
         for (int f = first; f < last; ++f)
@@ -634,7 +651,8 @@ void CompressibleSolver::iterate()
                                    / std::min(m_gas.density(owner), m_gas.density(other)) * g.diffusion;
             flux[at(f)] = area
                               * (f < inner ? m_gas.flux(atFace(face.owner, f),
-                                                        atFace(face.neighbour, f), face.normal)
+                                                        atFace(face.neighbour, f), face.normal,
+                                                        contact(face))
                                            : boundaryFlux(f, atFace(face.owner, f)))
                           - viscousFlux(f);
         }

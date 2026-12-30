@@ -83,7 +83,8 @@ Eigen::Matrix4d Gas::fluxJacobian(const State& s, const Eigen::Vector2d& n) cons
     return a;
 }
 
-Gas::Conserved Gas::flux(const State& left, const State& right, const Eigen::Vector2d& n) const
+Gas::Conserved Gas::flux(const State& left, const State& right, const Eigen::Vector2d& n,
+                         double contact) const
 {
     const double rhoL = density(left), rhoR = density(right);
     const double uL = left.velocity.dot(n), uR = right.velocity.dot(n);
@@ -116,5 +117,11 @@ Gas::Conserved Gas::flux(const State& left, const State& right, const Eigen::Vec
     inner << 1.0, along, outer[3] / outer[0]
                              + (middle - normal) * (middle + side.pressure / mass);
     inner *= mass / (wave - middle);
-    return flux(side, n) + wave * (inner - outer);
+    const Conserved exact = flux(side, n) + wave * (inner - outer);
+    if (contact >= 1.0)
+        return exact;
+    const Conserved mixed = (last * flux(left, n) - first * flux(right, n)
+                             + first * last * (conserved(right) - conserved(left)))
+                            / (last - first);
+    return contact * exact + (1.0 - contact) * mixed;
 }
