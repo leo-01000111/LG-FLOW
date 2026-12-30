@@ -280,7 +280,8 @@ void VTKWriter::write(const std::string&                        filename,
                       const UnstructuredField<double>&          pressureField,
                       const UnstructuredField<Eigen::Vector2d>& velocityField,
                       const UnstructuredField<double>*          temperatureField,
-                      const UnstructuredField<double>*          energyField)
+                      const UnstructuredField<double>*          energyField,
+                      const std::map<std::string, UnstructuredField<double>>& more)
 {
     static constexpr int VTK_TRIANGLE = 5;
     static constexpr int VTK_QUAD     = 9;
@@ -368,6 +369,15 @@ void VTKWriter::write(const std::string&                        filename,
         out << "SCALARS k float 1\nLOOKUP_TABLE default\n";
         for (int ci = 0; ci < Nc; ++ci)
             out << (*energyField)[CellId{ci}] << "\n";
+    }
+    for (const auto& [name, field] : more)
+    {
+        if (field.size() != Nc)
+            throw std::invalid_argument("VTKWriter::write: the field " + name
+                                        + " does not fit the mesh");
+        out << "SCALARS " << name << " float 1\nLOOKUP_TABLE default\n";
+        for (int ci = 0; ci < Nc; ++ci)
+            out << field[CellId{ci}] << "\n";
     }
 
     // Velocity vector field (3-component with z=0)

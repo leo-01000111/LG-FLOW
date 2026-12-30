@@ -1,0 +1,10 @@
+# Upper half of a round nozzle: a radius of 10 cm at both ends and about 8 cm at the throat.
+unit 0.01
+outline
+from 0 0
+line 40 0 axis
+line 40 10 outlet
+line 30 10 wall
+arc 20 34 -45.239730 wall       # 26 cm around (20, 34)
+line 0 10 wall
+line 0 0 inlet

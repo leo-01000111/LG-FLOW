@@ -1,4 +1,5 @@
 #include "io/VTKWriter.hpp"
+#include "solver/CompressibleSolver.hpp"
 #include "solver/NavierStokesSolver.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 #include "utils/Config.hpp"
@@ -7,6 +8,7 @@
 
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -80,6 +82,70 @@ void runUnstructured(const Config& config)
     for (const WallHeat& w : heat->wallHeat())
         Logger::get().info(std::format("Heat from the {} wall [W/m]: {:.6g}", w.wall, w.heat));
     writeWallHeat(outDir + "/heat.csv", heat->wallHeat());
+}
+
+/** @brief Runs a case of compressible flow, `solver.compressible` = true. */
+void runCompressible(const Config& config)
+{
+    constexpr int      REPORT = 100;
+    Logger&            log    = Logger::get();
+    CompressibleSolver solver(config);
+    solver.initialize();
+
+    const std::string outDir = config.get<std::string>("output.dir", "output");
+    std::filesystem::create_directories(outDir);
+    std::ofstream history(outDir + "/history.csv");
+    if (!history)
+        throw std::runtime_error("cannot write to '" + outDir + "'");
+    history << "iter,mass_residual\n";
+    const int maxIter = config.get<int>("solver.max_iter", 1000);
+    while (solver.iteration() < maxIter && !solver.isConverged())
+    {
+        solver.iterate();
+        history << std::format("{},{:.8e}\n", solver.iteration(), solver.residual());
+        if (solver.iteration() % REPORT == 0)
+            log.info(std::format("step {}: residual {:.3e}", solver.iteration(), solver.residual()));
+    }
+    if (solver.isConverged())
+        log.info(std::format("Converged after {} steps", solver.iteration()));
+    else
+        log.warn(std::format("Stopped at solver.max_iter = {} before converging", maxIter));
+
+    const UnstructuredMesh&            mesh = solver.mesh();
+    UnstructuredField<double>          pressure(mesh, 0.0), temperature(mesh, 0.0);
+    UnstructuredField<double>          mach(mesh, 0.0), density(mesh, 0.0);
+    UnstructuredField<Eigen::Vector2d> velocity(mesh, Eigen::Vector2d::Zero());
+    double                             fastest = 0.0;
+    for (int c = 0; c < mesh.numCells(); ++c)
+    {
+        const CellId      cell{c};
+        const Gas::State& state = solver.state(cell);
+        pressure[cell]          = state.pressure;
+        temperature[cell]       = state.temperature;
+        velocity[cell]          = state.velocity;
+        mach[cell]              = solver.gas().mach(state);
+        density[cell]           = solver.gas().density(state);
+        fastest                 = std::max(fastest, mach[cell]);
+    }
+    VTKWriter().write(outDir + "/result.vtk", mesh, pressure, velocity, &temperature,
+                      solver.turbulence() ? solver.turbulence()->energy() : nullptr,
+                      {{"mach", mach}, {"density", density}});
+    log.info("VTK output written to " + outDir + "/result.vtk");
+    log.info(std::format("Largest Mach number: {:.4g}", fastest));
+
+    const bool axis = config.get<std::string>("mesh.axis", "none") != "none";
+    double     sum = 0.0;
+    for (int p = 0; p < mesh.numPatches(); ++p)
+        if (const double flow = solver.massFlowOut(mesh.patchName(p)); flow != 0.0)
+        {
+            log.info(std::format("Mass flow out through {} [{}]: {:.6g}", mesh.patchName(p),
+                                 axis ? "kg/s" : "kg/(s m)", flow));
+            sum += flow;
+        }
+    log.info(std::format("Sum of the mass flows: {:.3g}", sum));
+    reportForces(outDir, solver.wallForces(), axis ? "N" : "N/m");
+    if (solver.turbulence())
+        reportYPlus(solver.largestYPlus(), false);
 }
 
 /** @brief Runs a 3D case, `mesh.dimensions` = 3. */
@@ -184,6 +250,11 @@ int main(int argc, char* argv[])
                 }
         }
 
+        if (CompressibleSolver::isNeeded(config))
+        {
+            runCompressible(config);
+            return 0;
+        }
         if (VolumeNavierStokesSolver::isNeeded(config))
         {
             runVolume(config);

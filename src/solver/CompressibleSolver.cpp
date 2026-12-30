@@ -58,7 +58,7 @@ bool isOpen(BoundaryType type)
 
 bool CompressibleSolver::isNeeded(const Config& config)
 {
-    return config.get<bool>("solver.compressible", false);
+    return toUpper(config.get<std::string>("solver.compressible", "false")) == "TRUE";
 }
 
 CompressibleSolver::CompressibleSolver(const Config& config)

@@ -7,6 +7,7 @@
 #include "mesh/VolumeMesh.hpp"
 
 #include <Eigen/Dense>
+#include <map>
 #include <string>
 #include <string_view>
 
@@ -89,7 +90,8 @@ public:
                const UnstructuredField<double>&            pressureField,
                const UnstructuredField<Eigen::Vector2d>&   velocityField,
                const UnstructuredField<double>*            temperatureField = nullptr,
-               const UnstructuredField<double>*            energyField = nullptr);
+               const UnstructuredField<double>*            energyField = nullptr,
+               const std::map<std::string, UnstructuredField<double>>& more = {});
 
     /** @brief The same for a 3D mesh. */
     void write(const std::string& filename, const VolumeMesh& mesh,
