@@ -375,7 +375,8 @@ table for heat. `lgflow` then writes `heat.csv`. Turbulence is `laminar` or `SST
 | `solver.steady_start` | `0` | `bdf2` only: start from the steady flow, found in this many steps at most |
 
 In time `lgflow` also writes `forces_history.csv` and `flow_history.csv`, the mass flow through every inlet and
-outlet. An outlet holds its pressure, so sound that arrives there is reflected.
+outlet. An outlet holds its pressure, so sound that arrives there is reflected. With `bc.<patch>.sound = leave`
+(default `reflect`) a run in time lets it out, and only the mean pressure is held.
 
 #### A mesh that refines itself
 

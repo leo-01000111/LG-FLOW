@@ -802,8 +802,11 @@ TEST(CaseDocument, IsVisible_Gas_ShowsWhatTheCompressibleSolverReads)
     EXPECT_FALSE(shown("bc.wall.temperature"));
     document.setValue("bc.wall.thermal", "insulated");
     EXPECT_FALSE(shown("solver.dt"));
+    EXPECT_FALSE(shown("bc.outlet.sound"));
     document.setValue("solver.time_scheme", "bdf2");
     EXPECT_TRUE(shown("solver.dt"));
+    EXPECT_TRUE(shown("bc.outlet.sound"));
+    EXPECT_FALSE(shown("bc.inlet.sound"));
     EXPECT_FALSE(document.blockingProblems().empty());  // the mesh still refines itself
     document.setValue("mesh.adapt", "false");
     EXPECT_TRUE(document.blockingProblems().empty());  // turbulence works in time here

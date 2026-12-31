@@ -30,6 +30,9 @@ constexpr double TURBULENT_PRANDTL = 0.9;
 /// the boundary layers get smeared.
 constexpr double SMOOTH = 0.85, SHOCK = 0.6;
 constexpr double TURN             = 2.0 * std::numbers::pi;
+/// How fast an outlet that lets sound out returns to its pressure, over sound speed per domain size. More
+/// reflects long waves, less lets the mean pressure drift (Poinsot & Lele 1992).
+constexpr double OUTLET_PULL = 0.25;
 
 using Values = Eigen::Vector4d;
 
@@ -118,6 +121,14 @@ void CompressibleSolver::initialize(const UnstructuredMesh& mesh)
     m_iteration   = 0;
     m_steps       = 0;
     m_before.clear();
+    m_wave.clear();
+    Eigen::Vector2d low = Eigen::Vector2d::Constant(1e300), high = -low;
+    for (int n = 0; n < mesh.numNodes(); ++n)
+    {
+        low  = low.cwiseMin(mesh.position(NodeId{n}));
+        high = high.cwiseMax(mesh.position(NodeId{n}));
+    }
+    m_size = (high - low).maxCoeff();
     setUp(mesh);
     m_residual    = 1.0;
     m_firstChange = 0.0;
@@ -221,6 +232,9 @@ void CompressibleSolver::readBoundaries()
         require(side.given.temperature > 0.0, key + ".temperature must be > 0");
         if (::isOpen(side.type))
         {
+            const std::string sound = toUpper(m_config.get<std::string>(key + ".sound", std::string("reflect")));
+            require(sound == "REFLECT" || sound == "LEAVE", key + ".sound must be reflect or leave");
+            side.letsSoundOut   = sound == "LEAVE" && side.type == BoundaryType::OUTLET;
             side.given.pressure = m_config.get<double>(key + ".pressure", 0.0);
             require(side.given.pressure > 0.0,
                     key + ".pressure must be > 0: pressures are absolute in compressible flow");
@@ -332,6 +346,17 @@ Gas::State CompressibleSolver::onBoundary(int face, const Gas::State& inside) co
         if (out >= c)
             return s;
         s.pressure = side.given.pressure;
+        if (side.letsSoundOut && !m_wave.empty() && m_timeStep > 0.0)
+        {
+            // The wave from inside is p + rho c u. The one from outside changes only as the pull asks:
+            // incoming = before - pull dt (p - given), and p is the mean of the two.
+            const Wave&  wave = m_wave[at(face)];
+            const double mach = std::min(std::abs(out) / wave.sound, 1.0);
+            const double pull = OUTLET_PULL * (1.0 - mach * mach) * wave.sound / m_size * m_timeStep;
+            const double leaving = inside.pressure + wave.impedance * out;
+            s.pressure = std::max((leaving + wave.incoming + pull * side.given.pressure) / (2.0 + pull),
+                                  0.1 * inside.pressure);
+        }
         s.temperature *= std::pow(s.pressure / inside.pressure, g / m_gas.gamma);
         s.velocity += 2.0 / g * (c - m_gas.soundSpeed(s)) * n;
         return s;
@@ -618,6 +643,7 @@ void CompressibleSolver::setState(const std::function<Gas::State(const Eigen::Ve
     for (std::size_t c = 0; c < m_state.size(); ++c)
         m_state[c] = start(m_mesh.cell(CellId{static_cast<int>(c)}).centre);
     m_before.clear();
+    m_wave.clear();
 }
 
 void CompressibleSolver::beginStep()
@@ -647,6 +673,25 @@ void CompressibleSolver::settle()
     m_firstChange = 0.0;  // counts from the first time step now
 }
 
+void CompressibleSolver::storeWaves()
+{
+    if (std::ranges::none_of(m_side, &Side::letsSoundOut))
+        return;
+    computeGradients();
+    std::vector<Wave> now(m_side.size());
+    for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+    {
+        if (!m_side[at(f)].letsSoundOut)
+            continue;
+        const Gas::State s = onBoundary(f, atFace(m_mesh.face(FaceId{f}).owner, f));
+        Wave&            w = now[at(f)];
+        w.sound            = m_gas.soundSpeed(s);
+        w.impedance        = m_gas.density(s) * w.sound;
+        w.incoming         = s.pressure - w.impedance * s.velocity.dot(normal(f));
+    }
+    m_wave = std::move(now);
+}
+
 int CompressibleSolver::advance()
 {
     require(!m_state.empty(), "initialize() must be called before advance()");
@@ -654,11 +699,14 @@ int CompressibleSolver::advance()
         throw std::logic_error("CompressibleSolver::advance: the run is steady");
     if (m_steps == 0 && m_steadyStart > 0)
         settle();
+    if (m_steps == 0)
+        storeWaves();
     beginStep();
     do
         iterate();
     while (!isConverged() && m_iteration < m_maxInner);
     ++m_steps;
+    storeWaves();
     return m_iteration;
 }
 

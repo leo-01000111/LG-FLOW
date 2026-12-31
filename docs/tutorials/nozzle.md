@@ -105,17 +105,23 @@ under Solve, Time:
 Use Linear upwind and 6 mm cells, and 1500 steps for 30 ms. This takes several minutes. In `case.cfg` you can add
 `solver.steady_start = 5000`, and the run begins with the steady flow.
 
-At 1.1 atm the air does not stay in the steady flow. Small disturbances grow, and after about 20 ms the shock swings
-to and fro. The mass flow at the outlet then changes by about 12 % (rms) around 5.1 kg/s, roughly 200 times a
-second. At 1 atm it is about 8 % around 4.6 kg/s, 180 times a second, which is why that steady run never settles. At
-0.9 atm the flow hardly moves.
+The outlet matters here. As in a steady run it holds its pressure, and sound that reaches it is sent back into the
+nozzle. Once the run is time-accurate, the outlet also has the setting Sound. With "Leaves" the sound goes out, and only
+the mean pressure is held. This is how much the mass flow at the outlet ends up swinging (rms):
 
-Half the time step and a mesh of 4.5 mm give the same growth. With first order the flow at 1.1 atm stays still,
-because the smearing damps the disturbances.
+| Inlet | Sound is reflected | Sound leaves |
+|---|---|---|
+| 1.1 atm | 12 %, about 200 times a second | stays in the steady flow, 5.20 kg/s |
+| 1 atm | 8 %, about 180 times a second | 2 % around 4.73 kg/s, between 300 and 400 times a second |
 
-Shocks in nozzles are known to swing like this in experiments. How strongly they do so here also depends on the
-outlet: it holds its pressure, so sound that reaches it goes back into the nozzle. Without a measurement of this
-nozzle the numbers are no more than an estimate.
+At 1.1 atm the echo from the outlet drives the swinging. Small disturbances grow over about 20 ms, and they grow the
+same with half the time step and on a mesh of 4.5 mm. Without the echo they die away. At 1 atm the shock moves in either case,
+which is why that steady run never settles. At 0.9 atm, where there is no shock, the flow hardly moves.
+
+With first order the flow at 1.1 atm stays still even with the echo, because the smearing damps the disturbances.
+
+Which outlet is right depends on what follows the nozzle. In front of a large room the pressure is held and much of
+the sound returns, in a long pipe it leaves. Without a measurement of this nozzle the numbers are an estimate.
 
 ## What this leaves out
 

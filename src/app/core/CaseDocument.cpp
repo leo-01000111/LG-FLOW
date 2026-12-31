@@ -833,6 +833,9 @@ bool CaseDocument::isVisible(const Setting& setting) const
                || (setting.key.startsWith(shown.chopped(5)) && value(shown) == "hand");
     }
     const bool gas = isCompressible();
+    if (setting.key.startsWith("bc.") && setting.key.endsWith(".sound"))
+        return gas && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) == 0
+               && parseType(value("bc." + sideOf(setting.key) + ".type")) == BoundaryType::OUTLET;
     if (setting.key == "solver.compressible")
         return !is3D();
     if (setting.key.startsWith("gas.") || setting.key == "solver.cfl")

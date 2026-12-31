@@ -49,7 +49,9 @@
  *   at right angles.
  * - INLET: `.value_x`, `.value_y`, `.temperature`, and `.pressure`, which only counts where the gas
  *   comes in faster than sound.
- * - OUTLET: `.pressure`, which only counts where the gas leaves slower than sound.
+ * - OUTLET: `.pressure`, which only counts where the gas leaves slower than sound. It is held on the face, so
+ *   sound is reflected there. With `.sound` = leave a run in time lets it out, and only the mean pressure
+ *   returns to the given one (Poinsot & Lele 1992, J. Comput. Phys. 101).
  * - WALL: insulated, at `.temperature`, or with `.heat_flux` [W/m2] into the gas. `.thermal` (insulated,
  *   temperature or heat_flux) chooses if there is more than one. SYMMETRY.
  *
@@ -143,6 +145,7 @@ private:
         BoundaryType          type{BoundaryType::WALL};
         Gas::State            given;
         bool                  hasTemperature{false};
+        bool                  letsSoundOut{false};
         double                heatFlux{0.0};  ///< Of a wall without a temperature, into the gas [W/m2].
     };
     /// One value per variable: pressure, velocity in x and y, temperature.
@@ -154,6 +157,8 @@ private:
     void adapt();
     /// Looks for the steady flow, for a run in time to start from.
     void settle();
+    /// Notes the waves that come in through the outlets which let sound out, after a time step.
+    void storeWaves();
     /// The present flow becomes that of the time step before.
     void beginStep();
     /// The residuals are below their limits.
@@ -206,6 +211,13 @@ private:
     int    m_maxInner{50};
     int    m_steadyStart{0};  ///< Most steady steps before the first time step.
     int    m_steps{0};       ///< Completed time steps.
+    /// The wave p - rho c u that comes in through an outlet, and rho c, both of the time step before.
+    struct Wave
+    {
+        double incoming{0.0}, impedance{0.0}, sound{0.0};
+    };
+    std::vector<Wave> m_wave;  ///< Per face. Empty if no outlet lets sound out, or before the first step.
+    double            m_size{1.0};  ///< Of the domain [m].
     std::vector<std::vector<Gas::Conserved>> m_before;  ///< Of the last one or two time steps, last first.
 
     BlockSystem m_system;

@@ -108,6 +108,10 @@ void addSide(std::vector<Setting>& rows, const QString& side, const QString& obj
                         -UNBOUNDED, UNBOUNDED, false,
                         "At a pressure inlet the total pressure: that of the fluid at rest, before "
                         "it comes in. At an outlet the static pressure."));
+    rows.push_back(choice(prefix + "sound", object, "Condition", "Sound", "reflect",
+                          {{"reflect", "Is reflected"}, {"leave", "Leaves"}},
+                          "An outlet that holds its pressure sends sound back. If sound leaves, only the mean "
+                          "pressure is held, as at a long pipe or an open space."));
     if (named)
         rows.push_back(text(prefix + "curve", object, "Condition", "Fan curve", "",
                         "A file with the pressure rise at each flow through the fan, in place of one rise. "

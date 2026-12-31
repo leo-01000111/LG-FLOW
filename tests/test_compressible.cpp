@@ -496,6 +496,42 @@ TEST(CompressibleSolver, ReadBoundaries_BadWallHeat_Throws)
     EXPECT_THROW(start(c), std::invalid_argument);
 }
 
+TEST(CompressibleSolver, Advance_SoundAtAnOutlet_LeavesOrIsReflected)
+{
+    // A pulse of sound of 100 Pa runs to the right, where a held pressure sends it back upside down.
+    const auto echo = [](const char* sound) {
+        const Gas    gas;
+        const double c = std::sqrt(1.4 * gas.constant * 300.0), rho = 1e5 / (gas.constant * 300.0);
+        Config       config;
+        config.set("gas.viscosity", 0.0);
+        config.set("solver.time_scheme", std::string("bdf2"));
+        config.set("solver.dt", 0.5 / 100.0 / c);
+        config.set("bc.left.type", std::string("WALL"));
+        config.set("bc.right.type", std::string("OUTLET"));
+        config.set("bc.right.pressure", 1e5);
+        config.set("bc.right.sound", std::string(sound));
+        config.set("bc.top.type", std::string("SYMMETRY"));
+        config.set("bc.bottom.type", std::string("SYMMETRY"));
+        CompressibleSolver solver(config);
+        solver.initialize(between(100, 3, 1.0, [](double) { return 0.0; }, [](double) { return 0.03; }));
+        solver.setState([&](const Eigen::Vector2d& x) {
+            const double p = 100.0 * std::exp(-std::pow((x.x() - 0.6) / 0.07, 2));
+            return Gas::State{1e5 + p, {p / (rho * c), 0.0}, 300.0 * (1.0 + 0.4 / 1.4 * p / 1e5)};
+        });
+        for (int k = 0; k < 160; ++k)  // 0.8 m: past the outlet, and 0.4 m back
+            solver.advance();
+        double most = 0.0;
+        for (int k = 0; k < solver.mesh().numCells(); ++k)
+            most = std::max(most, std::abs(solver.state(CellId{k}).pressure - 1e5));
+        return most;
+    };
+    const double held = echo("reflect"), open = echo("leave");
+    std::printf("echo of a pulse of 100 Pa: %.2f Pa from a held pressure, %.2f Pa from an open outlet\n", held, open);
+    EXPECT_GT(held, 60.0);
+    EXPECT_LT(open, 5.0);
+    EXPECT_THROW(echo("loud"), std::invalid_argument);
+}
+
 TEST(CompressibleSolver, Construct_BadTimeSettings_Throws)
 {
     Config c;

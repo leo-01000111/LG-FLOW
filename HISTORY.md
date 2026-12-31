@@ -2118,3 +2118,17 @@ Rules:
   - Still gas between two plates: 50.000 W/m as in theory with given temperatures, within 1 % with a given flux.
   - Heated channel: heat through the walls and heat carried out agree within 0.5 %.
   - Turbulent plate: 6 % below Colburn's relation (`CompressibleFlatPlate`, slow).
+
+## 2026-12-31 (Europe/Warsaw) - An outlet that lets sound out
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `bc.<patch>.sound = leave` in compressible runs in time: the pressure at the outlet follows from the wave that
+    leaves and one that comes in, which only changes as fast as the mean pressure returns to the given one (after
+    Poinsot & Lele 1992, sigma = 0.25). In the app under the outlet, once the run is time-accurate.
+- Notes:
+  - `cases/nozzle` at 1.1 atm stays in the steady flow with it (5.198 kg/s for 40 ms), so the swinging noted above came
+    from the echo of the outlet. At 1 atm the shock still swings, 2 % rms instead of 8 %, at 300 to 400 Hz.
+  - It works on the waves across the outlet, so sound that arrives at a slant is partly reflected.
+- Validation:
+  - A pulse of 100 Pa comes back with 95 Pa from a held pressure and with 1.5 Pa from an open outlet.
