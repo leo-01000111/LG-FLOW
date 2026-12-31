@@ -268,6 +268,32 @@ are not planned.
 - [ ] **Long slanted cells.** `#slanted-cells` Second-order convection does not settle where cells are 100 times
       longer than wide and their rows are shifted against each other. First order does. **M**
 
+### After the audit (*2026-12-31*)
+
+Eighteen reviewers went through 0.12.0 on 2026-12-31 (grade 6.7, nothing critical). The urgent findings were fixed at
+once, see `HISTORY.md`. These are the larger ones, in order.
+
+- [ ] **Continue a run.** `#restart` Save the state of a run now and then and go on from it, in `lgflow` and with a
+      Continue button in the app. A long 3D run starts from zero today. **L**
+- [ ] **Compressible flow on all cores.** `#gas-threads` Assembly and ILU run on one core: 8 threads give 1.25 times
+      the speed. **M**
+- [ ] **Try it on people.** `#first-users` *Needs Leon.* Three people outside do one tutorial while somebody watches, and
+      a lecturer sees it. **S**
+- [ ] **Keep the frames of a run in time.** `#app-frames` The app keeps only the last one. **L**
+- [ ] **Gas in New case.** `#new-gas-case` The dialog cannot start a case with a gas, and a beginner is not told when
+      a result with a shock has not settled. **M**
+- [ ] **Fine cells at a shock in 3D.** `#shock-cells-3d` Only a refined Gmsh file does it today. Also a report on the
+      quality of 3D meshes. **M**
+- [ ] **Say when a key is misspelt.** `#unknown-keys` Keys that no part of the program reads are passed over in
+      silence. **M**
+- [ ] **How compressible flow is solved.** `#gas-theory` A page on the equations and schemes, and a 3D tutorial. **M**
+- [ ] **A viscous test faster than sound.** `#viscous-shock-test` All tests with a shock and published numbers are without
+      friction. **M**
+- [ ] **One way to run a case.** `#one-driver` `lgflow` and the app each choose and drive the solvers with their own
+      code. **M**
+- [ ] **Sketch and text size without a mouse.** `#access` The sketch editor needs a mouse, and the text does not follow
+      the size set in the system. **M**
+
 ### A first course, start to finish
 
 *Decided 2026-12-26.* A goal along the way: the six lab exercises of a university course on Ansys

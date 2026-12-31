@@ -49,7 +49,7 @@
   <div class="pitch">
     <h1><span class="sr">LG-Flow, a flow simulator</span>
       <button type="button" id="title" title="Another one"><span aria-hidden="true">*water sounds*</span><span class="sr">Show another title</span></button></h1>
-    <p>LG-Flow is a free program that computes how air or water moves around something you put in its way, how hot the thing gets, and how hard it is pushed. It works in 2D and in 3D. The picture is a real result, so go on, drag the line.</p>
+    <p>LG-Flow is a free program that computes how air or water moves around something you put in its way, how hot the thing gets, and how hard it is pushed. It works in 2D and in 3D, and also for air that is faster than sound. The picture is a real result, so go on, drag the line.</p>
     <p class="acts"><a class="btn solid" href="install.html">Download it</a>
     <a class="btn" href="guide.html">Your first run</a></p>
   </div>
@@ -180,11 +180,16 @@
       <tr><th scope="row">Flat plate, turbulent</th><td>Friction</td><td>Up to 1 %</td><td>NASA</td></tr>
       <tr><th scope="row">NACA 0012, turbulent</th><td>Lift and drag, 0 and 10 degrees</td><td>Up to 2 % outside the range of the codes</td><td>NASA</td></tr>
       <tr><th scope="row">Bump, turbulent</th><td>Lift and drag</td><td>Up to 2 %</td><td>NASA</td></tr>
-      <tr class="worst"><th scope="row">Bump, turbulent</th><td>Friction on top of the bump</td><td>4 to 5 %</td><td>NASA</td></tr>
+      <tr><th scope="row">Bump, turbulent</th><td>Friction on top of the bump</td><td>4 to 5 %</td><td>NASA</td></tr>
       <tr><th scope="row">Sphere, 3D</th><td>Drag at Re = 100</td><td>1.6 %</td><td>Schiller and Naumann, 1933</td></tr>
       <tr><th scope="row">Cube with a sliding lid, 3D</th><td>Smallest velocities</td><td>Up to 2.5 %</td><td>Oueslati and others, 2011</td></tr>
       <tr><th scope="row">Cube with one warm wall, 3D</th><td>Heat that crosses the cube</td><td>Up to 0.4 %</td><td>Tric and others, 2000</td></tr>
       <tr><th scope="row">Square duct, turbulent, 3D</th><td>Friction</td><td>2 %, or 4 % with SST</td><td>Jones, 1976</td></tr>
+      <tr><th scope="row">Nozzle with a shock</th><td>Place of the shock, mass flow</td><td>0.1 % of the length, 0.04 %</td><td>Exact solution, in Anderson</td></tr>
+      <tr><th scope="row">Wedge at Mach 2</th><td>Pressure behind the shock</td><td>Under 0.1 %</td><td>Exact solution, in Anderson</td></tr>
+      <tr><th scope="row">Flat plate, air at Mach 0.2</th><td>Friction</td><td>Up to 2 %</td><td>NASA</td></tr>
+      <tr><th scope="row">Sphere at Mach 2, 3D</th><td>Pressure at the nose</td><td>0.7 %</td><td>Exact solution, in Anderson</td></tr>
+      <tr class="worst"><th scope="row">Sphere at Mach 2, 3D</th><td>Distance of the shock</td><td>1.4 %, or 9 % from an old fit to measurements</td><td>Prust and Bildsten, 2023; Billig, 1967</td></tr>
     </tbody>
   </table></div>
   <div class="text">

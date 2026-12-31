@@ -6,6 +6,16 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.12.0.
 
 ## [Unreleased]
 
+### Added
+
+- `lgflow`: Ctrl+C ends a run after its current step and writes the results so far. A second one ends it at once.
+- `lgflow`: a steady run of compressible flow keeps the flow so far in `unfinished.vtk`, renewed every
+  `output.vtk_interval` steps.
+- The app asks before it closes when a run of more than a minute is going or has not been exported.
+- Export results also writes the Mach number, density, eddy viscosity and k of 2D runs, and the eddy viscosity in 3D.
+- A warning when compressible flow is slower than Mach 0.1, where a run may not settle.
+- The packages contain the licences of Qt and of all the libraries inside them.
+
 ### Changed
 
 - Compressible flow with second order (`linear_upwind`) is first order through a shock, but not along it. Runs with a
@@ -13,6 +23,12 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.12.0.
 
 ### Fixed
 
+- Compressible flow: a run whose cells ran empty, as at Mach 5 with `linear_upwind`, could end like any other and write
+  its result. It stops with an error now, which suggests `upwind`.
+- Compressible flow with second order: the result depended a little on where the mesh lay.
+- `lgflow` crashed on a structured mesh of more than two billion cells. More than 100 million are refused now.
+- A sketch with a long chain of sizes that use each other several times could hang the program.
+- The Windows zip had two DLLs of DirectX that nothing uses.
 - Compressible flow: gas slower than sound was held back by an outlet with a very low pressure, and a nozzle could end up
   without its supersonic part. It leaves at the speed of sound now.
 - Compressible flow: a shock that reached an inlet faster than sound stayed there and the pressure behind it kept

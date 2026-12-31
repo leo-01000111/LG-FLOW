@@ -2181,3 +2181,29 @@ Rules:
   - Nozzle at 1.1 atm on a mesh that refines itself, SST: settles with cells of 4.5 and 5 mm, with 4 mm the
     residual stays at 3e-3. Without friction it settles.
   - `BluntSphere`: nose pressure 5.56 instead of 5.50 (exact 5.640).
+
+## 2026-12-31 (Europe/Warsaw) - Fixes from the audit
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `CompressibleSolver`: throws when cells stay below 0.1 % of the incoming temperature for 100 steps. A few steps are
+    allowed, as first order at Mach 3 and 5 passes through such a phase and then converges. The advice in the
+    message is `upwind`; a smaller CFL did not help.
+  - The limiter takes the size of the domain from the largest side. It used the difference between the largest and the
+    smallest coordinate over all axes, which grew with the distance from the origin.
+  - With the true size the limiter got looser, and two of eight spheres no longer settled. K of Venkatakrishnan is 10
+    instead of 20.
+  - `lgflow`: `unfinished.vtk` during steady compressible runs, and Ctrl+C as a request to finish (`Interrupt`). The
+    result of an earlier run is removed at the start of a compressible run.
+  - Limits on the cells of structured meshes and boxes; each size of a sketch is computed once per evaluation.
+  - The app asks before results are lost, and exports every field it can show.
+  - Licences of Qt, the code inside it and ICU in `packaging/licenses`; those of SFML's libraries from vcpkg and those
+    of X11 and Wayland from the build machine. The Windows script takes DLLs by name and refuses unknown ones.
+  - A report of UBSan fails a test (`-fno-sanitize-recover=undefined`).
+- Notes:
+  - The distance of the shock ahead of the sphere: with the outer boundary 1.6, 2.4 and 3.2 radii ahead of the centre
+    it was 0.359, 0.356 and 0.355 radii, so the domain is not the reason for the 9 % to Billig's fit. Prust and
+    Bildsten (2023, arXiv:2310.20315) compute 0.354, and the test uses that now.
+- Validation:
+  - Cylinder at Mach 2: 30 of 30 meshes settle. Sphere: 8 of 8.
+  - `NozzleShock`: shock at 8.250 m (8.243), Mach 1.591 (1.600). `CompressibleFlatPlate` as before.

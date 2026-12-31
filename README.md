@@ -3,18 +3,23 @@
 Website: <https://lgflow.leongorecki.eu>, with a [download for Windows](https://lgflow.leongorecki.eu/install.html)
 and a [first run](https://lgflow.leongorecki.eu/guide.html).
 
-LG-Flow is a research and teaching code for 2D incompressible viscous flow. It
-uses the finite volume method with SIMPLE (Semi-Implicit Method for
-Pressure-Linked Equations) pressure-velocity coupling on a collocated grid:
-velocity and pressure are both stored at cell centres, and Rhie-Chow face
-interpolation is used in the pressure equation to avoid pressure-velocity
-decoupling.
+LG-Flow is a free flow simulator with a desktop app for Windows, Linux and the Mac. It solves flow in 2D
+and 3D, slow or faster than sound, with turbulence and heat. It is made for teaching and research, and its
+results are compared with published ones in the [test suite](#test-suite) below.
 
-The structured-grid solver is the main code path. It has unit tests, a
-manufactured-solution order test, and validation against Ghia et al. (1982) and
-plane Poiseuille flow. A second solver runs on unstructured meshes of triangles and
-quadrilaterals and is checked against the DFG cylinder benchmark. It also has heat and turbulence, in
-2D and 3D. A third one is for compressible flow in 2D and 3D, with shocks.
+![The app with the flow in a cube whose lid slides](site/assets/app-cube-cool-dark.webp)
+
+| Kind of flow | What it covers |
+|---|---|
+| Constant density | 2D and 3D, steady or in time, heat and buoyancy, fans and rotors, Spalart-Allmaras, SST and k-epsilon |
+| Compressible | 2D, around an axis and 3D, steady or in time, shocks, SST |
+
+Shapes come from the sketch editor of the app (2D), from STL files (3D) or from Gmsh. The same cases also run
+without the app, with the command-line program `lgflow`.
+
+It is written in C++20 and uses the finite volume method: SIMPLE (Semi-Implicit Method for Pressure-Linked
+Equations) with Rhie-Chow interpolation for constant density, and a density-based solver with HLLC fluxes for
+compressible flow.
 
 ## Dependencies
 
@@ -307,7 +312,7 @@ conflicts.
 
 Every patch of the mesh needs a condition. A run writes `result.vtk`, `history.csv` and
 `forces.csv`, and with `bdf2` also the wall forces of every time step in
-`forces_history.csv`.
+`forces_history.csv`. Ctrl+C ends a run after its current step and still writes the results; a second one ends it at once.
 
 Instead of a mesh file, a case can describe a shape in the rectangular domain
 (`mesh.Lx`, `mesh.Ly`), and Gmsh makes a triangle mesh around it:
@@ -376,6 +381,10 @@ In 3D the mesh comes from the same places as for slow flow: a box, a Gmsh file, 
 | `solver.time_scheme` | `steady` | `bdf2` follows the flow in time, also with `SST`, but not on a mesh that refines itself |
 | `solver.dt`, `solver.max_inner` | `0.01`, `50` | Time step [s] and most iterations in one, `bdf2` only. The default step is far too long for most gas flows: sound crosses a metre in 0.003 s |
 | `solver.steady_start` | `0` | `bdf2` only: start from the steady flow, found in this many steps at most |
+
+A steady run in `lgflow` keeps the flow so far in `unfinished.vtk`, renewed every `output.vtk_interval` steps, and
+replaces it by `result.vtk` at the end. If second order (`linear_upwind`) fails, as it can from about Mach 4 on behind
+a body, the run stops with an error; `upwind` still works there.
 
 In time `lgflow` also writes `forces_history.csv` and `flow_history.csv`, the mass flow through every inlet and
 outlet. An outlet holds its pressure, so sound that arrives there is reflected. With `bc.<patch>.sound = leave`
@@ -958,7 +967,7 @@ throat. CTest `NozzleShock`, slow.
 
 | | Place of the shock | Mach number before it | Mass flow |
 |---|---|---|---|
-| LG-Flow | 8.25 m | 1.580 | 233.26 kg/(s m) |
+| LG-Flow | 8.25 m | 1.591 | 233.27 kg/(s m) |
 | Theory | 8.24 m | 1.600 | 233.34 kg/(s m) |
 
 The Mach number is the mean over the height. A wedge of 10 degrees at Mach 2 gives a pressure ratio of
@@ -1086,12 +1095,14 @@ known exactly (Rayleigh's formula in Anderson, *Modern Compressible Flow*). The 
 
 | Cells | Pressure at the nose | Shock distance, radii |
 |---|---|---|
-| 24 x 10 x 10 | 5.38 | 0.349 |
-| 48 x 20 x 20 | 5.56 | 0.349 |
-| 72 x 30 x 30 | 5.59 | 0.349 |
+| 24 x 10 x 10 | 5.40 | 0.349 |
+| 48 x 20 x 20 | 5.57 | 0.349 |
+| 72 x 30 x 30 | 5.60 | 0.349 |
 | reference | 5.640 | 0.321 |
 
-The shock stands 9 % further out than the fit on every mesh, so the cells are not the reason.
+The shock stands 9 % further out than the fit on every mesh, and still 10 % with the outer boundary twice as far
+away. The fit is low at this speed: [Prust and Bildsten](https://arxiv.org/abs/2310.20315) (2023) compute
+0.354 radii without friction, and LG-Flow is within 1.5 % of that. The test uses their value.
 
 ### Thin walls and fans, 3D
 
@@ -1301,7 +1312,7 @@ LG-FLOW/
 | SIMPLE loop with implicit viscous term, Rhie-Chow, CFL clamp, upwind, central and van Leer convection | Implemented and unit tested. Order of accuracy checked with a manufactured solution (`ManufacturedSolution`) |
 | Lid-driven cavity vs Ghia et al. (1982), Re = 100 and Re = 1000 | Compared. Re = 1000 agrees to within 0.5 % of the lid speed (L2) with van Leer on 128 x 128; default upwind is off by 4 to 5 % on that mesh. Regression limits enforced by `GhiaRe100`, `GhiaRe1000` and `GhiaRe1000VanLeer` |
 | INLET, OUTLET, PARABOLIC_INLET with pressure reference cells; `channel_flow` case | Implemented. Developed profile vs analytical Poiseuille, second-order grid convergence enforced by `PoiseuilleChannel` |
-| Desktop app (`lgflow_app`) | Implemented for structured cases, with window tests (`LgflowAppWindow`) |
+| Desktop app (`lgflow_app`) | Runs all the solvers below, in 2D and 3D, with window tests (`LgflowAppWindow`) |
 | Older GUI (`lgflow_ui`) | Implemented for the structured cases under `cases/` |
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
