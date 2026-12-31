@@ -87,7 +87,7 @@ shows both.
 
 In releases after 0.11.0, "First at walls" under Mesh works here too. With 0.04 mm there are thin cells on both sides of
 the wing and on the walls of the tunnel. That makes 174 351 cells and a y+ of at most 1.9.
-With the fan on, half the wing then lifts 5.24 N with a drag of 3.10 N, 2 % less lift than without thin cells. The run
+With the fan on, half the wing then lifts 5.26 N with a drag of 3.12 N, 2 % less lift than without thin cells. The run
 takes about twice as long.
 
 ## What this leaves out

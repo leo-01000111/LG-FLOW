@@ -320,7 +320,7 @@ TEST(SheetMesher, Run_PlateWithVeryThinCells_HasTheDragOfTheory)
     c.set("sheet.1.plane", std::string("xz"));
     c.set("sheet.1.x", 3.0);
     c.set("sheet.1.y", 3.0);
-    c.set("sheet.1.cell", 0.08);
+    c.set("sheet.1.cell", 0.1);  // diverged when skewness corrections had no limit
     c.set("mesh.wall_cell", 2e-5);
     c.set("mesh.dimensions", 3);
     c.set("solver.rho", 1.0);

@@ -317,6 +317,19 @@ void SimpleSolver<Dim>::setUp(const Mesh& mesh, const Mesh* solid)
     }
     m_velocityGradient.emplace(m_mesh, velocityKnown);
     m_pressureGradient.emplace(m_mesh, pressureKnown);
+    // Where layers of thin cells lean over, such as around the free edge of a wall without thickness, the
+    // way to the face centre can lead through several of them. A gradient is no guide that far.
+    Parallel::forRange(m_mesh.numInteriorFaces(), [&](int first, int last) {
+        for (int f = first; f < last; ++f)
+        {
+            Vector& skew  = m_geometry[at(f)].skew;
+            double  share = 1.0;
+            for (const CellId c : {m_mesh.face(FaceId{f}).owner, m_mesh.face(FaceId{f}).neighbour})
+                share = std::min({share, m_velocityGradient->safeShare(c, skew),
+                                  m_pressureGradient->safeShare(c, skew)});
+            skew *= share;
+        }
+    });
     initializeFans();
     m_reach.clear();
     for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)

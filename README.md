@@ -408,7 +408,8 @@ needs Gmsh.
 
 A solid (`shape.type = stl`) can stand in the same box, as long as no sheet touches it. With `mesh.wall_cell`
 both sides of the walls get thin cells, which also go around their free edges. So do the solid and the sides of the
-box that are walls.
+box that are walls. Keep the cells on a wall less than about 50 000 times as long as the first one is thick; beyond
+that, runs can diverge.
 
 | Key | Default | Description |
 |---|---|---|
@@ -1085,9 +1086,9 @@ plate [in 2D](#thin-plate-2d), 0.0193 N for a width of 0.4 m.
 
 | Cells on the plate | First cell | Drag [N] | Off by |
 |---|---|---|---|
-| 60 mm | no thin cells | 0.0241 | 25 % |
-| 60 mm | 2 mm | 0.0200 | 3.7 % |
-| 30 mm | 0.2 mm | 0.0199 | 3.2 % |
+| 60 mm | no thin cells | 0.0240 | 24 % |
+| 60 mm | 2 mm | 0.0201 | 3.7 % |
+| 30 mm | 0.2 mm | 0.0200 | 3.2 % |
 | 60 mm | 0.02 mm | 0.0200 | 3.6 % |
 
 A fan alone in air at 10 m/s with a pressure rise of 200 Pa: the mean speed through it is 15.73 m/s, and
