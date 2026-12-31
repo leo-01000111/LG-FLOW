@@ -393,7 +393,8 @@ void VTKWriter::write(const std::string& filename, const VolumeMesh& mesh,
                       const UnstructuredField<double, VolumeMesh>&          pressureField,
                       const UnstructuredField<Eigen::Vector3d, VolumeMesh>& velocityField,
                       const UnstructuredField<double, VolumeMesh>* temperatureField,
-                      const UnstructuredField<double, VolumeMesh>* energyField)
+                      const UnstructuredField<double, VolumeMesh>* energyField,
+                      const std::map<std::string, UnstructuredField<double, VolumeMesh>>& more)
 {
     const int cells = mesh.numCells();
     if (pressureField.size() != cells || velocityField.size() != cells
@@ -454,6 +455,12 @@ void VTKWriter::write(const std::string& filename, const VolumeMesh& mesh,
         out << "SCALARS k double 1\nLOOKUP_TABLE default\n";
         for (int c = 0; c < cells; ++c)
             out << (*energyField)[CellId{c}] << '\n';
+    }
+    for (const auto& [name, field] : more)
+    {
+        out << "SCALARS " << name << " double 1\nLOOKUP_TABLE default\n";
+        for (int c = 0; c < cells; ++c)
+            out << field[CellId{c}] << '\n';
     }
     out.close();
     if (!out)

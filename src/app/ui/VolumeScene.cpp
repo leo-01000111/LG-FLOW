@@ -74,7 +74,7 @@ void addTriangles(vtkCellArray& to, const VolumeSurface::Side& side)
 /// Fields that a wall has a value of. The fluid has the speed of the wall there.
 bool showsOnBody(FieldKind field)
 {
-    return field == FieldKind::PRESSURE || field == FieldKind::TEMPERATURE;
+    return field == FieldKind::PRESSURE || field == FieldKind::TEMPERATURE || field == FieldKind::DENSITY;
 }
 
 bool isSigned(FieldKind field)
@@ -120,6 +120,7 @@ struct VolumeScene::Parts
     vtkNew<vtkDoubleArray>      pressure;
     vtkNew<vtkDoubleArray>      temperature;  // 0 without heat
     vtkNew<vtkDoubleArray>      eddy;         // 0 in laminar flow
+    vtkNew<vtkDoubleArray>      mach, density;  // 0 unless the fluid is a gas
     ColourRanges                ranges;    // set by hand
     vtkNew<vtkDoubleArray>      values;    // the field on show
 
@@ -210,7 +211,7 @@ void VolumeScene::Parts::loadFields()
 {
     const VolumeMesh& mesh  = *result->mesh;
     const auto        nodes = static_cast<std::size_t>(mesh.numNodes());
-    constexpr std::size_t VALUES = 6;
+    constexpr std::size_t VALUES = 8;
     std::vector<int>    count(nodes, 0);
     std::vector<double> sums(VALUES * nodes, 0.0);
     for (int c = 0; c < mesh.numCells(); ++c)
@@ -227,12 +228,19 @@ void VolumeScene::Parts::loadFields()
                 sums[VALUES * n + 4] += result->temperature[cell];
             if (!result->eddy.empty())
                 sums[VALUES * n + 5] += result->eddy[cell];
+            if (!result->mach.empty())
+            {
+                sums[VALUES * n + 6] += result->mach[cell];
+                sums[VALUES * n + 7] += result->density[cell];
+            }
         }
     }
     velocity->SetNumberOfTuples(mesh.numNodes());
     pressure->SetNumberOfTuples(mesh.numNodes());
     temperature->SetNumberOfTuples(mesh.numNodes());
     eddy->SetNumberOfTuples(mesh.numNodes());
+    mach->SetNumberOfTuples(mesh.numNodes());
+    density->SetNumberOfTuples(mesh.numNodes());
     for (std::size_t n = 0; n < nodes; ++n)
     {
         const double share = 1.0 / std::max(count[n], 1);
@@ -242,6 +250,8 @@ void VolumeScene::Parts::loadFields()
         pressure->SetValue(id, sums[VALUES * n + 3] * share);
         temperature->SetValue(id, sums[VALUES * n + 4] * share);
         eddy->SetValue(id, sums[VALUES * n + 5] * share);
+        mach->SetValue(id, sums[VALUES * n + 6] * share);
+        density->SetValue(id, sums[VALUES * n + 7] * share);
     }
     velocity->Modified();
     grid->Modified();
@@ -261,6 +271,8 @@ void VolumeScene::Parts::loadValues()
                             : field == FieldKind::PRESSURE       ? pressure->GetValue(n)
                             : field == FieldKind::TEMPERATURE    ? temperature->GetValue(n)
                             : field == FieldKind::EDDY_VISCOSITY ? eddy->GetValue(n)
+                            : field == FieldKind::MACH           ? mach->GetValue(n)
+                            : field == FieldKind::DENSITY        ? density->GetValue(n)
                                                                  : std::hypot(v[0], v[1], v[2]));
     }
     values->Modified();
@@ -268,7 +280,7 @@ void VolumeScene::Parts::loadValues()
     std::array<double, 2> found{0.0, 1.0};
     if (nodes > 0)
         values->GetRange(found.data());
-    low  = field == FieldKind::SPEED || field == FieldKind::EDDY_VISCOSITY ? 0.0 : found[0];
+    low  = field == FieldKind::SPEED || field == FieldKind::EDDY_VISCOSITY || field == FieldKind::MACH ? 0.0 : found[0];
     high = found[1];
     if (isSigned(field))  // pale is zero
     {

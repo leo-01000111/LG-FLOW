@@ -34,8 +34,6 @@ constexpr double TURN             = 2.0 * std::numbers::pi;
 /// reflects long waves, less lets the mean pressure drift (Poinsot & Lele 1992).
 constexpr double OUTLET_PULL = 0.25;
 
-using Values = Eigen::Vector4d;
-
 std::size_t at(int i) { return static_cast<std::size_t>(i); }
 
 std::string toUpper(std::string s)
@@ -51,12 +49,21 @@ void require(bool ok, const std::string& message)
         throw std::invalid_argument("CompressibleSolver: " + message);
 }
 
-Values valuesOf(const Gas::State& s)
+/// Pressure, velocity and temperature in one vector.
+template <int Dim>
+Eigen::Matrix<double, Dim + 2, 1> join(double pressure, const Eigen::Matrix<double, Dim, 1>& velocity,
+                                       double temperature)
 {
-    return {s.pressure, s.velocity.x(), s.velocity.y(), s.temperature};
+    Eigen::Matrix<double, Dim + 2, 1> v;
+    v << pressure, velocity, temperature;
+    return v;
 }
 
-Gas::State stateOf(const Values& v) { return {v[0], v.segment<2>(1), v[3]}; }
+template <typename State>
+auto valuesOf(const State& s)
+{
+    return join<decltype(s.velocity)::RowsAtCompileTime>(s.pressure, s.velocity, s.temperature);
+}
 
 bool isOpen(BoundaryType type)
 {
@@ -65,20 +72,23 @@ bool isOpen(BoundaryType type)
 }
 }  // namespace
 
-bool CompressibleSolver::isNeeded(const Config& config)
+template <int Dim>
+bool CompressibleSolverIn<Dim>::isNeeded(const Config& config)
 {
     const std::string value = toUpper(config.get<std::string>("solver.compressible", "false"));
     require(value == "TRUE" || value == "FALSE", "solver.compressible must be true or false");
-    return value == "TRUE";
+    return value == "TRUE" && (config.get<int>("mesh.dimensions", 2) == 3) == (Dim == 3);
 }
 
-CompressibleSolver::CompressibleSolver(const Config& config)
+template <int Dim>
+CompressibleSolverIn<Dim>::CompressibleSolverIn(const Config& config)
     : m_config(config)
-    , m_gas(Gas::read(config))
+    , m_gas(GasIn<Dim>::read(config))
 {
     const std::string axis = toUpper(config.get<std::string>("mesh.axis", std::string("none")));
     require(axis == "NONE" || axis == "X", "mesh.axis must be none or x");
     m_axisymmetric = axis == "X";
+    require(Dim == 2 || !m_axisymmetric, "mesh.axis only works in 2D");
 
     const std::string scheme = toUpper(
         config.get<std::string>("solver.convection_scheme", std::string("linear_upwind")));
@@ -89,6 +99,7 @@ CompressibleSolver::CompressibleSolver(const Config& config)
     m_tolerance   = config.get<double>("solver.tolerance", m_tolerance);
     require(m_cfl > 0.0, "solver.cfl must be > 0");
     require(m_tolerance > 0.0, "solver.tolerance must be > 0");
+    require(Dim == 2 || !MeshAdaption::isEnabled(config), "mesh.adapt only works in 2D");
     if (MeshAdaption::isEnabled(config))
         m_adaption.emplace(config, MeshAdaption::Quantity::PRESSURE);
     const TurbulenceKind model = turbulenceKind(config);
@@ -111,18 +122,27 @@ CompressibleSolver::CompressibleSolver(const Config& config)
     Parallel::setThreads(config.get<int>("solver.threads", 0));
 }
 
-void CompressibleSolver::initialize() { initialize(caseMesh(m_config)); }
-
-void CompressibleSolver::initialize(const UnstructuredMesh& mesh)
+template <int Dim>
+void CompressibleSolverIn<Dim>::initialize()
 {
-    if (m_adaption)
-        m_adaption->start(mesh);
+    if constexpr (Dim == 2)
+        initialize(caseMesh(m_config));
+    else
+        initialize(volumeCaseMesh(m_config));
+}
+
+template <int Dim>
+void CompressibleSolverIn<Dim>::initialize(const Mesh& mesh)
+{
+    if constexpr (Dim == 2)
+        if (m_adaption)
+            m_adaption->start(mesh);
     m_turbulenceResidual = 0.0;
     m_iteration   = 0;
     m_steps       = 0;
     m_before.clear();
     m_wave.clear();
-    Eigen::Vector2d low = Eigen::Vector2d::Constant(1e300), high = -low;
+    Vector low = Vector::Constant(1e300), high = -low;
     for (int n = 0; n < mesh.numNodes(); ++n)
     {
         low  = low.cwiseMin(mesh.position(NodeId{n}));
@@ -137,23 +157,27 @@ void CompressibleSolver::initialize(const UnstructuredMesh& mesh)
                        + " cells, " + std::to_string(m_mesh.numFaces()) + " faces");
 }
 
-void CompressibleSolver::setUp(const UnstructuredMesh& mesh)
+template <int Dim>
+void CompressibleSolverIn<Dim>::setUp(const Mesh& mesh)
 {
-    m_mesh     = m_axisymmetric ? mesh.revolved() : mesh;
+    if constexpr (Dim == 2)
+        m_mesh = m_axisymmetric ? mesh.revolved() : mesh;
+    else
+        m_mesh = mesh;
     m_geometry = faceGeometry(mesh);
     if (m_axisymmetric)
         for (int f = 0; f < m_mesh.numFaces(); ++f)
         {
             // Everything that flows through a face or is kept in a cell counts per radian.
-            const MeshFace& face = m_mesh.face(FaceId{f});
+            const Face& face = m_mesh.face(FaceId{f});
             const double    r    = face.area > 0.0 ? face.centre.y() : 0.0;
-            FaceGeometry&   g    = m_geometry[at(f)];
+            FaceGeometryIn<Dim>&   g    = m_geometry[at(f)];
             g.area *= r;
             g.diffusion *= r;
             g.oblique *= r;
         }
     readBoundaries();
-    m_system = BlockSystem(m_mesh.numCells(), faceLinks<2>(m_mesh));
+    m_system = BlockSystemIn<Dim + 2>(m_mesh.numCells(), faceLinks<Dim>(m_mesh));
 
     std::vector<bool> velocityKnown(at(m_mesh.numFaces()), false), scalarKnown = velocityKnown;
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
@@ -165,24 +189,25 @@ void CompressibleSolver::setUp(const UnstructuredMesh& mesh)
     m_scalarGradient.emplace(m_mesh, scalarKnown);
 
     m_state.assign(at(m_mesh.numCells()), startState());
-    m_onBoundary.assign(at(m_mesh.numFaces()), Gas::State{});
-    m_gradient.assign(m_state.size(), Eigen::Matrix<double, 4, 2>::Zero());
+    m_onBoundary.assign(at(m_mesh.numFaces()), State{});
+    m_gradient.assign(m_state.size(), Slopes::Zero());
     m_limiter.assign(m_state.size(), Values::Zero());
     m_turbulence.reset();
     if (turbulenceKind(m_config) != TurbulenceKind::LAMINAR)
     {
-        const Gas::State start = m_state.front();
+        const State start = m_state.front();
         m_referenceDensity     = m_gas.density(start);
         Config config = m_config;
         config.set("solver.nu", m_gas.viscosity / m_referenceDensity);
-        m_turbulence = TurbulenceModel::create(config, m_secondOrder);
+        m_turbulence = TurbulenceModelIn<Dim>::create(config, m_secondOrder);
         std::vector<BoundaryType> types(at(m_mesh.numFaces()), BoundaryType::WALL);
         std::ranges::transform(m_side, types.begin(), &Side::type);
         m_turbulence->initialize(m_mesh, m_geometry, types, start.velocity.norm());
     }
 }
 
-void CompressibleSolver::readBoundaries()
+template <int Dim>
+void CompressibleSolverIn<Dim>::readBoundaries()
 {
     m_side.assign(at(m_mesh.numFaces()), Side{});
     bool found = false;
@@ -245,9 +270,13 @@ void CompressibleSolver::readBoundaries()
             }
         }
         if (side.type == BoundaryType::INLET)
-            side.given.velocity = {
-                m_config.get<double>(key + ".value_x", m_config.get<double>(key + ".value", 0.0)),
-                m_config.get<double>(key + ".value_y", 0.0)};
+        {
+            Vector& v = side.given.velocity;
+            v.x()     = m_config.get<double>(key + ".value_x", m_config.get<double>(key + ".value", 0.0));
+            v.y()     = m_config.get<double>(key + ".value_y", 0.0);
+            if constexpr (Dim == 3)
+                v.z() = m_config.get<double>(key + ".value_z", 0.0);
+        }
         for (FaceId f : m_mesh.patchFaces(p))
             m_side[at(toInt(f))] = side;
     }
@@ -260,13 +289,14 @@ void CompressibleSolver::readBoundaries()
     require(open, "the case needs an inlet or an outlet");
 }
 
-Gas::State CompressibleSolver::startState() const
+template <int Dim>
+auto CompressibleSolverIn<Dim>::startState() const -> State
 {
     // An inlet with its velocity gives the state; one with its pressure needs that of the outlet.
-    Gas::State inlet, rest;
+    State inlet, rest;
     double     outside = 0.0;
     bool       hasInlet = false, hasRest = false;
-    Eigen::Vector2d inwards = Eigen::Vector2d::Zero();
+    Vector inwards = Vector::Zero();
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
     {
         const Side& side = m_side[at(f)];
@@ -284,10 +314,10 @@ Gas::State CompressibleSolver::startState() const
     if (hasInlet)
         return inlet;
     if (!hasRest)
-        return {outside, Eigen::Vector2d::Zero(), ROOM_TEMPERATURE};
+        return {outside, Vector::Zero(), ROOM_TEMPERATURE};
     if (outside <= 0.0 || outside >= rest.pressure)
         return rest;
-    Gas::State s = rest;
+    State s = rest;
     s.pressure   = outside;
     s.temperature *= std::pow(outside / rest.pressure, (m_gas.gamma - 1.0) / m_gas.gamma);
     const double speed = std::sqrt(2.0 * m_gas.heatCapacity() * (rest.temperature - s.temperature));
@@ -296,28 +326,33 @@ Gas::State CompressibleSolver::startState() const
     return s;
 }
 
-const Gas::State& CompressibleSolver::state(CellId cell) const { return m_state[at(toInt(cell))]; }
+template <int Dim>
+auto CompressibleSolverIn<Dim>::state(CellId cell) const -> const State& { return m_state[at(toInt(cell))]; }
 
-const Gas::State& CompressibleSolver::boundaryState(FaceId face) const
+template <int Dim>
+auto CompressibleSolverIn<Dim>::boundaryState(FaceId face) const -> const State&
 {
     return m_onBoundary[at(toInt(face))];
 }
 
-Eigen::Vector2d CompressibleSolver::normal(int face) const { return m_mesh.face(FaceId{face}).normal; }
+template <int Dim>
+auto CompressibleSolverIn<Dim>::normal(int face) const -> Vector { return m_mesh.face(FaceId{face}).normal; }
 
-bool CompressibleSolver::isStickyWall(int face) const
+template <int Dim>
+bool CompressibleSolverIn<Dim>::isStickyWall(int face) const
 {
     return m_side[at(face)].type == BoundaryType::WALL && m_gas.viscosity > 0.0;
 }
 
-Gas::State CompressibleSolver::onBoundary(int face, const Gas::State& inside) const
+template <int Dim>
+auto CompressibleSolverIn<Dim>::onBoundary(int face, const State& inside) const -> State
 {
     const Side&           side = m_side[at(face)];
-    const Eigen::Vector2d n    = normal(face);
+    const Vector n    = normal(face);
     const double          g    = m_gas.gamma - 1.0;
     const double          out  = inside.velocity.dot(n);
     const double          c    = m_gas.soundSpeed(inside);
-    Gas::State            s    = inside;
+    State            s    = inside;
     switch (side.type)
     {
     case BoundaryType::INLET:
@@ -370,7 +405,7 @@ Gas::State CompressibleSolver::onBoundary(int face, const Gas::State& inside) co
             else if (std::abs(side.heatFlux) > 0.0)
             {
                 // What the flux needs over the distance to the wall. A gas cannot be cooled below 0 K.
-                const FaceGeometry& metric = m_geometry[at(face)];
+                const FaceGeometryIn<Dim>& metric = m_geometry[at(face)];
                 const double conductivity  = m_gas.heatCapacity() * m_gas.viscosity / m_gas.prandtl;
                 s.temperature += side.heatFlux * metric.area.norm()
                                  / (conductivity * std::max(metric.diffusion, 1e-300));
@@ -385,17 +420,19 @@ Gas::State CompressibleSolver::onBoundary(int face, const Gas::State& inside) co
     }
 }
 
-Gas::Conserved CompressibleSolver::boundaryFlux(int face, const Gas::State& inside) const
+template <int Dim>
+auto CompressibleSolverIn<Dim>::boundaryFlux(int face, const State& inside) const -> Conserved
 {
-    const Gas::State s = onBoundary(face, inside);
+    const State s = onBoundary(face, inside);
     if (::isOpen(m_side[at(face)].type))
         return m_gas.flux(s, normal(face));
-    Gas::Conserved f = Gas::Conserved::Zero();
-    f.segment<2>(1)  = s.pressure * normal(face);
+    Conserved f = Conserved::Zero();
+    f.template segment<Dim>(1)  = s.pressure * normal(face);
     return f;
 }
 
-void CompressibleSolver::computeGradients()
+template <int Dim>
+void CompressibleSolverIn<Dim>::computeGradients()
 {
     const std::size_t cells = m_state.size(), faces = at(m_mesh.numFaces());
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
@@ -404,8 +441,8 @@ void CompressibleSolver::computeGradients()
     if (!m_secondOrder && !(m_gas.viscosity > 0.0) && !m_adaption)
         return;
 
-    UnstructuredField<double>          pressure(m_mesh, 0.0), temperature(m_mesh, 0.0);
-    UnstructuredField<Eigen::Vector2d> velocity(m_mesh, Eigen::Vector2d::Zero());
+    CellField<double>          pressure(m_mesh, 0.0), temperature(m_mesh, 0.0);
+    CellField<Vector> velocity(m_mesh, Vector::Zero());
     for (std::size_t c = 0; c < cells; ++c)
     {
         const CellId id{static_cast<int>(c)};
@@ -414,7 +451,7 @@ void CompressibleSolver::computeGradients()
         velocity[id]    = m_state[c].velocity;
     }
     std::vector<double>          p(faces, 0.0), t(faces, 0.0);
-    std::vector<Eigen::Vector2d> u(faces, Eigen::Vector2d::Zero());
+    std::vector<Vector> u(faces, Vector::Zero());
     for (std::size_t f = 0; f < faces; ++f)
     {
         p[f] = m_onBoundary[f].pressure;
@@ -428,8 +465,8 @@ void CompressibleSolver::computeGradients()
     {
         const CellId id{static_cast<int>(c)};
         m_gradient[c].row(0)            = gradP[id].transpose();
-        m_gradient[c].middleRows<2>(1) = gradU[id];
-        m_gradient[c].row(3)            = gradT[id].transpose();
+        m_gradient[c].template middleRows<Dim>(1) = gradU[id];
+        m_gradient[c].row(Dim + 1)            = gradT[id].transpose();
     }
     if (!m_secondOrder)
         return;
@@ -441,7 +478,7 @@ void CompressibleSolver::computeGradients()
     {
         const double volume = m_mesh.cell(CellId{static_cast<int>(c)}).volume;
         const double sound  = m_gas.soundSpeed(m_state[c]);
-        scale += volume * Values(m_state[c].pressure, sound, sound, m_state[c].temperature);
+        scale += volume * join<Dim>(m_state[c].pressure, Vector::Constant(sound), m_state[c].temperature);
         area += volume;
     }
     scale /= area;
@@ -456,13 +493,13 @@ void CompressibleSolver::computeGradients()
     Parallel::forRange(static_cast<int>(cells), [&](int first, int last) {
         for (int c = first; c < last; ++c)
         {
-            const MeshCell& cell = m_mesh.cell(CellId{c});
+            const Cell& cell = m_mesh.cell(CellId{c});
             const Values    here = valuesOf(m_state[at(c)]);
             Values          most = here, least = here;
             double          reach = 0.0;
             for (FaceId f : cell.faces)
             {
-                const MeshFace& face = m_mesh.face(f);
+                const Face& face = m_mesh.face(f);
                 const bool      edge = toInt(f) >= m_mesh.numInteriorFaces();
                 const CellId    other = face.owner == CellId{c} ? face.neighbour : face.owner;
                 const Values    there =
@@ -476,7 +513,7 @@ void CompressibleSolver::computeGradients()
             for (FaceId f : cell.faces)
             {
                 const Values step = m_gradient[at(c)] * (m_mesh.face(f).centre - cell.centre);
-                for (int k = 0; k < 4; ++k)
+                for (int k = 0; k < Dim + 2; ++k)
                 {
                     if (std::abs(step[k]) < 1e-12 * scale[k])
                         continue;
@@ -492,27 +529,30 @@ void CompressibleSolver::computeGradients()
     });
 }
 
-Gas::State CompressibleSolver::atFace(CellId cell, int face) const
+template <int Dim>
+auto CompressibleSolverIn<Dim>::atFace(CellId cell, int face) const -> State
 {
     return stateAt(cell, m_mesh.face(FaceId{face}).centre);
 }
 
-Gas::State CompressibleSolver::stateAt(CellId cell, const Eigen::Vector2d& position) const
+template <int Dim>
+auto CompressibleSolverIn<Dim>::stateAt(CellId cell, const Vector& position) const -> State
 {
     const std::size_t c = at(toInt(cell));
     if (!m_secondOrder)
         return m_state[c];
-    const Eigen::Vector2d offset = position - m_mesh.cell(cell).centre;
-    const Gas::State s = stateOf(valuesOf(m_state[c])
-                                 + m_limiter[c].cwiseProduct(m_gradient[c] * offset));
+    const Vector offset = position - m_mesh.cell(cell).centre;
+    const Values     v = valuesOf(m_state[c]) + m_limiter[c].cwiseProduct(m_gradient[c] * offset);
+    const State s{v[0], v.template segment<Dim>(1), v[Dim + 1]};
     return s.pressure > 0.0 && s.temperature > 0.0 ? s : m_state[c];
 }
 
-double CompressibleSolver::eddyViscosity(int f) const
+template <int Dim>
+double CompressibleSolverIn<Dim>::eddyViscosity(int f) const
 {
     if (!m_turbulence)
         return 0.0;
-    const MeshFace& face  = m_mesh.face(FaceId{f});
+    const Face& face  = m_mesh.face(FaceId{f});
     const double    owner = m_gas.density(m_state[at(toInt(face.owner))]);
     if (f >= m_mesh.numInteriorFaces())
         return owner * m_turbulence->atFace(f);
@@ -521,10 +561,11 @@ double CompressibleSolver::eddyViscosity(int f) const
            * m_turbulence->atFace(f);
 }
 
-void CompressibleSolver::solveTurbulence(const std::vector<Gas::Conserved>& flux)
+template <int Dim>
+void CompressibleSolverIn<Dim>::solveTurbulence(const std::vector<Conserved>& flux)
 {
     std::vector<double>                volume(flux.size()), density(m_state.size());
-    UnstructuredField<Eigen::Matrix2d> gradient(m_mesh, Eigen::Matrix2d::Zero());
+    CellField<Tensor> gradient(m_mesh, Tensor::Zero());
     std::vector<double>                hoop(m_axisymmetric ? m_state.size() : 0);
     for (std::size_t f = 0; f < flux.size(); ++f)
         volume[f] = flux[f][0] / m_referenceDensity;
@@ -532,7 +573,7 @@ void CompressibleSolver::solveTurbulence(const std::vector<Gas::Conserved>& flux
     {
         const CellId id{static_cast<int>(c)};
         density[c]   = m_gas.density(m_state[c]) / m_referenceDensity;
-        gradient[id] = m_gradient[c].middleRows<2>(1);
+        gradient[id] = m_gradient[c].template middleRows<Dim>(1);
         if (m_axisymmetric)
             hoop[c] = m_state[c].velocity.y() / m_mesh.cell(id).centre.y();
     }
@@ -542,53 +583,55 @@ void CompressibleSolver::solveTurbulence(const std::vector<Gas::Conserved>& flux
     m_turbulenceResidual = m_turbulence->residual();
 }
 
-Gas::Conserved CompressibleSolver::viscousFlux(int f) const
+template <int Dim>
+auto CompressibleSolverIn<Dim>::viscousFlux(int f) const -> Conserved
 {
     if (!(m_gas.viscosity > 0.0))
-        return Gas::Conserved::Zero();
-    const MeshFace&     face  = m_mesh.face(FaceId{f});
-    const FaceGeometry& g     = m_geometry[at(f)];
+        return Conserved::Zero();
+    const Face&     face  = m_mesh.face(FaceId{f});
+    const FaceGeometryIn<Dim>& g     = m_geometry[at(f)];
     const std::size_t   owner = at(toInt(face.owner));
     const bool          edge  = f >= m_mesh.numInteriorFaces();
     if (edge && !isStickyWall(f))
-        return Gas::Conserved::Zero();
+        return Conserved::Zero();
     const std::size_t other = edge ? owner : at(toInt(face.neighbour));
-    const Gas::State& there = edge ? m_onBoundary[at(f)] : m_state[other];
+    const State& there = edge ? m_onBoundary[at(f)] : m_state[other];
     const double      w     = edge ? 0.0 : g.weight;
-    const Eigen::Matrix<double, 4, 2> gradient =
+    const Slopes gradient =
         (1.0 - w) * m_gradient[owner] + w * m_gradient[other];
 
     const Values  step    = valuesOf(there) - valuesOf(m_state[owner]);
     const Values  through = g.diffusion * step + gradient * g.oblique;
     // The gradient itself, with the part along d taken from the two values.
-    const Eigen::Matrix2d gradU =
-        gradient.middleRows<2>(1)
-        + (step.segment<2>(1) - gradient.middleRows<2>(1) * g.d) * g.d.transpose()
+    const Tensor gradU =
+        gradient.template middleRows<Dim>(1)
+        + (step.template segment<Dim>(1) - gradient.template middleRows<Dim>(1) * g.d) * g.d.transpose()
               / g.d.squaredNorm();
     double divergence = gradU.trace();
     if (m_axisymmetric)
     {
         const double r = std::max(face.centre.y(), 1e-12);
-        const Eigen::Vector2d u = (1.0 - w) * m_state[owner].velocity + w * there.velocity;
+        const Vector u = (1.0 - w) * m_state[owner].velocity + w * there.velocity;
         divergence += edge ? 0.0 : u.y() / r;
     }
     const double eddy      = eddyViscosity(f);
     const double viscosity = m_gas.viscosity + eddy;
     const double conductivity =
         m_gas.heatCapacity() * (m_gas.viscosity / m_gas.prandtl + eddy / TURBULENT_PRANDTL);
-    Gas::Conserved f4 = Gas::Conserved::Zero();
-    f4.segment<2>(1)  = viscosity
-                       * (through.segment<2>(1) + gradU.transpose() * g.area
+    Conserved f4 = Conserved::Zero();
+    f4.template segment<Dim>(1)  = viscosity
+                       * (through.template segment<Dim>(1) + gradU.transpose() * g.area
                           - 2.0 / 3.0 * divergence * g.area);
     const bool insulated = edge && !m_side[at(f)].hasTemperature;
-    const Eigen::Vector2d velocity =
-        edge ? there.velocity : Eigen::Vector2d((1.0 - w) * m_state[owner].velocity + w * there.velocity);
-    const double heat = insulated ? m_side[at(f)].heatFlux * g.area.norm() : conductivity * through[3];
-    f4[3]             = f4.segment<2>(1).dot(velocity) + heat;
+    const Vector velocity =
+        edge ? there.velocity : Vector((1.0 - w) * m_state[owner].velocity + w * there.velocity);
+    const double heat = insulated ? m_side[at(f)].heatFlux * g.area.norm() : conductivity * through[Dim + 1];
+    f4[Dim + 1]             = f4.template segment<Dim>(1).dot(velocity) + heat;
     return f4;
 }
 
-bool CompressibleSolver::isSettled() const
+template <int Dim>
+bool CompressibleSolverIn<Dim>::isSettled() const
 {
     // Once hardly anything changes in time, the imbalance cannot fall much further within a step.
     const bool solved = isTransient()
@@ -597,7 +640,9 @@ bool CompressibleSolver::isSettled() const
     return m_iteration > 0 && solved && m_turbulenceResidual < TURBULENCE_TOLERANCE;
 }
 
-void CompressibleSolver::adapt()
+template <int Dim>
+void CompressibleSolverIn<Dim>::adapt()
+    requires(Dim == 2)
 {
     const std::size_t   old = m_state.size();
     std::vector<double> size(old), gradient(old);
@@ -607,8 +652,8 @@ void CompressibleSolver::adapt()
         const auto& g = m_gradient[c];
         gradient[c]   = m_adaption->quantity() == MeshAdaption::Quantity::PRESSURE ? g.row(0).norm()
                         : m_adaption->quantity() == MeshAdaption::Quantity::VELOCITY
-                            ? g.middleRows<2>(1).norm()
-                            : g.row(3).norm();
+                            ? g.template middleRows<Dim>(1).norm()
+                            : g.row(Dim + 1).norm();
         size[c]       = m_mesh.cell(CellId{static_cast<int>(c)}).volume;
     }
     const auto sources = m_adaption->change(m_iteration, gradient);
@@ -617,7 +662,7 @@ void CompressibleSolver::adapt()
     const std::vector<std::vector<double>> before =
         m_turbulence ? m_turbulence->unknowns() : std::vector<std::vector<double>>{};
     std::vector<std::vector<double>> after(before.size());
-    std::vector<Gas::State>          state;
+    std::vector<State>          state;
     for (const MeshAdaption::Source& source : *sources)
     {
         for (std::size_t q = 0; q < before.size(); ++q)
@@ -625,8 +670,8 @@ void CompressibleSolver::adapt()
         // A part of a cell takes its place on the profile in it, joined cells their mean.
         state.push_back(source.split
                             ? stateAt(source.cells.front(), source.centre)
-                            : m_gas.state(meanOf(source, size, Gas::Conserved(Gas::Conserved::Zero()),
-                                                 [&](CellId k) -> Gas::Conserved {
+                            : m_gas.state(meanOf(source, size, Conserved(Conserved::Zero()),
+                                                 [&](CellId k) -> Conserved {
                                                      return m_gas.conserved(m_state[at(toInt(k))]);
                                                  })));
     }
@@ -637,7 +682,8 @@ void CompressibleSolver::adapt()
     m_currentCfl = std::min(FIRST_CFL, m_cfl);
 }
 
-void CompressibleSolver::setState(const std::function<Gas::State(const Eigen::Vector2d&)>& start)
+template <int Dim>
+void CompressibleSolverIn<Dim>::setState(const std::function<State(const Vector&)>& start)
 {
     require(!m_state.empty(), "initialize() must be called before setState()");
     for (std::size_t c = 0; c < m_state.size(); ++c)
@@ -646,10 +692,11 @@ void CompressibleSolver::setState(const std::function<Gas::State(const Eigen::Ve
     m_wave.clear();
 }
 
-void CompressibleSolver::beginStep()
+template <int Dim>
+void CompressibleSolverIn<Dim>::beginStep()
 {
-    std::vector<Gas::Conserved> now(m_state.size());
-    std::ranges::transform(m_state, now.begin(), [this](const Gas::State& s) { return m_gas.conserved(s); });
+    std::vector<Conserved> now(m_state.size());
+    std::ranges::transform(m_state, now.begin(), [this](const State& s) { return m_gas.conserved(s); });
     m_before.insert(m_before.begin(), std::move(now));
     if (m_before.size() > 2)
         m_before.pop_back();
@@ -659,7 +706,8 @@ void CompressibleSolver::beginStep()
     m_iteration  = 0;
 }
 
-void CompressibleSolver::settle()
+template <int Dim>
+void CompressibleSolverIn<Dim>::settle()
 {
     const double step = std::exchange(m_timeStep, 0.0);
     while (m_iteration < m_steadyStart && !isSettled())
@@ -673,7 +721,8 @@ void CompressibleSolver::settle()
     m_firstChange = 0.0;  // counts from the first time step now
 }
 
-void CompressibleSolver::storeWaves()
+template <int Dim>
+void CompressibleSolverIn<Dim>::storeWaves()
 {
     if (std::ranges::none_of(m_side, &Side::letsSoundOut))
         return;
@@ -683,7 +732,7 @@ void CompressibleSolver::storeWaves()
     {
         if (!m_side[at(f)].letsSoundOut)
             continue;
-        const Gas::State s = onBoundary(f, atFace(m_mesh.face(FaceId{f}).owner, f));
+        const State s = onBoundary(f, atFace(m_mesh.face(FaceId{f}).owner, f));
         Wave&            w = now[at(f)];
         w.sound            = m_gas.soundSpeed(s);
         w.impedance        = m_gas.density(s) * w.sound;
@@ -692,7 +741,8 @@ void CompressibleSolver::storeWaves()
     m_wave = std::move(now);
 }
 
-int CompressibleSolver::advance()
+template <int Dim>
+int CompressibleSolverIn<Dim>::advance()
 {
     require(!m_state.empty(), "initialize() must be called before advance()");
     if (!isTransient())
@@ -710,18 +760,20 @@ int CompressibleSolver::advance()
     return m_iteration;
 }
 
-void CompressibleSolver::iterate()
+template <int Dim>
+void CompressibleSolverIn<Dim>::iterate()
 {
     require(!m_state.empty(), "initialize() must be called before iterate()");
     if (isTransient() && m_before.empty())
         beginStep();
-    if (m_adaption && m_adaption->isTime(m_iteration, isSettled()))
-        adapt();
+    if constexpr (Dim == 2)
+        if (m_adaption && m_adaption->isTime(m_iteration, isSettled()))
+            adapt();
     computeGradients();
 
     const std::size_t           cells = m_state.size();
     const int                   faces = m_mesh.numFaces(), inner = m_mesh.numInteriorFaces();
-    std::vector<Gas::Conserved> flux(at(faces));
+    std::vector<Conserved> flux(at(faces));
     // Lowest ratio of the pressures of a cell and a neighbour: far below 1 at shocks only.
     std::vector<double> evenness(cells, 1.0);
     for (int f = 0; f < inner; ++f)
@@ -733,7 +785,7 @@ void CompressibleSolver::iterate()
         evenness[p]             = std::min(evenness[p], ratio);
         evenness[q]             = std::min(evenness[q], ratio);
     }
-    const auto contact = [&](const MeshFace& face) {
+    const auto contact = [&](const Face& face) {
         const std::size_t p = at(toInt(face.owner)), q = at(toInt(face.neighbour));
         const double      a = m_state[p].pressure, b = m_state[q].pressure;
         const double      across = std::min(a, b) / std::max(a, b);
@@ -745,11 +797,11 @@ void CompressibleSolver::iterate()
     Parallel::forRange(faces, [&](int first, int last) {
         for (int f = first; f < last; ++f)
         {
-            const MeshFace&     face  = m_mesh.face(FaceId{f});
-            const FaceGeometry& g     = m_geometry[at(f)];
+            const Face&     face  = m_mesh.face(FaceId{f});
+            const FaceGeometryIn<Dim>& g     = m_geometry[at(f)];
             const double        area  = g.area.norm();
-            const Gas::State&   owner = m_state[at(toInt(face.owner))];
-            const Gas::State&   other = f < inner ? m_state[at(toInt(face.neighbour))] : owner;
+            const State&   owner = m_state[at(toInt(face.owner))];
+            const State&   other = f < inner ? m_state[at(toInt(face.neighbour))] : owner;
             wave[at(f)] = area
                           * (std::max(std::abs(owner.velocity.dot(face.normal)),
                                       std::abs(other.velocity.dot(face.normal)))
@@ -768,26 +820,27 @@ void CompressibleSolver::iterate()
     });
 
     m_system.clear();
-    std::vector<Gas::Conserved> change(cells, Gas::Conserved::Zero());  // minus what flows out
+    std::vector<Conserved> change(cells, Conserved::Zero());  // minus what flows out
     std::vector<double>         inverseStep(cells, 0.0);                // volume over time step
-    const Eigen::Matrix4d       one = Eigen::Matrix4d::Identity();
+    using Block     = typename GasIn<Dim>::Jacobian;
+    const Block one = Block::Identity();
     for (int f = 0; f < faces; ++f)
     {
-        const MeshFace&     face  = m_mesh.face(FaceId{f});
+        const Face&     face  = m_mesh.face(FaceId{f});
         const double        area  = m_geometry[at(f)].area.norm();
         const int           p     = toInt(face.owner);
         const double        speed = 0.5 * wave[at(f)] + diffusion[at(f)];
         change[at(p)] -= flux[at(f)];
         inverseStep[at(p)] += speed;
-        const Gas::State& here = m_state[at(p)];
+        const State& here = m_state[at(p)];
         if (f < inner)
         {
             const int q = toInt(face.neighbour);
             change[at(q)] += flux[at(f)];
             inverseStep[at(q)] += speed;
-            const Eigen::Matrix4d fromOwner =
+            const Block fromOwner =
                 0.5 * area * m_gas.fluxJacobian(here, face.normal) + speed * one;
-            const Eigen::Matrix4d fromNeighbour =
+            const Block fromNeighbour =
                 0.5 * area * m_gas.fluxJacobian(m_state[at(q)], face.normal) - speed * one;
             m_system.diagonal(p) += fromOwner;
             m_system.ofNeighbour(f) += fromNeighbour;
@@ -796,14 +849,13 @@ void CompressibleSolver::iterate()
             continue;
         }
         // The condition has many forms, so its derivative comes from small changes of each value.
-        const Gas::Conserved u    = m_gas.conserved(here);
-        const Gas::Conserved base = boundaryFlux(f, here);
-        const Gas::Conserved size(u[0], u[0] * m_gas.soundSpeed(here),
-                                  u[0] * m_gas.soundSpeed(here), u[3]);
-        for (int k = 0; k < 4; ++k)
+        const Conserved u    = m_gas.conserved(here);
+        const Conserved base = boundaryFlux(f, here);
+        const Conserved size = join<Dim>(u[0], Vector::Constant(u[0] * m_gas.soundSpeed(here)), u[Dim + 1]);
+        for (int k = 0; k < Dim + 2; ++k)
         {
             constexpr double SMALL = 1e-7;
-            Gas::Conserved   moved = u;
+            Conserved   moved = u;
             moved[k] += SMALL * size[k];
             m_system.diagonal(p).col(k) +=
                 area * (boundaryFlux(f, m_gas.state(moved)) - base) / (SMALL * size[k]);
@@ -817,18 +869,19 @@ void CompressibleSolver::iterate()
         if (m_axisymmetric)
         {
             // Pressure and stress on the two sides of the ring, which face each other.
-            const MeshCell&   cell = m_mesh.cell(CellId{id});
-            const Gas::State& s    = m_state[c];
+            const Cell&   cell = m_mesh.cell(CellId{id});
+            const State& s    = m_state[c];
             const double      flat = cell.volume / cell.centre.y();
             const double      hoop = s.velocity.y() / cell.centre.y();
-            const double divergence = m_gradient[c].middleRows<2>(1).trace() + hoop;
+            const double divergence = m_gradient[c].template middleRows<Dim>(1).trace() + hoop;
             const double viscosity =
                 m_gas.viscosity
                 + (m_turbulence ? m_gas.density(s) * m_turbulence->inCell(CellId{id}) : 0.0);
+            Conserved    slope;
+            slope << 0.5 * s.velocity.squaredNorm(), -s.velocity, 1.0;
             change[c][2] += flat * (s.pressure - viscosity * (2.0 * hoop - 2.0 / 3.0 * divergence));
             m_system.diagonal(id).row(2) -=
-                flat * (m_gas.gamma - 1.0)
-                * Eigen::RowVector4d(0.5 * s.velocity.squaredNorm(), -s.velocity.x(), -s.velocity.y(), 1.0);
+                flat * (m_gas.gamma - 1.0) * slope.transpose();
         }
         m_system.diagonal(id) += inverseStep[c] / m_currentCfl * one;
         imbalance += change[c][0] * change[c][0];
@@ -837,28 +890,28 @@ void CompressibleSolver::iterate()
         // Three time levels (Ferziger & Peric, ch. 6), or implicit Euler in the first step.
         const bool           second  = m_before.size() > 1;
         const double         inertia = (second ? 1.5 : 1.0) * m_mesh.cell(CellId{id}).volume / m_timeStep;
-        const Gas::Conserved earlier =
-            second ? Gas::Conserved((2.0 * m_before[0][c] - 0.5 * m_before[1][c]) / 1.5) : m_before[0][c];
+        const Conserved earlier =
+            second ? Conserved((2.0 * m_before[0][c] - 0.5 * m_before[1][c]) / 1.5) : m_before[0][c];
         change[c] -= inertia * (m_gas.conserved(m_state[c]) - earlier);
         m_system.diagonal(id) += inertia * one;
         const double sound = m_gas.soundSpeed(m_state[c]);
-        inTime += change[c][0] * change[c][0] + change[c].segment<2>(1).squaredNorm() / (sound * sound)
-                  + std::pow(change[c][3] / (sound * sound), 2);
+        inTime += change[c][0] * change[c][0] + change[c].template segment<Dim>(1).squaredNorm() / (sound * sound)
+                  + std::pow(change[c][Dim + 1] / (sound * sound), 2);
     }
 
-    const std::vector<Gas::Conserved> step = m_system.solve(change, LINEAR_REDUCTION, LINEAR_STEPS);
+    const std::vector<Conserved> step = m_system.solve(change, LINEAR_REDUCTION, LINEAR_STEPS);
     double                            least = 1.0;
     for (std::size_t c = 0; c < cells; ++c)
     {
-        const Gas::Conserved u = m_gas.conserved(m_state[c]);
+        const Conserved u = m_gas.conserved(m_state[c]);
         const double inside    = m_state[c].pressure / (m_gas.gamma - 1.0);
         const double heat      = std::abs((m_gas.gamma - 1.0)
-                                          * (step[c][3] - m_state[c].velocity.dot(step[c].segment<2>(1))
+                                          * (step[c][Dim + 1] - m_state[c].velocity.dot(step[c].template segment<Dim>(1))
                                              + 0.5 * m_state[c].velocity.squaredNorm() * step[c][0]))
                             / (m_gas.gamma - 1.0);
         double share = std::min({1.0, LARGEST_CHANGE * u[0] / std::max(std::abs(step[c][0]), 1e-300),
                                  LARGEST_CHANGE * inside / std::max(heat, 1e-300)});
-        Gas::State next = m_gas.state(u + share * step[c]);
+        State next = m_gas.state(u + share * step[c]);
         for (int k = 0; k < 20 && !(next.pressure > 0.1 * m_state[c].pressure && next.temperature > 0.0);
              ++k)
         {
@@ -893,26 +946,28 @@ void CompressibleSolver::iterate()
     m_residual = m_firstChange > 0.0 ? imbalance / m_firstChange : 0.0;
 }
 
-Eigen::Vector2d CompressibleSolver::wallFriction(FaceId face) const
+template <int Dim>
+auto CompressibleSolverIn<Dim>::wallFriction(FaceId face) const -> Vector
 {
     const int f = toInt(face);
     if (f < m_mesh.numInteriorFaces() || !isStickyWall(f))
-        return Eigen::Vector2d::Zero();
+        return Vector::Zero();
     const double area = m_geometry[at(f)].area.norm();
     if (!(area > 0.0))
-        return Eigen::Vector2d::Zero();
-    const Eigen::Vector2d stress = viscousFlux(f).segment<2>(1) / area, n = normal(f);
+        return Vector::Zero();
+    const Vector stress = viscousFlux(f).template segment<Dim>(1) / area, n = normal(f);
     return -(stress - stress.dot(n) * n);
 }
 
-double CompressibleSolver::largestYPlus() const
+template <int Dim>
+double CompressibleSolverIn<Dim>::largestYPlus() const
 {
     double most = 0.0;
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
     {
         if (!isStickyWall(f))
             continue;
-        const MeshFace& face    = m_mesh.face(FaceId{f});
+        const Face& face    = m_mesh.face(FaceId{f});
         const double    density = m_gas.density(m_state[at(toInt(face.owner))]);
         const double    away    = (face.centre - m_mesh.cell(face.owner).centre).dot(face.normal);
         most = std::max(most, away * std::sqrt(wallFriction(FaceId{f}).norm() * density)
@@ -921,13 +976,15 @@ double CompressibleSolver::largestYPlus() const
     return most;
 }
 
-bool CompressibleSolver::isOpen(const std::string& patch) const
+template <int Dim>
+bool CompressibleSolverIn<Dim>::isOpen(const std::string& patch) const
 {
     const std::vector<FaceId>& faces = m_mesh.patchFaces(patch);
     return !faces.empty() && ::isOpen(m_side[at(toInt(faces.front()))].type);
 }
 
-double CompressibleSolver::massFlowOut(const std::string& patch) const
+template <int Dim>
+double CompressibleSolverIn<Dim>::massFlowOut(const std::string& patch) const
 {
     double sum = 0.0;
     for (FaceId f : m_mesh.patchFaces(patch))
@@ -936,31 +993,33 @@ double CompressibleSolver::massFlowOut(const std::string& patch) const
     return m_axisymmetric ? TURN * sum : sum;
 }
 
-std::vector<WallForce> CompressibleSolver::wallForces() const
+template <int Dim>
+std::vector<WallForceIn<Dim>> CompressibleSolverIn<Dim>::wallForces() const
 {
-    std::vector<WallForce> forces;
+    std::vector<WallForceIn<Dim>> forces;
     for (int p = 0; p < m_mesh.numPatches(); ++p)
     {
         const std::vector<FaceId>& faces = m_mesh.patchFaces(p);
         if (faces.empty() || m_side[at(toInt(faces.front()))].type != BoundaryType::WALL)
             continue;
-        WallForce force;
+        WallForceIn<Dim> force;
         force.wall = m_mesh.patchName(p);
         for (FaceId f : faces)
         {
             const int k = toInt(f);
             force.pressure += (atFace(m_mesh.face(f).owner, k).pressure - m_reference) * m_geometry[at(k)].area;
-            force.viscous -= viscousFlux(k).segment<2>(1);
+            force.viscous -= viscousFlux(k).template segment<Dim>(1);
         }
         if (m_axisymmetric)
-            for (Eigen::Vector2d* part : {&force.pressure, &force.viscous})
-                *part = {TURN * part->x(), 0.0};  // across the axis it cancels
+            for (Vector* part : {&force.pressure, &force.viscous})
+                *part = TURN * part->x() * Vector::UnitX();  // across the axis it cancels
         forces.push_back(force);
     }
     return forces;
 }
 
-std::vector<WallHeat> CompressibleSolver::wallHeat() const
+template <int Dim>
+std::vector<WallHeat> CompressibleSolverIn<Dim>::wallHeat() const
 {
     std::vector<WallHeat> result;
     bool                  any = false;
@@ -973,10 +1032,13 @@ std::vector<WallHeat> CompressibleSolver::wallHeat() const
         any              = any || side.hasTemperature || std::abs(side.heatFlux) > 0.0;
         WallHeat wall{m_mesh.patchName(p), 0.0};
         for (FaceId f : faces)
-            wall.heat += viscousFlux(toInt(f))[3];  // the gas sticks to the wall, so friction does no work
+            wall.heat += viscousFlux(toInt(f))[Dim + 1];  // the gas sticks to the wall, so friction does no work
         if (m_axisymmetric)
             wall.heat *= TURN;
         result.push_back(wall);
     }
     return any ? result : std::vector<WallHeat>{};
 }
+
+template class CompressibleSolverIn<2>;
+template class CompressibleSolverIn<3>;

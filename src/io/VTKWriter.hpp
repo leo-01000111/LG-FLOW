@@ -93,12 +93,13 @@ public:
                const UnstructuredField<double>*            energyField = nullptr,
                const std::map<std::string, UnstructuredField<double>>& more = {});
 
-    /** @brief The same for a 3D mesh. */
+    /** @brief The same for a 3D mesh, for tetrahedra, pyramids, prisms and hexahedra. */
     void write(const std::string& filename, const VolumeMesh& mesh,
                const UnstructuredField<double, VolumeMesh>&          pressureField,
                const UnstructuredField<Eigen::Vector3d, VolumeMesh>& velocityField,
                const UnstructuredField<double, VolumeMesh>* temperatureField = nullptr,
-               const UnstructuredField<double, VolumeMesh>* energyField = nullptr);
+               const UnstructuredField<double, VolumeMesh>* energyField = nullptr,
+               const std::map<std::string, UnstructuredField<double, VolumeMesh>>& more = {});
 
 private:
     VtkFormat m_format{VtkFormat::ASCII};  ///< Structured-mesh encoding

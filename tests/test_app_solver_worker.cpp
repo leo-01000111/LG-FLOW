@@ -236,6 +236,33 @@ TEST(SolverWorker, Run_TurbulentCube_SendsEddyViscosityAndYPlus)
     EXPECT_GT(last.yPlus, 0.0);
 }
 
+TEST(SolverWorker, Run_GasInABox_SendsMachDensityAndMassFlow)
+{
+    RunRequest r = smallCavity(20);
+    r.config.set("mesh.dimensions", 3);
+    r.config.set<std::string>("solver.compressible", "true");
+    for (const char* n : {"mesh.Nx", "mesh.Ny", "mesh.Nz"})
+        r.config.set(n, 5);
+    for (const char* side : {"top", "bottom", "back", "front"})
+        r.config.set<std::string>(std::string("bc.") + side + ".type", "SYMMETRY");
+    r.config.set<std::string>("bc.left.type", "PRESSURE_INLET");
+    r.config.set("bc.left.pressure", 1.1e5);
+    r.config.set<std::string>("bc.right.type", "OUTLET");
+    r.config.set("bc.right.pressure", 1e5);
+    const Result result = runOnThread(r);
+    ASSERT_NE(result.outcome, RunOutcome::FAILED) << result.message.toStdString();
+    const FlowSnapshot& last = *result.snapshots.back();
+    ASSERT_TRUE(last.volume);
+    ASSERT_EQ(last.volume->mach.size(), 125u);
+    ASSERT_EQ(last.volume->density.size(), 125u);
+    // Without losses (1.1)^(1/3.5) = 1 + 0.2 M^2, so M = 0.371.
+    EXPECT_NEAR(last.volume->mach[62], 0.371, 0.01);
+    EXPECT_NEAR(last.volume->density[62], last.volume->pressure[62] / (287.05 * last.volume->temperature[62]), 1e-9);
+    EXPECT_TRUE(last.massFlow);
+    ASSERT_EQ(last.inflow.size(), 2u);
+    EXPECT_GT(last.inflow[0].second, 0.0);
+}
+
 TEST(SolverWorker, Run_HeatedCube_SendsTemperatureAndHeat)
 {
     RunRequest r = smallCavity(20);

@@ -746,6 +746,27 @@ TEST(CaseDocument, BlockingProblems_MeshThatRefinesItself_OnlyInSteadyPlaneFlow)
     EXPECT_TRUE(document.blockingProblems().empty());
 }
 
+TEST(CaseDocument, IsVisible_GasIn3D_ShowsWhatTheCompressibleSolverReads)
+{
+    CaseDocument document;
+    document.load(QString(LGFLOW_SOURCE_DIR) + "/cases/sphere/case_mach2.cfg");
+    ASSERT_TRUE(document.isCompressible());
+    ASSERT_TRUE(document.is3D());
+    const auto shown = [&](const char* key) {
+        const Setting* setting = document.find(key);
+        return setting && document.isVisible(*setting);
+    };
+    for (const char* key : {"solver.compressible", "gas.gamma", "solver.cfl", "bc.inlet.temperature",
+                            "bc.inlet.pressure", "bc.inlet.value_z", "bc.outlet.pressure"})
+        EXPECT_TRUE(shown(key)) << key;
+    for (const char* key : {"solver.rho", "solver.nu", "solver.alpha_u", "mesh.axis", "mesh.adapt", "heat.enabled"})
+        EXPECT_FALSE(shown(key)) << key;
+    EXPECT_TRUE(document.blockingProblems().empty());
+    document.setValue("solver.compressible", "false");
+    EXPECT_TRUE(shown("solver.compressible"));
+    EXPECT_TRUE(shown("solver.rho"));
+}
+
 TEST(CaseDocument, IsVisible_Gas_ShowsWhatTheCompressibleSolverReads)
 {
     CaseDocument document;

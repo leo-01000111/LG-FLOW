@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <map>
 #include <numbers>
 #include <random>
 #include <string>
@@ -53,7 +54,46 @@ UnstructuredMesh between(int nx, int ny, double length, const std::function<doub
     return mesh;
 }
 
-int solve(CompressibleSolver& solver, int most)
+/// Hexahedra on a grid of nx x ny x nz cells, with corners at `place` of three numbers from 0 to 1.
+VolumeMesh block(int nx, int ny, int nz, const std::function<Eigen::Vector3d(double, double, double)>& place)
+{
+    VolumeMesh mesh;
+    const auto id = [&](int i, int j, int k) { return NodeId{(k * (ny + 1) + j) * (nx + 1) + i}; };
+    for (int k = 0; k <= nz; ++k)
+        for (int j = 0; j <= ny; ++j)
+            for (int i = 0; i <= nx; ++i)
+                mesh.addNode(place(static_cast<double>(i) / nx, static_cast<double>(j) / ny,
+                                   static_cast<double>(k) / nz));
+    const std::array<int, 6> sides{mesh.addPatch("left"), mesh.addPatch("right"), mesh.addPatch("bottom"),
+                                   mesh.addPatch("top"),  mesh.addPatch("back"),  mesh.addPatch("front")};
+    std::map<VolumeMesh::FaceKey, int> patches;
+    for (int k = 0; k < nz; ++k)
+        for (int j = 0; j < ny; ++j)
+            for (int i = 0; i < nx; ++i)
+            {
+                const std::array n{id(i, j, k),         id(i + 1, j, k),         id(i + 1, j + 1, k),
+                                   id(i, j + 1, k),     id(i, j, k + 1),         id(i + 1, j, k + 1),
+                                   id(i + 1, j + 1, k + 1), id(i, j + 1, k + 1)};
+                mesh.addCell(n);
+                const auto side = [&](bool there, int patch, int a, int b, int c, int d) {
+                    if (there)
+                        patches[VolumeMesh::keyOf(std::array{n[static_cast<std::size_t>(a)], n[static_cast<std::size_t>(b)],
+                                                             n[static_cast<std::size_t>(c)], n[static_cast<std::size_t>(d)]})] =
+                            sides[static_cast<std::size_t>(patch)];
+                };
+                side(i == 0, 0, 0, 3, 7, 4);
+                side(i == nx - 1, 1, 1, 2, 6, 5);
+                side(j == 0, 2, 0, 1, 5, 4);
+                side(j == ny - 1, 3, 3, 2, 6, 7);
+                side(k == 0, 4, 0, 1, 2, 3);
+                side(k == nz - 1, 5, 4, 5, 6, 7);
+            }
+    mesh.buildConnectivity(patches);
+    return mesh;
+}
+
+template <int Dim>
+int solve(CompressibleSolverIn<Dim>& solver, int most)
 {
     int k = 0;
     for (; k < most && !solver.isConverged(); ++k)
@@ -109,6 +149,25 @@ TEST(Gas, FluxJacobian_AnyState_IsTheDerivativeOfTheFlux)
         low[k] -= h;
         const Gas::Conserved slope =
             (gas.flux(gas.state(high), n) - gas.flux(gas.state(low), n)) / (2.0 * h);
+        EXPECT_NEAR((slope - a.col(k)).norm(), 0.0, 1e-5 * (1.0 + a.col(k).norm()));
+    }
+}
+
+TEST(Gas, FluxJacobian_AnyStateIn3D_IsTheDerivativeOfTheFlux)
+{
+    using Gas3 = GasIn<3>;
+    const Gas3            gas;
+    const Gas3::State     s{9e4, {120.0, -310.0, 75.0}, 280.0};
+    const Eigen::Vector3d n = Eigen::Vector3d(0.6, 0.8, -0.5).normalized();
+    const Gas3::Conserved u = gas.conserved(s);
+    const Gas3::Jacobian  a = gas.fluxJacobian(s, n);
+    for (int k = 0; k < 5; ++k)
+    {
+        const double    h    = 1e-5 * std::abs(u[k]);
+        Gas3::Conserved high = u, low = u;
+        high[k] += h;
+        low[k] -= h;
+        const Gas3::Conserved slope = (gas.flux(gas.state(high), n) - gas.flux(gas.state(low), n)) / (2.0 * h);
         EXPECT_NEAR((slope - a.col(k)).norm(), 0.0, 1e-5 * (1.0 + a.col(k).norm()));
     }
 }
@@ -544,4 +603,122 @@ TEST(CompressibleSolver, Construct_BadTimeSettings_Throws)
     c.set("solver.dt", 1e-5);
     c.set("mesh.adapt", std::string("true"));
     EXPECT_THROW(CompressibleSolver{c}, std::invalid_argument);
+}
+
+TEST(VolumeCompressibleSolver, Iterate_TurnedSliceOfA2DFlow_IsThatFlow)
+{
+    // A channel with a bump and a warm wall, in 2D and as a slice of some depth turned in space.
+    constexpr int    NX = 24, NY = 12, NZ = 3;
+    constexpr double LENGTH = 0.02, HEIGHT = 0.004, DEPTH = 0.003;
+    const auto       low = [](double x) { return 0.1 * HEIGHT * std::pow(std::sin(std::numbers::pi * x / LENGTH), 2); };
+    for (const bool turbulent : {false, true})
+    {
+        // The limiter treats each component of the velocity alone, so with it only a swap of the axes
+        // leaves the flow the same.
+        const Eigen::Matrix3d turn =
+            turbulent ? Eigen::Matrix3d{{0.0, 0.0, 1.0}, {1.0, 0.0, 0.0}, {0.0, 1.0, 0.0}}
+                      : Eigen::AngleAxisd(0.7, Eigen::Vector3d(1.0, 2.0, -0.5).normalized()).toRotationMatrix();
+        Config c;
+        c.set("gas.viscosity", turbulent ? 1.8e-5 : 1e-3);
+        c.set("solver.tolerance", 1e-9);
+        c.set("solver.convection_scheme", std::string(turbulent ? "linear_upwind" : "upwind"));
+        c.set("solver.turbulence", std::string(turbulent ? "SST" : "laminar"));
+        c.set("bc.left.type", std::string("PRESSURE_INLET"));
+        c.set("bc.left.pressure", 1.2e5);
+        c.set("bc.left.temperature", 300.0);
+        c.set("bc.right.type", std::string("OUTLET"));
+        c.set("bc.right.pressure", 1e5);
+        c.set("bc.bottom.type", std::string("WALL"));
+        c.set("bc.bottom.temperature", 350.0);
+        c.set("bc.top.type", std::string("WALL"));
+        c.set("bc.back.type", std::string("SYMMETRY"));
+        c.set("bc.front.type", std::string("SYMMETRY"));
+        CompressibleSolver flat(c);
+        flat.initialize(between(NX, NY, LENGTH, low, [](double) { return HEIGHT; }));
+        VolumeCompressibleSolver slice(c);
+        slice.initialize(block(NX, NY, NZ, [&](double u, double v, double w) -> Eigen::Vector3d {
+            const double x = LENGTH * u;
+            return turn * Eigen::Vector3d(x, low(x) + (HEIGHT - low(x)) * v, DEPTH * w);
+        }));
+        const int first = solve(flat, 1500), second = solve(slice, 1500);
+        double    worst = 0.0;
+        for (int k = 0; k < NZ; ++k)
+            for (int cell = 0; cell < NX * NY; ++cell)
+            {
+                const Gas::State&      a = flat.state(CellId{cell});
+                const GasIn<3>::State& b = slice.state(CellId{k * NX * NY + cell});
+                const Eigen::Vector3d  v = turn.transpose() * b.velocity;
+                worst = std::max({worst, std::abs(b.pressure / a.pressure - 1.0), std::abs(b.temperature / a.temperature - 1.0),
+                                  (v - Eigen::Vector3d(a.velocity.x(), a.velocity.y(), 0.0)).norm() / 340.0});
+            }
+        std::printf("slice: %d and %d steps, residuals %.1e and %.1e, largest difference %.1e, mass %.6f and %.6f\n", first,
+                    second, flat.residual(), slice.residual(), worst, flat.massFlowOut("right"),
+                    slice.massFlowOut("right") / DEPTH);
+        // The neighbours across the depth change the weights in the gradients, so with second order the
+        // two flows differ by a part of the error of the mesh. It shrinks on finer ones.
+        const double tolerance = turbulent ? 1e-2 : 1e-3;
+        EXPECT_LT(worst, 2.0 * tolerance);
+        EXPECT_NEAR(slice.massFlowOut("right") / DEPTH, flat.massFlowOut("right"), 1e-3 * flat.massFlowOut("right"));
+        const auto forces = flat.wallForces();
+        const auto turned = slice.wallForces();
+        ASSERT_EQ(turned.size(), forces.size());
+        for (std::size_t w = 0; w < forces.size(); ++w)
+        {
+            const Eigen::Vector3d pressure = turn.transpose() * turned[w].pressure / DEPTH;
+            const Eigen::Vector3d friction = turn.transpose() * turned[w].viscous / DEPTH;
+            EXPECT_NEAR((pressure.head<2>() - forces[w].pressure).norm(), 0.0, tolerance * forces[w].pressure.norm());
+            EXPECT_NEAR((friction.head<2>() - forces[w].viscous).norm(), 0.0, tolerance * forces[w].viscous.norm());
+        }
+        ASSERT_EQ(slice.wallHeat().size(), flat.wallHeat().size());
+        EXPECT_NEAR(slice.wallHeat()[0].heat / DEPTH, flat.wallHeat()[0].heat, tolerance * std::abs(flat.wallHeat()[0].heat));
+    }
+}
+
+TEST(VolumeCompressibleSolver, Iterate_QuarterOfARoundNozzle_PassesTheIsentropicMassFlow)
+{
+    // The nozzle of above. The square of the cells becomes a quarter of a circle.
+    constexpr double P0 = 2e5, T0 = 300.0, THROAT = 0.05;
+    Config           c;
+    c.set("gas.viscosity", 0.0);
+    c.set("solver.tolerance", 5e-5);  // the flat cell in the corner of the circle settles slowly
+    c.set("bc.left.type", std::string("PRESSURE_INLET"));
+    c.set("bc.left.pressure", P0);
+    c.set("bc.left.temperature", T0);
+    c.set("bc.right.type", std::string("OUTLET"));
+    c.set("bc.right.pressure", 0.1 * P0);
+    c.set("bc.top.type", std::string("WALL"));
+    c.set("bc.front.type", std::string("WALL"));
+    c.set("bc.bottom.type", std::string("SYMMETRY"));
+    c.set("bc.back.type", std::string("SYMMETRY"));
+    VolumeCompressibleSolver solver(c);
+    solver.initialize(block(50, 8, 8, [&](double x, double u, double v) {
+        const double radius = THROAT * (1.0 + 0.3 * std::pow(std::sin(std::numbers::pi * (x - 0.5)), 2));
+        return Eigen::Vector3d(x, radius * u * std::sqrt(1.0 - 0.5 * v * v), radius * v * std::sqrt(1.0 - 0.5 * u * u));
+    }));
+    double inlet = 0.0;  // the corners lie on the circle, so the cells cover a little less
+    for (FaceId f : solver.mesh().patchFaces("left"))
+        inlet += solver.mesh().face(f).area;
+    const double throat = inlet / (1.3 * 1.3);
+    const int    steps  = solve(solver, 500);
+    const double ideal  = throat * P0 * std::sqrt(1.4 / (287.05 * T0)) * std::pow(1.2, -3.0);
+    std::printf("round nozzle in 3D: %d steps, residual %.1e, out %.5f, ideal %.5f\n", steps, solver.residual(),
+                solver.massFlowOut("right"), ideal);
+    EXPECT_TRUE(solver.isConverged());
+    EXPECT_NEAR(solver.massFlowOut("right"), ideal, 0.015 * ideal);
+    EXPECT_NEAR(solver.massFlowOut("left"), -solver.massFlowOut("right"), 1e-4 * ideal);
+}
+
+TEST(VolumeCompressibleSolver, Construct_SettingsFor2DOnly_Throws)
+{
+    Config c;
+    c.set("solver.compressible", std::string("true"));
+    c.set("mesh.dimensions", 3);
+    EXPECT_TRUE(VolumeCompressibleSolver::isNeeded(c));
+    EXPECT_FALSE(CompressibleSolver::isNeeded(c));
+    EXPECT_NO_THROW(VolumeCompressibleSolver{c});
+    c.set("mesh.adapt", std::string("true"));
+    EXPECT_THROW(VolumeCompressibleSolver{c}, std::invalid_argument);
+    c.set("mesh.adapt", std::string("false"));
+    c.set("mesh.axis", std::string("x"));
+    EXPECT_THROW(VolumeCompressibleSolver{c}, std::invalid_argument);
 }

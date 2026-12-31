@@ -14,7 +14,7 @@ The structured-grid solver is the main code path. It has unit tests, a
 manufactured-solution order test, and validation against Ghia et al. (1982) and
 plane Poiseuille flow. A second solver runs on unstructured meshes of triangles and
 quadrilaterals and is checked against the DFG cylinder benchmark. It also has heat and turbulence, in
-2D and 3D. A third one is for compressible flow in 2D, with shocks.
+2D and 3D. A third one is for compressible flow in 2D and 3D, with shocks.
 
 ## Dependencies
 
@@ -350,7 +350,7 @@ around. There is no swirl, and it does not work together with a rotor or a solid
 ### Compressible flow
 
 With `solver.compressible = true` the fluid is an ideal gas whose density follows the pressure and the
-temperature, in 2D or around an axis, steady or in time. It covers speeds from about Mach 0.1 to well past the
+temperature, in 2D, around an axis or in 3D, steady or in time. It covers speeds from about Mach 0.1 to well past the
 speed of sound, with shocks. The solver is density-based: mass, momentum and energy are solved together,
 with HLLC fluxes and implicit steps.
 
@@ -359,7 +359,10 @@ an `OUTLET`, and `bc.<patch>.temperature` [K] belongs to inlets and is 293.15 by
 the pressure only counts for gas that comes in faster than sound. A wall is insulated unless it has a
 `bc.<patch>.temperature` or a `bc.<patch>.heat_flux` [W/m²] into the gas; `bc.<patch>.thermal` chooses, as in the
 table for heat. `lgflow` then writes `heat.csv`. Turbulence is `laminar` or `SST`.
-`solver.rho` and `solver.nu` have no effect. There are no rotors, solids or inlet profiles.
+`solver.rho` and `solver.nu` have no effect. There are no rotors, fans, solids or inlet profiles.
+
+In 3D the mesh comes from the same places as for slow flow: a box, a Gmsh file, an STL file or thin walls. The cells
+should be about as deep as wide where a shock stands in front of a body, or it may not come to rest.
 
 | Key | Default | Description |
 |---|---|---|
@@ -1074,6 +1077,22 @@ which gives 0.0483 N/m:
 | 50 | 2 mm | 0.0492 | 1.9 % |
 | 50 | 0.5 mm | 0.0490 | 1.4 % |
 
+### Sphere at Mach 2, 3D
+
+Air without friction on the front half of a sphere, a quarter of it, on hexahedra. CTest `BluntSphere`,
+slow, runs the middle mesh. The pressure at the nose is over that of the free stream, and behind a normal shock it is
+known exactly (Rayleigh's formula in Anderson, *Modern Compressible Flow*). The distance of the shock is from
+[Billig's fit](https://doi.org/10.2514/3.28969) to measurements (1967).
+
+| Cells | Pressure at the nose | Shock distance, radii |
+|---|---|---|
+| 24 x 10 x 10 | 5.30 | 0.350 |
+| 48 x 20 x 20 | 5.50 | 0.350 |
+| 72 x 30 x 30 | 5.58 | 0.350 |
+| reference | 5.640 | 0.321 |
+
+The shock stands 9 % further out than the fit on every mesh, so the cells are not the reason.
+
 ### Thin walls and fans, 3D
 
 A flat delta wing of aspect ratio 1 at 20 degrees, half of it in a box with slip walls, Re = 1e6 on
@@ -1223,6 +1242,7 @@ unstructured solver or the turbulence cases.
 | `cases/heated_cube/case_ra1e5.cfg` | unstructured, 3D | Air in a cube with a warm and a cold side wall, Ra = 10⁵, 32 cells per side |
 | `cases/square_duct/case_sa.cfg` | unstructured, 3D | Turbulent air into a square duct, Re = 40 000, a quarter of it |
 | `cases/sphere/case_re100.cfg` | unstructured, 3D | Flow past a sphere, Re = 100, on the Gmsh mesh `cases/sphere/sphere.msh` |
+| `cases/sphere/case_mach2.cfg` | compressible, 3D | The same mesh in air at Mach 2, without friction |
 | `cases/doughnut/case.cfg` | unstructured, 3D, needs Gmsh | Flow through and around a ring from the STL file `cases/doughnut/doughnut.stl`, Re = 136 |
 | `cases/airfoil/case.cfg` | unstructured | Turbulent flow around a NACA 0012 at Re = 1 million |
 | `cases/cylinder/case_re20.cfg` | unstructured, needs Gmsh | Steady flow around a cylinder in a channel, DFG benchmark 2D-1. Drag 0.01114 N/m on 8 332 triangles, reference 0.01116 |
@@ -1286,7 +1306,7 @@ LG-FLOW/
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
 | Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`), lift and drag over a bump within 2 % (`Bump`) |
-| Compressible flow | 2D and axisymmetric flow of an ideal gas, steady or in time, with k-omega SST. In steady flow also a mesh that refines itself. A shock tube in time matches the exact solution within 1 % (unit test). Shock in a nozzle within 1 % of theory (`NozzleShock`), skin friction of a flat plate within 2 % of the NASA reference (`CompressibleFlatPlate`) |
+| Compressible flow | 2D, axisymmetric and 3D flow of an ideal gas, steady or in time, with k-omega SST. In steady 2D flow also a mesh that refines itself. A shock tube in time matches the exact solution within 1 % (unit test). Shock in a nozzle within 1 % of theory (`NozzleShock`), skin friction of a flat plate within 2 % of the NASA reference (`CompressibleFlatPlate`) |
 | Three dimensions | Laminar flow, heat and turbulence on tetrahedra, pyramids, prisms and hexahedra. Boxes and mesh files, in `lgflow` and the desktop app. Drag of a sphere within 1.6 % (`Sphere` runs a coarser mesh). Cube with a moving lid within 2.5 % of published values (`CubeCavity`), heated cube within 0.4 % (`HeatedCube`), friction in a turbulent square duct within 2 % with SA and 4 % with SST (`SquareDuct`), lift and drag of NASA's 3D bump within 3 % (`Bump3D` runs a coarser mesh) |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 

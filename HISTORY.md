@@ -2132,3 +2132,24 @@ Rules:
   - It works on the waves across the outlet, so sound that arrives at a slant is partly reflected.
 - Validation:
   - A pulse of 100 Pa comes back with 95 Pa from a held pressure and with 1.5 Pa from an open outlet.
+
+## 2026-12-31 (Europe/Warsaw) - Compressible flow in 3D
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `Gas`, `BlockSystem` and `CompressibleSolver` are templates of the number of dimensions now (`GasIn`,
+    `BlockSystemIn`, `CompressibleSolverIn`); the old names stand for 2D, `VolumeCompressibleSolver` for 3D.
+  - `volumeCaseMesh()` makes the 3D mesh of a case for both 3D solvers.
+  - `lgflow` and the app run 3D cases with `solver.compressible = true`; the 3D view shows the Mach number and
+    the density. Example `cases/sphere/case_mach2.cfg`.
+- Notes:
+  - A slice of a 2D flow in 3D is not quite the 2D flow with second order: the neighbours across the depth change the
+    weights in the least-squares gradients. The rms difference of the velocity was 1.2e-3, 7e-4 and 3e-4 of the speed
+    of sound on 24, 48 and 96 cells along a laminar channel.
+  - The limiter treats the components of the velocity one by one, so the result depends a little on the axes.
+  - Blunt sphere on 48 x 10 x 10 cells, 3 to 4 times wider than deep at the nose: no convergence, with too much
+    heat at the nose. With 24 x 10 x 10 and 48 x 20 x 20 it settles.
+  - `cases/sphere/case_mach2.cfg` does not reach its tolerance with second order: the residual stays at 4e-3.
+- Validation:
+  - `BluntSphere`: nose pressure 5.50 on 19 200 cells (exact 5.640), shock at 0.350 radii (Billig 0.321).
+  - Quarter of a round nozzle: mass flow within 0.02 % of the isentropic one.

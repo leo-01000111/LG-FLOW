@@ -836,8 +836,6 @@ bool CaseDocument::isVisible(const Setting& setting) const
     if (setting.key.startsWith("bc.") && setting.key.endsWith(".sound"))
         return gas && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) == 0
                && parseType(value("bc." + sideOf(setting.key) + ".type")) == BoundaryType::OUTLET;
-    if (setting.key == "solver.compressible")
-        return !is3D();
     if (setting.key.startsWith("gas.") || setting.key == "solver.cfl")
         return gas;
     if (setting.key == "mesh.adapt")
@@ -1576,7 +1574,7 @@ bool CaseDocument::namesShape() const
 
 bool CaseDocument::isCompressible() const
 {
-    return !is3D() && value("solver.compressible").compare("true", Qt::CaseInsensitive) == 0;
+    return value("solver.compressible").compare("true", Qt::CaseInsensitive) == 0;
 }
 
 double CaseDocument::kinematicViscosity() const

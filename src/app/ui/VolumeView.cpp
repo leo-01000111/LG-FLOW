@@ -348,7 +348,8 @@ void VolumeView::paintColourBar(QPainter& painter) const
     painter.drawText(QRect(bar.x() - 8, bar.y() - 26, 60, 18), Qt::AlignLeft | Qt::AlignVCenter,
                      m_field == FieldKind::PRESSURE         ? "Pa"
                      : m_field == FieldKind::TEMPERATURE    ? "K"
-                     : m_field == FieldKind::EDDY_VISCOSITY ? ""
+                     : m_field == FieldKind::EDDY_VISCOSITY || m_field == FieldKind::MACH ? ""
+                     : m_field == FieldKind::DENSITY        ? "kg/m³"
                                                             : "m/s");
 }
 

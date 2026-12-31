@@ -7,27 +7,28 @@
 #include <vector>
 
 /**
- * @brief Linear system of a mesh with four coupled unknowns per cell, one block per pair of cells
+ * @brief Linear system of a mesh with 4 or 5 coupled unknowns per cell, one block per pair of cells
  *        that share a face.
  *
  * Solved by BiCGSTAB with an incomplete block factorisation without fill (ILU(0)). The cells are
  * renumbered from front to back, which makes the factorisation a good one in thin cells at walls.
  * Reference: Saad (2003), Iterative Methods for Sparse Linear Systems, algorithms 7.7 and 10.4.
  */
-class BlockSystem
+template <int Size>
+class BlockSystemIn
 {
 public:
-    using Block   = Eigen::Matrix4d;
-    using Unknown = Eigen::Vector4d;
+    using Block   = Eigen::Matrix<double, Size, Size>;
+    using Unknown = Eigen::Matrix<double, Size, 1>;
 
-    BlockSystem() = default;
+    BlockSystemIn() = default;
 
     /**
      * @brief Looks up which cells are linked.
      * @param cells Number of cells.
      * @param links Owner and neighbour of every face; neighbour −1 at a boundary.
      */
-    BlockSystem(int cells, std::span<const std::array<int, 2>> links);
+    BlockSystemIn(int cells, std::span<const std::array<int, 2>> links);
 
     /** @brief Sets every coefficient to 0. */
     void clear();
@@ -62,3 +63,5 @@ private:
     std::vector<Block> m_value;
     std::vector<Block> m_factor;    ///< With the inverse on the diagonal.
 };
+
+using BlockSystem = BlockSystemIn<4>;

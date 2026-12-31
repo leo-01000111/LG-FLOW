@@ -2,8 +2,7 @@
 
 #include "core/BoundaryCondition.hpp"
 #include "mesh/MeshAdaption.hpp"
-#include "mesh/UnstructuredField.hpp"
-#include "mesh/UnstructuredMesh.hpp"
+#include "mesh/MeshTraits.hpp"
 #include "solver/BlockSystem.hpp"
 #include "solver/FaceGeometry.hpp"
 #include "solver/Gas.hpp"
@@ -21,7 +20,8 @@
 #include <vector>
 
 /**
- * @brief Flow of an ideal gas at any speed above about Mach 0.1, steady or in time, in 2D or around an axis.
+ * @brief Flow of an ideal gas at any speed above about Mach 0.1, steady or in time, in 2D, around an axis
+ *        or in 3D.
  *
  * Cell-centred finite volumes for mass, momentum and energy together (a density-based solver). Each
  * iteration is an implicit step in time with a time step of its own in every cell, and with the
@@ -37,7 +37,7 @@
  *   pressure and the total energy, and the turbulent Prandtl number is 0.9.
  * - The implicit side has the first-order fluxes of Rusanov, and is solved by a BlockSystem.
  *
- * With `mesh.adapt` = true the mesh refines itself (see MeshAdaption).
+ * With `mesh.adapt` = true a 2D mesh refines itself (see MeshAdaption).
  *
  * `solver.time_scheme` = bdf2 follows the flow in time, in steps of `solver.dt` [s], with second-order
  * backward differences (the first step is implicit Euler). Each of these steps is solved with the
@@ -47,7 +47,7 @@
  * Boundary conditions, all pressures absolute [Pa] and temperatures in [K]:
  * - PRESSURE_INLET: `.pressure` and `.temperature` (293.15) are those of the gas at rest; it comes in
  *   at right angles.
- * - INLET: `.value_x`, `.value_y`, `.temperature`, and `.pressure`, which only counts where the gas
+ * - INLET: `.value_x`, `.value_y`, in 3D `.value_z`, `.temperature`, and `.pressure`, which only counts where the gas
  *   comes in faster than sound.
  * - OUTLET: `.pressure`, which only counts where the gas leaves slower than sound. It is held on the face, so
  *   sound is reflected there. With `.sound` = leave a run in time lets it out, and only the mean pressure
@@ -57,15 +57,26 @@
  *
  * Reference: Blazek, Computational Fluid Dynamics (2015), Ch. 4, 5, 6 and 8.
  */
-class CompressibleSolver
+template <int Dim>
+class CompressibleSolverIn
 {
 public:
+    using Mesh   = typename MeshTraits<Dim>::Mesh;
+    using Face   = typename MeshTraits<Dim>::Face;
+    using Cell   = typename MeshTraits<Dim>::Cell;
+    using Vector = typename MeshTraits<Dim>::Vector;
+    using Tensor = typename MeshTraits<Dim>::Tensor;
+    template <typename T>
+    using CellField = typename MeshTraits<Dim>::template Field<T>;
+    using State     = typename GasIn<Dim>::State;
+    using Conserved = typename GasIn<Dim>::Conserved;
+
     /// Relative change of the turbulence in a step of a converged run.
     static constexpr double TURBULENCE_TOLERANCE = 1e-4;
     /// In time, a step is solved once its imbalance fell by this factor.
     static constexpr double STEP_REDUCTION = 1e-3;
 
-    /** @brief True for `solver.compressible` = true.
+    /** @brief True for `solver.compressible` = true in a case of this many dimensions.
      *  @throws std::invalid_argument if it is neither true nor false. */
     [[nodiscard]] static bool isNeeded(const Config& config);
 
@@ -73,7 +84,7 @@ public:
      * @brief Reads the settings; those of the sides in initialize().
      * @throws std::invalid_argument for invalid values.
      */
-    explicit CompressibleSolver(const Config& config);
+    explicit CompressibleSolverIn(const Config& config);
 
     /** @brief Makes or reads the mesh of the case and starts on it. */
     void initialize();
@@ -81,10 +92,10 @@ public:
      * @brief Starts on a mesh from a uniform flow.
      * @throws std::invalid_argument if a side has no condition, or none gives a pressure.
      */
-    void initialize(const UnstructuredMesh& mesh);
+    void initialize(const Mesh& mesh);
 
     /** @brief Sets the flow at the centre of every cell, to start from. After initialize(). */
-    void setState(const std::function<Gas::State(const Eigen::Vector2d&)>& at);
+    void setState(const std::function<State(const Vector&)>& at);
 
     /** @brief One iteration: a step of a steady run, or a part of a time step.
      *  @throws std::runtime_error if the solution is no longer finite. */
@@ -112,30 +123,30 @@ public:
     [[nodiscard]] int adaptions() const { return m_adaption ? m_adaption->count() : 0; }
     [[nodiscard]] int  iteration() const { return m_iteration; }
 
-    [[nodiscard]] const UnstructuredMesh& mesh() const { return m_mesh; }
-    [[nodiscard]] const Gas&              gas() const { return m_gas; }
-    [[nodiscard]] const Gas::State&       state(CellId cell) const;
+    [[nodiscard]] const Mesh& mesh() const { return m_mesh; }
+    [[nodiscard]] const GasIn<Dim>&       gas() const { return m_gas; }
+    [[nodiscard]] const State&       state(CellId cell) const;
     /** @brief State at a point in a cell, on the profile that the scheme uses there. */
-    [[nodiscard]] Gas::State stateAt(CellId cell, const Eigen::Vector2d& position) const;
+    [[nodiscard]] State stateAt(CellId cell, const Vector& position) const;
     /** @brief State at a boundary face. */
-    [[nodiscard]] const Gas::State& boundaryState(FaceId face) const;
+    [[nodiscard]] const State& boundaryState(FaceId face) const;
 
     /** @brief The turbulence model; null in laminar flow. */
-    [[nodiscard]] const TurbulenceModel* turbulence() const { return m_turbulence.get(); }
+    [[nodiscard]] const TurbulenceModelIn<Dim>* turbulence() const { return m_turbulence.get(); }
     /** @brief Friction of the gas on a WALL face, along the wall [Pa]. */
-    [[nodiscard]] Eigen::Vector2d wallFriction(FaceId face) const;
+    [[nodiscard]] Vector wallFriction(FaceId face) const;
     /** @brief Largest y+ of the cells at walls. With turbulence it should be about 1 or less. */
     [[nodiscard]] double largestYPlus() const;
 
     /** @brief The gas can pass this side: an inlet or an outlet. */
     [[nodiscard]] bool isOpen(const std::string& patch) const;
-    /** @brief Mass that leaves through a side [kg/s], per metre of depth without an axis. */
+    /** @brief Mass that leaves through a side [kg/s], in 2D per metre of depth without an axis. */
     [[nodiscard]] double massFlowOut(const std::string& patch) const;
     /** @brief Force of the gas on every wall, as in SimpleSolver. The pressure counts from `.pressure`
      *         of the first outlet, or from 0 without one. */
-    [[nodiscard]] std::vector<WallForce> wallForces() const;
-    /** @brief Heat into the gas through every wall, in the order of wallForces(): [W/m], or [W] around an
-     *         axis. Empty if all of them are insulated. */
+    [[nodiscard]] std::vector<WallForceIn<Dim>> wallForces() const;
+    /** @brief Heat into the gas through every wall, in the order of wallForces(): [W/m], or [W] in 3D and
+     *         around an axis. Empty if all of them are insulated. */
     [[nodiscard]] std::vector<WallHeat> wallHeat() const;
 
 private:
@@ -143,18 +154,21 @@ private:
     struct Side
     {
         BoundaryType          type{BoundaryType::WALL};
-        Gas::State            given;
+        State            given;
         bool                  hasTemperature{false};
         bool                  letsSoundOut{false};
         double                heatFlux{0.0};  ///< Of a wall without a temperature, into the gas [W/m2].
     };
-    /// One value per variable: pressure, velocity in x and y, temperature.
-    using Values = Eigen::Vector4d;
+    /// One value per variable: pressure, velocity, temperature.
+    using Values = Eigen::Matrix<double, Dim + 2, 1>;
+    /// The gradients of the Values, one per row.
+    using Slopes = Eigen::Matrix<double, Dim + 2, Dim>;
 
     /// Prepares everything that belongs to a mesh, with the gas at rest or as it comes in.
-    void setUp(const UnstructuredMesh& mesh);
+    void setUp(const Mesh& mesh);
     /// Refines the mesh where the pressure changes much, and carries the flow over.
-    void adapt();
+    void adapt()
+        requires(Dim == 2);
     /// Looks for the steady flow, for a run in time to start from.
     void settle();
     /// Notes the waves that come in through the outlets which let sound out, after a time step.
@@ -164,45 +178,45 @@ private:
     /// The residuals are below their limits.
     [[nodiscard]] bool isSettled() const;
     void readBoundaries();
-    [[nodiscard]] Gas::State startState() const;
+    [[nodiscard]] State startState() const;
     /// State on a boundary face for a state of the gas next to it.
-    [[nodiscard]] Gas::State onBoundary(int face, const Gas::State& inside) const;
+    [[nodiscard]] State onBoundary(int face, const State& inside) const;
     /// What passes a boundary face, without friction, per area.
-    [[nodiscard]] Gas::Conserved boundaryFlux(int face, const Gas::State& inside) const;
+    [[nodiscard]] Conserved boundaryFlux(int face, const State& inside) const;
     /// The gas sticks to this face.
     [[nodiscard]] bool isStickyWall(int face) const;
     void               computeGradients();
     /// State at the centre of a face, from the cell on one side.
-    [[nodiscard]] Gas::State atFace(CellId cell, int face) const;
+    [[nodiscard]] State atFace(CellId cell, int face) const;
     /// Stress on a face times its area, and with it the power and the heat conducted (last).
-    [[nodiscard]] Gas::Conserved viscousFlux(int face) const;
+    [[nodiscard]] Conserved viscousFlux(int face) const;
     /// One step of the turbulence model with the present flow.
-    void solveTurbulence(const std::vector<Gas::Conserved>& flux);
+    void solveTurbulence(const std::vector<Conserved>& flux);
     /// Eddy viscosity at a face times the density [Pa s].
     [[nodiscard]] double eddyViscosity(int face) const;
     /// Unit normal of a face, away from its owner.
-    [[nodiscard]] Eigen::Vector2d normal(int face) const;
+    [[nodiscard]] Vector normal(int face) const;
 
     Config m_config;
-    Gas    m_gas;
+    GasIn<Dim> m_gas;
     bool   m_axisymmetric{false};
     bool   m_secondOrder{true};
     double m_cfl{100.0};
     double m_tolerance{1e-6};
     double m_reference{0.0};  ///< Pressure level for forces [Pa].
 
-    UnstructuredMesh          m_mesh;
-    std::vector<FaceGeometry> m_geometry;
+    Mesh          m_mesh;
+    std::vector<FaceGeometryIn<Dim>> m_geometry;
     std::vector<Side>         m_side;  ///< Per face; read at boundaries only.
-    std::vector<Gas::State>   m_state;
-    std::vector<Gas::State>   m_onBoundary;  ///< Per face.
+    std::vector<State>   m_state;
+    std::vector<State>   m_onBoundary;  ///< Per face.
 
-    std::optional<LeastSquaresGradient> m_velocityGradient;
-    std::optional<LeastSquaresGradient> m_scalarGradient;
-    std::vector<Eigen::Matrix<double, 4, 2>> m_gradient;  ///< Per cell, of the Values.
+    std::optional<LeastSquaresGradientIn<Dim>> m_velocityGradient;
+    std::optional<LeastSquaresGradientIn<Dim>> m_scalarGradient;
+    std::vector<Slopes> m_gradient;  ///< Per cell, of the Values.
     std::vector<Values>                      m_limiter;   ///< Per cell, 0 to 1.
 
-    std::unique_ptr<TurbulenceModel> m_turbulence;
+    std::unique_ptr<TurbulenceModelIn<Dim>> m_turbulence;
     double                           m_referenceDensity{1.0};  ///< For the turbulence model.
 
     std::optional<MeshAdaption> m_adaption;
@@ -218,9 +232,9 @@ private:
     };
     std::vector<Wave> m_wave;  ///< Per face. Empty if no outlet lets sound out, or before the first step.
     double            m_size{1.0};  ///< Of the domain [m].
-    std::vector<std::vector<Gas::Conserved>> m_before;  ///< Of the last one or two time steps, last first.
+    std::vector<std::vector<Conserved>> m_before;  ///< Of the last one or two time steps, last first.
 
-    BlockSystem m_system;
+    BlockSystemIn<Dim + 2> m_system;
     double      m_residual{1.0};
     double      m_turbulenceResidual{0.0};
     double      m_firstChange{0.0};
@@ -229,3 +243,6 @@ private:
     double      m_currentCfl{0.0};
     int         m_iteration{0};
 };
+
+using CompressibleSolver       = CompressibleSolverIn<2>;
+using VolumeCompressibleSolver = CompressibleSolverIn<3>;

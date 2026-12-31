@@ -9,7 +9,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <map>
 #include <stdexcept>
+#include <string>
+#include <utility>
 
 namespace
 {
@@ -62,8 +65,17 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
             if (heated)
                 temperature[CellId{c}] = result.temperature.at(k);
         }
+        std::map<std::string, UnstructuredField<double, VolumeMesh>> more;
+        for (const auto& [name, values] : {std::pair{"mach", &result.mach}, std::pair{"density", &result.density}})
+            if (!values->empty())
+            {
+                UnstructuredField<double, VolumeMesh> field(mesh, 0.0);
+                for (int c = 0; c < mesh.numCells(); ++c)
+                    field[CellId{c}] = values->at(static_cast<std::size_t>(c));
+                more.emplace(name, std::move(field));
+            }
         writer.write(QDir(folder).filePath("result.vtk").toLocal8Bit().toStdString(), mesh,
-                     pressure, velocity, heated ? &temperature : nullptr);
+                     pressure, velocity, heated ? &temperature : nullptr, nullptr, more);
         writeHistory(folder, residuals);
         writeWallForces(forcesFile(folder), result.forces);
         if (!snapshot.heat.empty())

@@ -1,11 +1,9 @@
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include "io/GmshReader.hpp"
-#include "mesh/BoxMesher.hpp"
+#include "mesh/CaseMesh.hpp"
 #include "mesh/CellOrder.hpp"
 #include "mesh/Sheet.hpp"
-#include "mesh/SheetMesher.hpp"
-#include "mesh/SolidMesher.hpp"
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "sketch/Sketch.hpp"
@@ -240,12 +238,7 @@ void SimpleSolver<Dim>::initialize()
         if (HeatTransfer::hasSolid(m_config) && ShapeMesher::hasShape(m_config))
             throw std::invalid_argument("UnstructuredNavierStokesSolver: a shape that conducts "
                                         "heat only works in 2D");
-        if (Sheet::any(m_config))
-            initialize(inSpatialOrder(sheetMesh(m_config)));
-        else if (ShapeMesher::hasShape(m_config))
-            initialize(inSpatialOrder(SolidMesher::mesh(m_config)));
-        else
-            initialize(boxMesh(m_config));
+        initialize(volumeCaseMesh(m_config));
         return;
     }
     if constexpr (Dim == 2)

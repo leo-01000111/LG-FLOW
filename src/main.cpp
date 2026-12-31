@@ -29,6 +29,15 @@ void reportForces(const std::string& outDir, const std::vector<WallForce>& force
     log.info("Wall forces written to " + outDir + "/forces.csv");
 }
 
+/** @brief The same for forces in 3D. */
+void reportForces(const std::string& outDir, const std::vector<WallForceIn<3>>& forces, const char* unit = "N")
+{
+    for (const WallForceIn<3>& f : forces)
+        Logger::get().info(std::format("Force on the {} wall [{}]: x {:.6g}, y {:.6g}, z {:.6g}", f.wall, unit,
+                                       f.total().x(), f.total().y(), f.total().z()));
+    writeWallForces(outDir + "/forces.csv", forces);
+}
+
 /** @brief Logs the largest y+, with a warning if the cells at the walls do not suit the model. */
 void reportYPlus(double yPlus, bool wallFunctions)
 {
@@ -88,23 +97,25 @@ void runUnstructured(const Config& config)
 }
 
 /** @brief Writes the flow of a gas. @return Largest Mach number. */
-double writeGas(const CompressibleSolver& solver, const std::string& file)
+template <int Dim>
+double writeGas(const CompressibleSolverIn<Dim>& solver, const std::string& file)
 {
-    const UnstructuredMesh&            mesh = solver.mesh();
-    UnstructuredField<double>          pressure(mesh, 0.0), temperature(mesh, 0.0);
-    UnstructuredField<double>          mach(mesh, 0.0), density(mesh, 0.0);
-    UnstructuredField<Eigen::Vector2d> velocity(mesh, Eigen::Vector2d::Zero());
-    double                             fastest = 0.0;
+    using Vector = typename MeshTraits<Dim>::Vector;
+    const auto&                                        mesh = solver.mesh();
+    typename MeshTraits<Dim>::template Field<double>   pressure(mesh, 0.0), temperature(mesh, 0.0);
+    typename MeshTraits<Dim>::template Field<double>   mach(mesh, 0.0), density(mesh, 0.0);
+    typename MeshTraits<Dim>::template Field<Vector>   velocity(mesh, Vector::Zero());
+    double                                             fastest = 0.0;
     for (int c = 0; c < mesh.numCells(); ++c)
     {
-        const CellId      cell{c};
-        const Gas::State& state = solver.state(cell);
-        pressure[cell]          = state.pressure;
-        temperature[cell]       = state.temperature;
-        velocity[cell]          = state.velocity;
-        mach[cell]              = solver.gas().mach(state);
-        density[cell]           = solver.gas().density(state);
-        fastest                 = std::max(fastest, mach[cell]);
+        const CellId cell{c};
+        const auto&  state = solver.state(cell);
+        pressure[cell]     = state.pressure;
+        temperature[cell]  = state.temperature;
+        velocity[cell]     = state.velocity;
+        mach[cell]         = solver.gas().mach(state);
+        density[cell]      = solver.gas().density(state);
+        fastest            = std::max(fastest, mach[cell]);
     }
     VTKWriter().write(file, mesh, pressure, velocity, &temperature,
                       solver.turbulence() ? solver.turbulence()->energy() : nullptr,
@@ -114,7 +125,8 @@ double writeGas(const CompressibleSolver& solver, const std::string& file)
 
 /** @brief Follows the flow of a gas in time, `solver.max_iter` steps. Writes the forces and the mass
  *         flows of every step, and the fields of every `output.vtk_interval`-th. */
-void runGasInTime(CompressibleSolver& solver, const Config& config, const std::string& outDir)
+template <int Dim>
+void runGasInTime(CompressibleSolverIn<Dim>& solver, const Config& config, const std::string& outDir)
 {
     constexpr int REPORT = 100;
     const auto    open   = [&](const std::string& name, const std::string& header) {
@@ -124,11 +136,12 @@ void runGasInTime(CompressibleSolver& solver, const Config& config, const std::s
         file << header << '\n';
         return file;
     };
-    const bool    axis    = config.get<std::string>("mesh.axis", "none") != "none";
+    const bool    whole   = Dim == 3 || config.get<std::string>("mesh.axis", "none") != "none";
     std::ofstream history = open("history.csv", "step,time_s,iterations,residual");
-    std::ofstream forces  = open("forces_history.csv", axis ? "time_s,wall,fx_n,fy_n"
-                                                            : "time_s,wall,fx_n_per_m,fy_n_per_m");
-    std::ofstream flows   = open("flow_history.csv", axis ? "time_s,side,out_kg_per_s"
+    std::ofstream forces  = open("forces_history.csv", Dim == 3 ? "time_s,wall,fx_n,fy_n,fz_n"
+                                                 : whole  ? "time_s,wall,fx_n,fy_n"
+                                                          : "time_s,wall,fx_n_per_m,fy_n_per_m");
+    std::ofstream flows   = open("flow_history.csv", whole ? "time_s,side,out_kg_per_s"
                                                           : "time_s,side,out_kg_per_s_m");
     const int     steps = config.get<int>("solver.max_iter", 1000);
     const int     every = config.get<int>("output.vtk_interval", 100);
@@ -140,8 +153,13 @@ void runGasInTime(CompressibleSolver& solver, const Config& config, const std::s
         const int iterations = solver.advance();
         unfinished += solver.isConverged() ? 0 : 1;
         history << std::format("{},{:.8e},{},{:.3e}\n", k, solver.time(), iterations, solver.residual());
-        for (const WallForce& f : solver.wallForces())
-            forces << std::format("{:.8e},{},{:.8e},{:.8e}\n", solver.time(), f.wall, f.total().x(), f.total().y());
+        for (const WallForceIn<Dim>& f : solver.wallForces())
+        {
+            forces << std::format("{:.8e},{}", solver.time(), f.wall);
+            for (const double part : f.total())
+                forces << std::format(",{:.8e}", part);
+            forces << '\n';
+        }
         for (int p = 0; p < solver.mesh().numPatches(); ++p)
             if (const std::string& side = solver.mesh().patchName(p); solver.isOpen(side))
                 flows << std::format("{:.8e},{},{:.8e}\n", solver.time(), side, solver.massFlowOut(side));
@@ -157,11 +175,12 @@ void runGasInTime(CompressibleSolver& solver, const Config& config, const std::s
 }
 
 /** @brief Runs a case of compressible flow, `solver.compressible` = true. */
+template <int Dim>
 void runCompressible(const Config& config)
 {
-    constexpr int      REPORT = 100;
-    Logger&            log    = Logger::get();
-    CompressibleSolver solver(config);
+    constexpr int             REPORT = 100;
+    Logger&                   log    = Logger::get();
+    CompressibleSolverIn<Dim> solver(config);
     solver.initialize();
 
     const std::string outDir = config.get<std::string>("output.dir", "output");
@@ -188,27 +207,27 @@ void runCompressible(const Config& config)
             log.warn(std::format("Stopped at solver.max_iter = {} before converging", maxIter));
     }
 
-    const UnstructuredMesh& mesh    = solver.mesh();
-    const double            fastest = writeGas(solver, outDir + "/result.vtk");
+    const auto&  mesh    = solver.mesh();
+    const double fastest = writeGas(solver, outDir + "/result.vtk");
     log.info("VTK output written to " + outDir + "/result.vtk");
     log.info(std::format("Largest Mach number: {:.4g}", fastest));
 
-    const bool axis = config.get<std::string>("mesh.axis", "none") != "none";
-    double     sum = 0.0;
+    const bool whole = Dim == 3 || config.get<std::string>("mesh.axis", "none") != "none";
+    double     sum   = 0.0;
     for (int p = 0; p < mesh.numPatches(); ++p)
         if (const double flow = solver.massFlowOut(mesh.patchName(p)); flow != 0.0)
         {
             log.info(std::format("Mass flow out through {} [{}]: {:.6g}", mesh.patchName(p),
-                                 axis ? "kg/s" : "kg/(s m)", flow));
+                                 whole ? "kg/s" : "kg/(s m)", flow));
             sum += flow;
         }
     log.info(std::format("Sum of the mass flows: {:.3g}", sum));
-    reportForces(outDir, solver.wallForces(), axis ? "N" : "N/m");
+    reportForces(outDir, solver.wallForces(), whole ? "N" : "N/m");
     if (const std::vector<WallHeat> heat = solver.wallHeat(); !heat.empty())
     {
         for (const WallHeat& w : heat)
-            log.info(std::format("Heat from the {} wall [{}]: {:.6g}", w.wall, axis ? "W" : "W/m", w.heat));
-        writeWallHeat(outDir + "/heat.csv", heat, axis ? 3 : 2);
+            log.info(std::format("Heat from the {} wall [{}]: {:.6g}", w.wall, whole ? "W" : "W/m", w.heat));
+        writeWallHeat(outDir + "/heat.csv", heat, whole ? 3 : 2);
     }
     if (solver.turbulence())
         reportYPlus(solver.largestYPlus(), false);
@@ -225,11 +244,7 @@ void runVolume(const Config& config)
     const HeatTransferIn<3>* heat = solver.heat();
     VTKWriter().write(outDir + "/result.vtk", solver.mesh(), solver.pressure(), solver.velocity(),
                       heat ? &heat->temperature() : nullptr);
-    const std::vector<WallForceIn<3>> forces = solver.wallForces();
-    for (const WallForceIn<3>& f : forces)
-        Logger::get().info(std::format("Force on the {} wall [N]: x {:.6g}, y {:.6g}, z {:.6g}",
-                                       f.wall, f.total().x(), f.total().y(), f.total().z()));
-    writeWallForces(outDir + "/forces.csv", forces);
+    reportForces(outDir, solver.wallForces());
     for (const FanResult& fan : solver.fans())
         Logger::get().info(std::format("Fan {}: {:.5g} m3/s through {:.5g} m2, rise {:.5g} Pa, thrust {:.5g} N, power "
                                        "{:.5g} W",
@@ -318,7 +333,12 @@ int main(int argc, char* argv[])
 
         if (CompressibleSolver::isNeeded(config))
         {
-            runCompressible(config);
+            runCompressible<2>(config);
+            return 0;
+        }
+        if (VolumeCompressibleSolver::isNeeded(config))
+        {
+            runCompressible<3>(config);
             return 0;
         }
         if (VolumeNavierStokesSolver::isNeeded(config))

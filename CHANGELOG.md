@@ -13,6 +13,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.11.0.
 - A solid from an STL file and thin walls or fans in the same box.
 - Compressible flow in time (`solver.time_scheme = bdf2`), laminar or with k-omega SST, in `lgflow` and in the app.
   `solver.steady_start` begins with the steady flow. An outlet can let sound out (`bc.NAME.sound = leave`).
+- Compressible flow in 3D, on boxes, Gmsh meshes, STL solids and thin walls, in `lgflow` and in the app.
+  `cases/sphere/case_mach2.cfg` is an example.
 - Heat through walls in compressible flow: a wall can have a temperature or a heat flux, also in the app, which
   shows the heat of every wall under Forces.
 

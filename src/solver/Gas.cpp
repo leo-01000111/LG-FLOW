@@ -4,9 +4,10 @@
 #include <cmath>
 #include <stdexcept>
 
-Gas Gas::read(const Config& config)
+template <int Dim>
+GasIn<Dim> GasIn<Dim>::read(const Config& config)
 {
-    Gas gas;
+    GasIn gas;
     gas.gamma     = config.get<double>("gas.gamma", gas.gamma);
     gas.constant  = config.get<double>("gas.constant", gas.constant);
     gas.viscosity = config.get<double>("gas.viscosity", gas.viscosity);
@@ -22,69 +23,78 @@ Gas Gas::read(const Config& config)
     return gas;
 }
 
-double Gas::soundSpeed(const State& s) const
+template <int Dim>
+double GasIn<Dim>::soundSpeed(const State& s) const
 {
     return std::sqrt(gamma * constant * s.temperature);
 }
 
-double Gas::totalTemperature(const State& s) const
+template <int Dim>
+double GasIn<Dim>::totalTemperature(const State& s) const
 {
     return s.temperature + 0.5 * s.velocity.squaredNorm() / heatCapacity();
 }
 
-double Gas::totalPressure(const State& s) const
+template <int Dim>
+double GasIn<Dim>::totalPressure(const State& s) const
 {
     return s.pressure
            * std::pow(totalTemperature(s) / s.temperature, gamma / (gamma - 1.0));
 }
 
-Gas::Conserved Gas::conserved(const State& s) const
+template <int Dim>
+auto GasIn<Dim>::conserved(const State& s) const -> Conserved
 {
     const double rho = density(s);
-    return {rho, rho * s.velocity.x(), rho * s.velocity.y(),
-            s.pressure / (gamma - 1.0) + 0.5 * rho * s.velocity.squaredNorm()};
+    Conserved    u;
+    u << rho, rho * s.velocity, s.pressure / (gamma - 1.0) + 0.5 * rho * s.velocity.squaredNorm();
+    return u;
 }
 
-Gas::State Gas::state(const Conserved& u) const
+template <int Dim>
+auto GasIn<Dim>::state(const Conserved& u) const -> State
 {
     State s;
-    s.velocity    = u.segment<2>(1) / u[0];
-    s.pressure    = (gamma - 1.0) * (u[3] - 0.5 * u[0] * s.velocity.squaredNorm());
+    s.velocity    = u.template segment<Dim>(1) / u[0];
+    s.pressure    = (gamma - 1.0) * (u[Dim + 1] - 0.5 * u[0] * s.velocity.squaredNorm());
     s.temperature = s.pressure / (constant * u[0]);
     return s;
 }
 
-Gas::Conserved Gas::flux(const State& s, const Eigen::Vector2d& normal) const
+template <int Dim>
+auto GasIn<Dim>::flux(const State& s, const Vector& normal) const -> Conserved
 {
     const Conserved u       = conserved(s);
     const double    through = s.velocity.dot(normal);
     Conserved       f       = through * u;
-    f.segment<2>(1) += s.pressure * normal;
-    f[3] += s.pressure * through;
+    f.template segment<Dim>(1) += s.pressure * normal;
+    f[Dim + 1] += s.pressure * through;
     return f;
 }
 
-Eigen::Matrix4d Gas::fluxJacobian(const State& s, const Eigen::Vector2d& n) const
+template <int Dim>
+auto GasIn<Dim>::fluxJacobian(const State& s, const Vector& n) const -> Jacobian
 {
     // Blazek, Computational Fluid Dynamics (2015), eq. A.40.
-    const Eigen::Vector2d& v       = s.velocity;
+    const Vector& v       = s.velocity;
     const double           through = v.dot(n);
     const double           kinetic = 0.5 * (gamma - 1.0) * v.squaredNorm();
     const double enthalpy = heatCapacity() * s.temperature + 0.5 * v.squaredNorm();
     const double g        = gamma - 1.0;
-    Eigen::Matrix4d a;
-    a << 0.0, n.x(), n.y(), 0.0,
-        kinetic * n.x() - v.x() * through, through + (1.0 - g) * v.x() * n.x(),
-        v.x() * n.y() - g * v.y() * n.x(), g * n.x(),
-        kinetic * n.y() - v.y() * through, v.y() * n.x() - g * v.x() * n.y(),
-        through + (1.0 - g) * v.y() * n.y(), g * n.y(),
-        through * (kinetic - enthalpy), enthalpy * n.x() - g * v.x() * through,
-        enthalpy * n.y() - g * v.y() * through, gamma * through;
+    Jacobian     a;
+    a << 0.0, n.transpose(), 0.0,
+        kinetic * n - v * through,
+        v * n.transpose() - g * n * v.transpose()
+            + through * Eigen::Matrix<double, Dim, Dim>::Identity(),
+        g * n,
+        through * (kinetic - enthalpy), enthalpy * n.transpose() - g * through * v.transpose(),
+        gamma * through;
     return a;
 }
 
-Gas::Conserved Gas::flux(const State& left, const State& right, const Eigen::Vector2d& n,
-                         double contact) const
+template <int Dim>
+auto GasIn<Dim>::flux(const State& left, const State& right, const Vector& n,
+                         double contact) const -> Conserved
 {
     const double rhoL = density(left), rhoR = density(right);
     const double uL = left.velocity.dot(n), uR = right.velocity.dot(n);
@@ -92,7 +102,7 @@ Gas::Conserved Gas::flux(const State& left, const State& right, const Eigen::Vec
 
     // Averages of Roe for the speeds of the outer waves.
     const double wL = std::sqrt(rhoL) / (std::sqrt(rhoL) + std::sqrt(rhoR)), wR = 1.0 - wL;
-    const Eigen::Vector2d v = wL * left.velocity + wR * right.velocity;
+    const Vector v = wL * left.velocity + wR * right.velocity;
     const double          u = v.dot(n);
     const double temperature =
         wL * totalTemperature(left) + wR * totalTemperature(right) - 0.5 * v.squaredNorm() / heatCapacity();
@@ -113,8 +123,8 @@ Gas::Conserved Gas::flux(const State& left, const State& right, const Eigen::Vec
     const double    mass   = isLeft ? massL : massR;  // rho (S - u)
     const Conserved outer  = conserved(side);
     Conserved       inner;
-    const Eigen::Vector2d along = side.velocity + (middle - normal) * n;
-    inner << 1.0, along, outer[3] / outer[0]
+    const Vector along = side.velocity + (middle - normal) * n;
+    inner << 1.0, along, outer[Dim + 1] / outer[0]
                              + (middle - normal) * (middle + side.pressure / mass);
     inner *= mass / (wave - middle);
     const Conserved exact = flux(side, n) + wave * (inner - outer);
@@ -125,3 +135,6 @@ Gas::Conserved Gas::flux(const State& left, const State& right, const Eigen::Vec
                             / (last - first);
     return contact * exact + (1.0 - contact) * mixed;
 }
+
+template struct GasIn<2>;
+template struct GasIn<3>;

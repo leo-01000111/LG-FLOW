@@ -151,6 +151,56 @@ void SolverWorker::run(const RunRequest& request)
     LogTap log;
     try
     {
+        if (VolumeCompressibleSolver::isNeeded(request.config))
+        {
+            VolumeCompressibleSolver solver(request.config);
+            solver.initialize();
+            const auto mesh      = std::make_shared<const VolumeMesh>(solver.mesh());
+            const auto surface   = std::make_shared<const VolumeSurface>(*mesh);
+            const bool transient = solver.isTransient();
+            runLoop(
+                *this, request, solver, step, log,
+                [&](FlowSnapshot& snapshot) {
+                    auto result     = std::make_shared<VolumeResult>();
+                    result->mesh    = mesh;
+                    result->surface = surface;
+                    for (int c = 0; c < mesh->numCells(); ++c)
+                    {
+                        const GasIn<3>::State& state = solver.state(CellId{c});
+                        for (std::size_t axis = 0; axis < 3; ++axis)
+                            result->velocity[axis].push_back(state.velocity[static_cast<Eigen::Index>(axis)]);
+                        result->pressure.push_back(state.pressure);
+                        result->temperature.push_back(state.temperature);
+                        result->mach.push_back(solver.gas().mach(state));
+                        result->density.push_back(solver.gas().density(state));
+                        if (const TurbulenceModelIn<3>* model = solver.turbulence())
+                            result->eddy.push_back(model->inCell(CellId{c}) / model->molecular());
+                    }
+                    result->forces    = solver.wallForces();
+                    snapshot.heat     = solver.wallHeat();
+                    snapshot.volume   = std::move(result);
+                    snapshot.lx       = request.lx;
+                    snapshot.ly       = request.ly;
+                    snapshot.size     = request.size;
+                    snapshot.nu       = request.viscosity;
+                    snapshot.meshCells = mesh->numCells();
+                    snapshot.massFlow = true;
+                    for (int p = 0; p < mesh->numPatches(); ++p)
+                        if (const std::string& side = mesh->patchName(p); solver.isOpen(side))
+                            snapshot.inflow.emplace_back(side, -solver.massFlowOut(side));
+                    if (solver.turbulence())
+                        snapshot.yPlus = solver.largestYPlus();
+                },
+                [&] {
+                    if (transient)
+                        solver.advance();
+                    else
+                        solver.iterate();
+                    return std::array{solver.residual(), solver.residual(), 0.0};
+                },
+                [&] { return !transient && solver.isConverged(); });
+            return;
+        }
         if (VolumeNavierStokesSolver::isNeeded(request.config))
         {
             VolumeNavierStokesSolver solver(request.config);

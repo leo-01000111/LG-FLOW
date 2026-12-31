@@ -9,11 +9,10 @@
 
 namespace
 {
-using Unknown = BlockSystem::Unknown;
-
 std::size_t at(int i) { return static_cast<std::size_t>(i); }
 
-double dot(std::span<const Unknown> a, std::span<const Unknown> b)
+template <typename Unknown>
+double dot(const std::vector<Unknown>& a, const std::vector<Unknown>& b)
 {
     double sum = 0.0;
     for (std::size_t i = 0; i < a.size(); ++i)
@@ -52,7 +51,8 @@ std::vector<int> frontToBack(const std::vector<std::vector<int>>& others)
 }
 }  // namespace
 
-BlockSystem::BlockSystem(int cells, std::span<const std::array<int, 2>> links)
+template <int Size>
+BlockSystemIn<Size>::BlockSystemIn(int cells, std::span<const std::array<int, 2>> links)
 {
     std::vector<std::vector<int>> others(at(cells));
     for (const auto& [owner, neighbour] : links)
@@ -99,13 +99,18 @@ BlockSystem::BlockSystem(int cells, std::span<const std::array<int, 2>> links)
     m_value.assign(m_column.size(), Block::Zero());
 }
 
-void BlockSystem::clear() { std::ranges::fill(m_value, Block::Zero()); }
+template <int Size>
+void BlockSystemIn<Size>::clear() { std::ranges::fill(m_value, Block::Zero()); }
 
-BlockSystem::Block& BlockSystem::diagonal(int cell) { return m_value[at(m_diagonal[at(m_row[at(cell)])])]; }
-BlockSystem::Block& BlockSystem::ofNeighbour(int face) { return m_value[at(m_upper[at(face)])]; }
-BlockSystem::Block& BlockSystem::ofOwner(int face) { return m_value[at(m_lower[at(face)])]; }
+template <int Size>
+auto BlockSystemIn<Size>::diagonal(int cell) -> Block& { return m_value[at(m_diagonal[at(m_row[at(cell)])])]; }
+template <int Size>
+auto BlockSystemIn<Size>::ofNeighbour(int face) -> Block& { return m_value[at(m_upper[at(face)])]; }
+template <int Size>
+auto BlockSystemIn<Size>::ofOwner(int face) -> Block& { return m_value[at(m_lower[at(face)])]; }
 
-void BlockSystem::factorise()
+template <int Size>
+void BlockSystemIn<Size>::factorise()
 {
     m_factor       = m_value;
     const int rows = static_cast<int>(m_diagonal.size());
@@ -132,7 +137,8 @@ void BlockSystem::factorise()
     }
 }
 
-void BlockSystem::precondition(std::span<const Unknown> in, std::vector<Unknown>& out) const
+template <int Size>
+void BlockSystemIn<Size>::precondition(std::span<const Unknown> in, std::vector<Unknown>& out) const
 {
     const int rows = static_cast<int>(m_diagonal.size());
     for (int r = 0; r < rows; ++r)
@@ -151,7 +157,8 @@ void BlockSystem::precondition(std::span<const Unknown> in, std::vector<Unknown>
     }
 }
 
-void BlockSystem::multiply(std::span<const Unknown> in, std::vector<Unknown>& out) const
+template <int Size>
+void BlockSystemIn<Size>::multiply(std::span<const Unknown> in, std::vector<Unknown>& out) const
 {
     Parallel::forRange(static_cast<int>(m_diagonal.size()), [&](int first, int last) {
         for (int r = first; r < last; ++r)
@@ -164,8 +171,9 @@ void BlockSystem::multiply(std::span<const Unknown> in, std::vector<Unknown>& ou
     });
 }
 
-std::vector<BlockSystem::Unknown> BlockSystem::solve(std::span<const Unknown> rhs, double reduction,
-                                                     int maxSteps)
+template <int Size>
+auto BlockSystemIn<Size>::solve(std::span<const Unknown> rhs, double reduction, int maxSteps)
+    -> std::vector<Unknown>
 {
     factorise();
     const std::size_t    size = rhs.size();
@@ -207,3 +215,6 @@ std::vector<BlockSystem::Unknown> BlockSystem::solve(std::span<const Unknown> rh
         result[c] = x[at(m_row[c])];
     return result;
 }
+
+template class BlockSystemIn<4>;
+template class BlockSystemIn<5>;

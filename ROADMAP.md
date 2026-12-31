@@ -292,9 +292,10 @@ and a tutorial.
 - [x] **More for thin walls and fans.** `#thin-walls` Fan curves, both in 2D drawings and sketches, and thin
       cells on them. In 3D also a solid in the same box. **M**
 - [x] **Nozzle.** `#lab-5` Compressible flow, a mesh that refines itself. **L+**
-- [ ] **More for compressible flow.** `#compressible` Second order now settles with a shock and separated
-      flow, except on a mesh that refines itself. Runs in time, heat through walls and
-      outlets that let sound out work, also with SST. To do: 3D. **L**
+- [x] **More for compressible flow.** `#compressible` Second order that settles with a shock and separated
+      flow, runs in time, heat through walls, outlets that let sound out, and 3D. **L**
+- [ ] **Shocks on more kinds of cells.** `#shock-cells` Second order with a shock does not settle on a mesh
+      that refines itself, nor in front of a blunt body on cells much wider than deep. **M**
 - [x] **Self-refining mesh for all flows.** `#adapt-everywhere` Also in the incompressible solver, with a
       choice of quantity, and new points on the curve of a wall. **M**
 
