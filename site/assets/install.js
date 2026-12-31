@@ -4,10 +4,10 @@
   const $ = s => document.querySelector(s), mb = n => (n / 1e6).toFixed(1) + ' MB', ua = navigator.userAgent;
   // Everything there is to download: its name on GitHub, its link and size on the page, what it is.
   const files = [
-    { name: /-setup\.exe$/, link: '#setup', what: 'Windows installer', hash: 'b5d2fc9c0e0ae6a02c5f06f62d110718f5914b6e51a3a6176319ba36c7861467' },
-    { name: /windows-x64\.zip$/, link: '#zip', size: '#zipsize', what: 'Windows zip', hash: '1e7ed78aafff3a8e52c6883a243a3ebfb6a3802649333f6fbec7f329d890f65d' },
-    { name: /mac-arm64\.zip$/, link: '#macfile', size: '#macsize', what: 'Mac zip', hash: '8fb0c1b73af0474ca6ca7bfb484ba0410cdeff64fa0bbdeb81b75fc2ec0f8d60' },
-    { name: /linux-x64\.tar\.gz$/, link: '#linuxfile', size: '#linuxsize', what: 'Linux archive', hash: '0ba83aa35d6b805a1c79b833ef42294325544e309a215696755c853dae7ad998' },
+    { name: /-setup\.exe$/, link: '#setup', what: 'Windows installer', hash: '5db8426c48d3952f814920bdf1199ec531da20fab93425a5c41f1e22eb043cbb' },
+    { name: /windows-x64\.zip$/, link: '#zip', size: '#zipsize', what: 'Windows zip', hash: '95d8a804be7b600f43d01fc84d52f594b5ffd110c8f97d026d432f4a8243407c' },
+    { name: /mac-arm64\.zip$/, link: '#macfile', size: '#macsize', what: 'Mac zip', hash: 'abd97eb79fcb918d7f71d819170907484b1eb8f5bad19d709f0b29d5db8f8399' },
+    { name: /linux-x64\.tar\.gz$/, link: '#linuxfile', size: '#linuxsize', what: 'Linux archive', hash: '59c9a661cb567120fd95aba110c811e8903fda9d3e3b7d67c58247453941a7fc' },
   ];
   const known = Object.fromEntries(files.map(f => [f.hash, f.what]));
   let mine = files[0];  // the one behind the big button
