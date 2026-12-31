@@ -6,7 +6,7 @@ through, however low the pressure behind it gets. With more pressure in front th
 
 This follows the fifth exercise of a university course on Ansys
 ([5](https://ccfd.github.io/courses/momp_lab05.html)). It needs LG-Flow 0.11.0 or later;
-the parts on second order and on time need a version after that.
+the parts on second order and on time need 0.12.0.
 
 ## The case
 

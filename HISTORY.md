@@ -2153,3 +2153,8 @@ Rules:
 - Validation:
   - `BluntSphere`: nose pressure 5.50 on 19 200 cells (exact 5.640), shock at 0.350 radii (Billig 0.321).
   - Quarter of a round nozzle: mass flow within 0.02 % of the isentropic one.
+
+## 2026-12-31 (Europe/Warsaw) - Release 0.12.0
+- Changes:
+  - Version 0.12.0: compressible flow in time and in 3D, with heat through walls and outlets that let sound out,
+    thin cells on thin walls in 3D, and faster 3D runs.
