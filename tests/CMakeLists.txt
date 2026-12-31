@@ -36,6 +36,7 @@ add_executable(lgflow_tests
     test_heat_transfer.cpp
     test_drawing_mesher.cpp
     test_sheet_mesher.cpp
+    test_free_edge.cpp
     test_fans.cpp
     test_compressible.cpp
     test_sketch.cpp

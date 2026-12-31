@@ -82,6 +82,7 @@ set(FLOWCORE_SOURCES
     src/mesh/Sheet.cpp
     src/mesh/SheetMesher.cpp
     src/mesh/SolidMesher.cpp
+    src/mesh/SolidSkin.cpp
     src/mesh/SolidSurface.cpp
     src/mesh/PlaneLayers.cpp
     src/mesh/WallLayers.cpp
@@ -103,6 +104,7 @@ set(FLOWCORE_SOURCES
     src/solver/TransportSolver.cpp
     src/solver/TurbulenceModel.cpp
     src/solver/FaceGeometry.cpp
+    src/solver/FreeEdge.cpp
     src/solver/HeatTransfer.cpp
     src/solver/UnstructuredNavierStokesSolver.cpp
     src/io/VTKWriter.cpp

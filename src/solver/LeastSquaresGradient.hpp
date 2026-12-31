@@ -11,7 +11,8 @@
  * @brief Cell gradients by weighted least squares, exact for linear fields on any mesh.
  *
  * For each cell P, minimises Σ_j (φ_j − φ_P − g·d_j)² / |d_j|² over all cells that share a
- * node with P and over its boundary faces with a known value. The weights depend on the
+ * node with P and over its boundary faces with a known value. Cells across a wall without
+ * thickness do not count, though they share the nodes at its free edge. The weights depend on the
  * mesh only and are computed once.
  * Reference: Ferziger, Perić & Street (2020) Ch. 9 (gradients on unstructured grids).
  */

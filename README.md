@@ -404,7 +404,11 @@ profile files (`.prof`) with one profile work too. `cases/expansion` is an examp
 
 In a 3D box, drawings can stand as surfaces without thickness: walls such as a wing or a sail, or
 fans. Up to six, `sheet.1` to `sheet.6`. They may cross each other and touch the sides of the box. This
-needs Gmsh, and does not work together with `shape.type` or `mesh.wall_cell` yet.
+needs Gmsh.
+
+A solid (`shape.type = stl`) can stand in the same box, as long as no sheet touches it. With `mesh.wall_cell`
+both sides of the walls get thin cells, which also go around their free edges. So do the solid and the sides of the
+box that are walls.
 
 | Key | Default | Description |
 |---|---|---|
@@ -552,7 +556,7 @@ In 3D the shape comes from an STL file, text or binary, and tetrahedra fill the 
 
 The surface has to be closed, and the solid must not touch the sides of the domain.
 `mesh.wall_cell` puts thin cells on it, which turbulent flow needs; the sides of the domain get none
-then. The same case gives a slightly different mesh every time, by less than 1 % of the cells.
+then, unless there are [thin walls](#thin-walls-and-fans) too. The same case gives a slightly different mesh every time, by less than 1 % of the cells.
 `cases/doughnut` is an example. The desktop app runs these cases too; it draws the result on a
 uniform grid, and Export results writes that grid.
 
@@ -578,7 +582,7 @@ k, epsilon and omega are carried along with upwind differences for every `solver
 | `turbulence.hydraulic_diameter` | `0` | Of the inlet [m], for k-epsilon. The eddies there are 7 % of it in size; 0 takes `turbulence.inlet_ratio` instead |
 | `turbulence.wall_treatment` | `wall_functions` | For k-epsilon: `wall_functions` or `two_layer` |
 | `turbulence.alpha` | `0.7` | Under-relaxation of the model, in (0, 1] |
-| `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]. The cells grow by 20 % each until they have the normal size; 0 leaves the mesh uniform. For rectangles and boxes, without a mesh file; with a shape in 2D, not at walls on the left or right; with a solid in 3D, only on the solid |
+| `mesh.wall_cell` | `0` | Thickness of the first cell at walls [m]. The cells grow by 20 % each until they have the normal size; 0 leaves the mesh uniform. For rectangles and boxes, without a mesh file; with a shape in 2D, not at walls on the left or right; with a solid in 3D, only on the solid; with thin walls in 3D, on all walls |
 
 With `heat.enabled = true` the solver also computes the temperature, and warm fluid rises
 (Boussinesq approximation). Without a mesh file or a shape it uses the rectangle of
@@ -1075,6 +1079,16 @@ eq. 15 there. CTest `DeltaWing`, slow, runs the coarse mesh.
 
 The two meshes are 8 % apart, so the lift still depends on the cells. At 15 degrees the finer one
 gives 0.527, where 0.49 was measured.
+
+A plate of 1 m along the flow and as wide as the box, Re = 1000, laminar. Theory is that of the
+plate [in 2D](#thin-plate-2d), 0.0193 N for a width of 0.4 m.
+
+| Cells on the plate | First cell | Drag [N] | Off by |
+|---|---|---|---|
+| 60 mm | no thin cells | 0.0241 | 25 % |
+| 60 mm | 2 mm | 0.0200 | 3.7 % |
+| 30 mm | 0.2 mm | 0.0199 | 3.2 % |
+| 60 mm | 0.02 mm | 0.0200 | 3.6 % |
 
 A fan alone in air at 10 m/s with a pressure rise of 200 Pa: the mean speed through it is 15.73 m/s, and
 actuator disc theory gives 15.41 m/s. The same CTest runs it.

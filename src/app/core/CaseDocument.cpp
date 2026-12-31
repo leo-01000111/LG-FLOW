@@ -601,8 +601,11 @@ void CaseDocument::refreshSolid()
 void CaseDocument::refreshSheets(const Config& config)
 {
     QString stamp;
-    for (const auto& [key, text] : keysFrom({SHEET, "mesh.L"}))
+    for (const auto& [key, text] : keysFrom({SHEET, REGION, "mesh.L", "mesh.N", "shape."}))
         stamp += key + "=" + text + "|";
+    const bool hasSolid = ShapeMesher::hasShape(config);
+    if (const QFileInfo file(fileOf("shape.file")); hasSolid && file.isFile())
+        stamp += QString("%1|%2|").arg(file.size()).arg(file.lastModified().toMSecsSinceEpoch());
     for (int k = 1; k <= Sheet::MAX_COUNT; ++k)
         if (const QFileInfo file(fileOf(SHEET + QString::number(k) + ".file")); file.isFile())
             stamp += QString("%1|%2|").arg(file.size()).arg(file.lastModified().toMSecsSinceEpoch());
@@ -632,6 +635,12 @@ void CaseDocument::refreshSheets(const Config& config)
             }
             surface->addBody(sheet.name, points, triangles);
             m_solid.lengths[QString::fromStdString(sheet.name)] = sheet.length;
+        }
+        if (hasSolid)
+        {
+            const SolidSurface solid = SolidMesher::surface(config);
+            surface->addBody("shape", solid.points, solid.triangles);
+            (void)expectedSheetCells(config);  // throws when they touch
         }
         m_solid.surface = std::move(surface);
     }
@@ -898,7 +907,7 @@ bool CaseDocument::isVisible(const Setting& setting) const
     if (setting.key.startsWith("turbulence."))
         return isTurbulent();
     if (setting.key == "mesh.wall_cell")
-        return usesUnstructured() && m_solid.sheets.empty();
+        return usesUnstructured();
     if (setting.key.startsWith("solid."))
     {
         const bool transient =
@@ -1072,8 +1081,6 @@ QString CaseDocument::problem(const Setting& setting) const
             return "This build has no mesh generator, so it cannot run cases with thin surfaces.";
         return last ? m_solid.problem : QString();
     }
-    if (setting.key == "shape.type" && hasShape && !m_solid.sheets.empty())
-        return "A solid does not work together with thin surfaces yet.";
     if (setting.key == "shape.type" && hasShape)
     {
         if (!ShapeMesher::isAvailable())

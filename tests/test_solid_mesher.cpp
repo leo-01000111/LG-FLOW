@@ -251,9 +251,8 @@ TEST(WallLayers, AddWallLayers_UnusableInput_Throws)
         GTEST_SKIP() << "built without Gmsh";
     const BoxFile    file("layers_input");
     const VolumeMesh mesh = SolidMesher::mesh(domain(file.path()));
-    EXPECT_THROW((void)addWallLayers(mesh, "shape", {0.0, 1.2, 0.1, 0.1}), std::invalid_argument);
-    EXPECT_THROW((void)addWallLayers(mesh, "left", {0.01, 1.2, 0.1, 0.1}), std::invalid_argument);
-    EXPECT_THROW((void)addWallLayers(mesh, "nothing", {0.01, 1.2, 0.1, 0.1}), std::out_of_range);
+    EXPECT_THROW((void)addWallLayers(mesh, {"shape"}, {0.0, 1.2, 0.1, 0.1}), std::invalid_argument);
+    EXPECT_THROW((void)addWallLayers(mesh, {"nothing"}, {0.01, 1.2, 0.1, 0.1}), std::out_of_range);
 }
 
 TEST(WallLayers, Run_VeryThinCellsAroundABox_StaysStable)

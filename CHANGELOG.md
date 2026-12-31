@@ -6,6 +6,12 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.11.0.
 
 ## [Unreleased]
 
+### Added
+
+- Thin cells (`mesh.wall_cell`) on walls without thickness in 3D, on both sides and around their free edges, and
+  on the walls of the box around them.
+- A solid from an STL file and thin walls or fans in the same box.
+
 ## [0.11.0] - 2026-12-31
 
 ### Added

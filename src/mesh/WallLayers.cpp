@@ -17,6 +17,8 @@ namespace
 {
 constexpr int    NORMAL_STEPS  = 100;   ///< To find the direction that all triangles face.
 constexpr double LEAST_FACING  = 0.5;   ///< At sharper edges layers become thinner instead.
+constexpr double FOLDED        = 1e-3;  ///< Facing less than this, the wall is without thickness and ends there.
+constexpr double SAME_PLANE    = 1e-3;  ///< Length of what is left of a normal in the same plane.
 constexpr double GOOD_SHAPE    = 0.15;  ///< Cells may get worse down to this shape()...
 constexpr double WORSE         = 0.5;   ///< ...and bad ones by this factor.
 constexpr double TALLEST       = 1.0;   ///< Thickness of all layers over the wall's edges.
@@ -81,7 +83,8 @@ std::vector<double> levels(double first, std::size_t layers, double thickness)
 }
 
 /// Direction with the largest smallest cosine to the normals, close to their mean.
-/// @return It, divided by that cosine, so that layers keep their thickness at edges.
+/// @return It, divided by that cosine, so that layers keep their thickness at edges. Zero if the wall
+///         folds back on itself there.
 Eigen::Vector3d commonDirection(const Positions& normals)
 {
     Eigen::Vector3d direction = Eigen::Vector3d::Zero();
@@ -103,10 +106,36 @@ Eigen::Vector3d commonDirection(const Positions& normals)
         }
         direction = (direction + *worst / (step + 2.0)).normalized();
     }
-    if (!(facing > 0.0))
-        throw std::runtime_error("addWallLayers: the wall folds back on itself at a corner");
+    if (!(facing > FOLDED))
+        return Eigen::Vector3d::Zero();
     return best / std::max(facing, LEAST_FACING);
 }
+
+/// The flat sides on which a node has to stay.
+class Planes
+{
+public:
+    void add(const Eigen::Vector3d& normal)
+    {
+        // What the planes so far leave of it.
+        Eigen::Vector3d rest = normal;
+        for (const Eigen::Vector3d& n : m_normals)
+            rest -= rest.dot(n) * n;
+        if (rest.norm() > SAME_PLANE)
+            m_normals.push_back(rest.normalized());
+    }
+
+    /// The part of a displacement that keeps the node on all of them.
+    [[nodiscard]] Eigen::Vector3d along(Eigen::Vector3d displacement) const
+    {
+        for (const Eigen::Vector3d& n : m_normals)
+            displacement -= displacement.dot(n) * n;
+        return displacement;
+    }
+
+private:
+    Positions m_normals;  ///< At right angles to each other.
+};
 
 /// Spreads the displacement of the fixed nodes over the others.
 class Smoother
@@ -264,7 +293,7 @@ private:
     std::vector<std::vector<int>> m_cellsOf;
 };
 
-/// The wall node closest to each node along the edges, or -1.
+/// The node of those in `onWall` closest to each node along the edges, or -1.
 std::vector<int> nearestWallNode(const Edges& edges, const Positions& x,
                                  const std::vector<bool>& onWall)
 {
@@ -294,9 +323,18 @@ std::vector<int> nearestWallNode(const Edges& edges, const Positions& x,
     return nearest;
 }
 
+std::map<int, Eigen::Vector3d> passagesOf(const VolumeMesh& mesh)
+{
+    std::map<int, Eigen::Vector3d> result;
+    for (int p = 0; p < mesh.numPatches(); ++p)
+        if (const auto across = mesh.passage(p))
+            result[p] = *across;
+    return result;
+}
+
 /// Leaves out cells that lie flat on the wall with two of their faces. All their nodes are on it,
 /// so they could not be repaired. The wall then runs along their other two faces.
-VolumeMesh withoutFlatCells(const VolumeMesh& mesh, const std::string& patch)
+VolumeMesh withoutFlatCells(const VolumeMesh& mesh, const std::set<std::string>& walls)
 {
     Positions  x;
     VolumeMesh result;
@@ -306,24 +344,23 @@ VolumeMesh withoutFlatCells(const VolumeMesh& mesh, const std::string& patch)
         result.addNode(x.back());
     }
     std::map<VolumeMesh::FaceKey, int> patches;
-    int                                wall = -1;
     for (int p = 0; p < mesh.numPatches(); ++p)
-    {
-        const int index = result.addPatch(mesh.patchName(p));
-        if (mesh.patchName(p) == patch)
-            wall = index;
-        for (const FaceId id : mesh.patchFaces(p))
-            patches[VolumeMesh::keyOf(mesh.face(id).nodes)] = index;
-    }
-    const auto isOnWall = [&](FaceId id) {
-        const auto known = patches.find(VolumeMesh::keyOf(mesh.face(id).nodes));
-        return known != patches.end() && known->second == wall;
-    };
+        (void)result.addPatch(mesh.patchName(p));
+    for (int f = 0; f < mesh.numFaces(); ++f)
+        if (const VolumeFace& face = mesh.face(FaceId{f}); face.patchId >= 0)
+            patches[VolumeMesh::keyOf(face.nodes)] = face.patchId;
     for (int c = 0; c < mesh.numCells(); ++c)
     {
         const VolumeCell& cell = mesh.cell(CellId{c});
-        if (std::abs(shape(cell.nodes, x)) < FLAT_SHAPE
-            && std::ranges::count_if(cell.faces, isOnWall) == 2)
+        int               wall = -1, count = 0;
+        for (const FaceId id : cell.faces)
+            if (const auto known = patches.find(VolumeMesh::keyOf(mesh.face(id).nodes));
+                known != patches.end() && walls.contains(mesh.patchName(known->second)))
+            {
+                count = known->second == wall ? count + 1 : 1;
+                wall  = known->second;
+            }
+        if (std::abs(shape(cell.nodes, x)) < FLAT_SHAPE && count == 2)
             for (const FaceId id : cell.faces)
             {
                 const auto key = VolumeMesh::keyOf(mesh.face(id).nodes);
@@ -333,7 +370,7 @@ VolumeMesh withoutFlatCells(const VolumeMesh& mesh, const std::string& patch)
         else
             result.addCell(cell.nodes);
     }
-    result.buildConnectivity(patches);
+    result.buildConnectivity(patches, {}, passagesOf(mesh));
     return result;
 }
 }  // namespace
@@ -343,7 +380,7 @@ VolumeMesh repairFlatCells(const VolumeMesh& given, const std::string& patch)
     for (int c = 0; c < given.numCells(); ++c)
         if (given.cell(CellId{c}).nodes.size() != 4)
             throw std::invalid_argument("repairFlatCells: only works on tetrahedra");
-    const VolumeMesh  mesh = withoutFlatCells(given, patch);
+    const VolumeMesh  mesh = withoutFlatCells(given, {patch});
     Positions         x;
     std::vector<bool> fixed(at(mesh.numNodes()), false);
     for (int n = 0; n < mesh.numNodes(); ++n)
@@ -352,35 +389,35 @@ VolumeMesh repairFlatCells(const VolumeMesh& given, const std::string& patch)
     VolumeMesh                         result;
     std::map<VolumeMesh::FaceKey, int> patches;
     for (int p = 0; p < mesh.numPatches(); ++p)
-    {
-        const int index = result.addPatch(mesh.patchName(p));
-        for (const FaceId id : mesh.patchFaces(p))
+        (void)result.addPatch(mesh.patchName(p));
+    for (int f = 0; f < mesh.numFaces(); ++f)
+        if (const VolumeFace& face = mesh.face(FaceId{f}); face.patchId >= 0)
         {
-            patches[VolumeMesh::keyOf(mesh.face(id).nodes)] = index;
-            for (const NodeId n : mesh.face(id).nodes)
+            patches[VolumeMesh::keyOf(face.nodes)] = face.patchId;
+            for (const NodeId n : face.nodes)
                 fixed[at(toInt(n))] = true;
         }
-    }
     Repair(mesh, x, fixed)(x);
     for (const Eigen::Vector3d& p : x)
         result.addNode(p);
     for (int c = 0; c < mesh.numCells(); ++c)
         result.addCell(mesh.cell(CellId{c}).nodes);
-    result.buildConnectivity(patches);
+    result.buildConnectivity(patches, {}, passagesOf(mesh));
     return result;
 }
 
-VolumeMesh addWallLayers(const VolumeMesh& given, const std::string& patch, const LayerSizes& sizes)
+VolumeMesh addWallLayers(const VolumeMesh& given, const std::set<std::string>& walls,
+                         const LayerSizes& sizes)
 {
     if (!(sizes.first > 0.0 && sizes.growth > 1.0 && sizes.last > 0.0 && sizes.thickness > 0.0))
         throw std::invalid_argument("addWallLayers: the sizes must be > 0 and the growth > 1");
-    if (given.patchFaces(patch).empty())
-        throw std::invalid_argument("addWallLayers: the wall has no faces");
+    for (const std::string& wall : walls)
+        if (given.patchFaces(wall).empty())
+            throw std::invalid_argument("addWallLayers: " + wall + " has no faces");
     for (int c = 0; c < given.numCells(); ++c)
         if (given.cell(CellId{c}).nodes.size() != 4)
             throw std::invalid_argument("addWallLayers: only works on tetrahedra");
-    const VolumeMesh           mesh = withoutFlatCells(given, patch);
-    const std::vector<FaceId>& wall = mesh.patchFaces(patch);
+    const VolumeMesh mesh = withoutFlatCells(given, walls);
 
     // Heights of the layers over the whole thickness.
     std::vector<double> height{0.0};
@@ -398,24 +435,56 @@ VolumeMesh addWallLayers(const VolumeMesh& given, const std::string& patch, cons
     for (std::size_t n = 0; n < numNodes; ++n)
         x[n] = mesh.position(NodeId{static_cast<int>(n)});
 
-    std::vector<bool>              onWall(numNodes, false), fixed(numNodes, false);
-    std::vector<Positions>         normals(numNodes);
-    for (const FaceId id : wall)
-        for (const NodeId n : mesh.face(id).nodes)
+    std::vector<bool>      onWall(numNodes, false), fixed(numNodes, false);
+    std::vector<Positions> normals(numNodes);
+    std::vector<Planes>    planes(numNodes);
+    Positions              outwards(numNodes, Eigen::Vector3d::Zero());
+    std::vector<int>       wall;          // the faces of all walls
+    std::set<int>          touched;       // patches that share a node with a wall
+    std::map<std::pair<int, int>, std::vector<int>> edgeOf;  // patches of the faces at each edge
+    std::vector<int>                                others;  // faces of the other patches
+    for (int f = 0; f < mesh.numFaces(); ++f)
+    {
+        const VolumeFace& face = mesh.face(FaceId{f});
+        if (face.patchId < 0)
+            continue;
+        const bool isWall = walls.contains(mesh.patchName(face.patchId));
+        (isWall ? wall : others).push_back(f);
+        for (const NodeId n : face.nodes)
         {
-            onWall[at(toInt(n))] = fixed[at(toInt(n))] = true;
-            normals[at(toInt(n))].push_back(-mesh.face(id).normal);  // into the fluid
+            fixed[at(toInt(n))] = true;
+            if (!isWall)
+                continue;
+            onWall[at(toInt(n))] = true;
+            normals[at(toInt(n))].push_back(-face.normal);  // into the fluid
+            outwards[at(toInt(n))] += (mesh.position(n) - face.centre).normalized();
         }
-    for (int p = 0; p < mesh.numPatches(); ++p)
-        if (mesh.patchName(p) != patch)
-            for (const FaceId id : mesh.patchFaces(p))
-                for (const NodeId n : mesh.face(id).nodes)
-                {
-                    if (onWall[at(toInt(n))])
-                        throw std::invalid_argument("addWallLayers: the wall touches "
-                                                    + mesh.patchName(p));
-                    fixed[at(toInt(n))] = true;
-                }
+    }
+    for (const int f : others)
+    {
+        const VolumeFace& face = mesh.face(FaceId{f});
+        for (std::size_t k = 0; k < face.nodes.size(); ++k)
+        {
+            const int n = toInt(face.nodes[k]), next = toInt(face.nodes[(k + 1) % face.nodes.size()]);
+            edgeOf[std::minmax(n, next)].push_back(face.patchId);
+            planes[at(n)].add(face.normal);
+            if (onWall[at(n)])
+                touched.insert(face.patchId);
+        }
+    }
+    // On sides that a wall touches the nodes slide. Those on the rim of a fan stay, as it may be round.
+    std::vector<bool> stays = fixed;
+    for (const int f : others)
+        if (touched.contains(mesh.face(FaceId{f}).patchId))
+            for (const NodeId n : mesh.face(FaceId{f}).nodes)
+                stays[at(toInt(n))] = onWall[at(toInt(n))];
+    for (const auto& [ends, patches] : edgeOf)
+        if (patches.size() == 1)
+            stays[at(ends.first)] = stays[at(ends.second)] = true;
+    for (const int f : others)
+        if (!touched.contains(mesh.face(FaceId{f}).patchId))
+            for (const NodeId n : mesh.face(FaceId{f}).nodes)
+                stays[at(toInt(n))] = true;
 
     std::set<std::pair<int, int>> unique;
     for (int c = 0; c < mesh.numCells(); ++c)
@@ -430,14 +499,25 @@ VolumeMesh addWallLayers(const VolumeMesh& given, const std::string& patch, cons
     Positions direction(numNodes, Eigen::Vector3d::Zero());
     for (std::size_t n = 0; n < numNodes; ++n)
         if (onWall[n])
+        {
+            for (Eigen::Vector3d& normal : normals[n])
+                normal = planes[n].along(normal);
             direction[n] = commonDirection(normals[n]);
+            if (direction[n].norm() > 0.0)
+                continue;
+            // At a free edge the layers go around it.
+            direction[n] = planes[n].along(outwards[n]);
+            if (!(direction[n].norm() > FOLDED))
+                throw std::runtime_error("addWallLayers: the wall folds back on itself at a corner");
+            direction[n].normalize();
+        }
 
     // The mesh may have flat cells to begin with, which would turn over at the first touch.
     const Repair repair(mesh, x, fixed);
     repair(x);
 
     const std::vector<int> nearest = nearestWallNode(edges, x, onWall);
-    Smoother               smooth(edges, x, fixed);
+    Smoother               smooth(edges, x, stays);
     std::vector<double>    share(numNodes, 1.0);  // of the full thickness, at wall nodes
     // Where the wall has small cells, such as at a tip, the cells above it are small as well.
     std::vector<double> length(numNodes, 0.0), count(numNodes, 0.0);
@@ -477,7 +557,7 @@ VolumeMesh addWallLayers(const VolumeMesh& given, const std::string& patch, cons
         smooth(displacement);
         moved = x;
         for (std::size_t n = 0; n < numNodes; ++n)
-            moved[n] += displacement[n];
+            moved[n] += stays[n] ? displacement[n] : planes[n].along(displacement[n]);
         repair(moved);
 
         std::set<int> tooThick;
@@ -515,34 +595,40 @@ VolumeMesh addWallLayers(const VolumeMesh& given, const std::string& patch, cons
         }
     for (int c = 0; c < mesh.numCells(); ++c)
         result.addCell(mesh.cell(CellId{c}).nodes);
+    for (int p = 0; p < mesh.numPatches(); ++p)
+        (void)result.addPatch(mesh.patchName(p));
 
     std::map<VolumeMesh::FaceKey, int> patches;
-    for (int p = 0; p < mesh.numPatches(); ++p)
+    for (const int f : others)
+        patches[VolumeMesh::keyOf(mesh.face(FaceId{f}).nodes)] = mesh.face(FaceId{f}).patchId;
+    for (const int f : wall)
     {
-        const int index = result.addPatch(mesh.patchName(p));
-        for (const FaceId id : mesh.patchFaces(p))
+        const VolumeFace& face    = mesh.face(FaceId{f});
+        const auto        nodesOf = [&](std::size_t k) {
+            std::vector<NodeId> there;
+            for (const NodeId n : face.nodes)
+                there.push_back(column[at(toInt(n))][k]);
+            return there;
+        };
+        for (std::size_t k = 0; k < layers; ++k)
         {
-            std::vector<NodeId> nodes = mesh.face(id).nodes;
-            if (mesh.patchName(p) == patch)
+            std::vector<NodeId>       prism = nodesOf(k);
+            const std::vector<NodeId> above = nodesOf(k + 1);
+            // Where the wall ends at another side or at a fan, so do the prisms.
+            for (std::size_t i = 0; i < 3; ++i)
             {
-                const auto nodesOf = [&](std::size_t k) {
-                    std::vector<NodeId> there;
-                    for (const NodeId n : nodes)
-                        there.push_back(column[at(toInt(n))][k]);
-                    return there;
-                };
-                for (std::size_t k = 0; k < layers; ++k)
-                {
-                    std::vector<NodeId>       prism = nodesOf(k);
-                    const std::vector<NodeId> above = nodesOf(k + 1);
-                    prism.insert(prism.end(), above.begin(), above.end());
-                    result.addCell(prism);
-                }
-                nodes = nodesOf(0);
+                const std::size_t j     = (i + 1) % 3;
+                const auto        other = edgeOf.find(
+                    std::minmax(toInt(face.nodes[i]), toInt(face.nodes[j])));
+                if (other != edgeOf.end())
+                    patches[VolumeMesh::keyOf(std::vector{prism[i], prism[j], above[j], above[i]})] =
+                        other->second.front();
             }
-            patches[VolumeMesh::keyOf(nodes)] = index;
+            prism.insert(prism.end(), above.begin(), above.end());
+            result.addCell(prism);
         }
+        patches[VolumeMesh::keyOf(nodesOf(0))] = face.patchId;
     }
-    result.buildConnectivity(patches);
+    result.buildConnectivity(patches, {}, passagesOf(mesh));
     return result;
 }

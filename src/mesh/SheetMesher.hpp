@@ -12,7 +12,11 @@
  * Sheets may cross each other and touch the sides of the box, such as half a wing on a plane of
  * symmetry.
  *
- * The patches are those of a box and one per sheet: both sides of a thin wall, or the faces of a
+ * With a `shape.type` there is a solid too, which the sheets must not touch, see SolidMesher. With
+ * `mesh.wall_cell` > 0 there are thin cells at it, at both sides of the thin walls and at sides of
+ * the box that are walls.
+ *
+ * The patches are those of a box, `shape` for a solid, and one per sheet: both sides of a thin wall, or the faces of a
  * fan, which stay inside the fluid.
  *
  * @throws std::invalid_argument for bad settings, a sheet that leaves the box or lies on a side of

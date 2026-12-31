@@ -699,6 +699,29 @@ TEST(CaseDocument, Sheets_DeltaWing_AreSidesThatCanBeFans)
     EXPECT_TRUE(document.problems().empty());
 }
 
+TEST(CaseDocument, Sheets_WithASolid_StandInTheSameBox)
+{
+    const QString cases = QString(LGFLOW_SOURCE_DIR) + "/cases";
+    CaseDocument  document;
+    document.load(cases + "/delta_wing/case.cfg");
+    document.setValue("shape.type", "stl");
+    document.setValue("shape.file", cases + "/doughnut/doughnut.stl");
+    document.setValue("shape.scale", "0.001");
+    document.setValue("shape.x", "4");
+    EXPECT_TRUE(document.problems().empty());
+    EXPECT_TRUE(document.isVisible(*document.find("mesh.wall_cell")));
+    const auto surface = document.surface();
+    ASSERT_TRUE(surface);
+    EXPECT_TRUE(surface->find("shape"));
+    EXPECT_TRUE(surface->find("wing"));
+
+    document.setValue("shape.scale", "0.0001");  // the wing goes through it
+    document.setValue("shape.x", "2.6");
+    document.setValue("shape.y", "0.742");
+    document.setValue("shape.z", "0.11");
+    EXPECT_FALSE(document.problem(*document.find("shape.type")).isEmpty());
+}
+
 TEST(CaseDocument, BlockingProblems_MeshThatRefinesItself_OnlyInSteadyPlaneFlow)
 {
     CaseDocument document;

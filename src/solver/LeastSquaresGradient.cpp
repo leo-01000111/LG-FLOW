@@ -1,5 +1,6 @@
 #include "solver/LeastSquaresGradient.hpp"
 
+#include "solver/FreeEdge.hpp"
 #include "utils/Parallel.hpp"
 
 #include <algorithm>
@@ -18,6 +19,8 @@ LeastSquaresGradientIn<Dim>::LeastSquaresGradientIn(const Mesh&              mes
         for (NodeId n : mesh.cell(CellId{c}).nodes)
             cellsOfNode[static_cast<std::size_t>(toInt(n))].push_back(c);
 
+    const std::vector<FreeEdge<Dim>> freeEdge = freeEdges(mesh);
+
     m_start.push_back(0);
     for (int c = 0; c < mesh.numCells(); ++c)
     {
@@ -25,7 +28,11 @@ LeastSquaresGradientIn<Dim>::LeastSquaresGradientIn(const Mesh&              mes
         std::vector<int> near;
         for (NodeId n : cell.nodes)
             for (int other : cellsOfNode[static_cast<std::size_t>(toInt(n))])
-                if (other != c)
+                // Thin cells on the two sides of a wall without thickness are close to each other,
+                // but a jump of the pressure between them is no gradient.
+                if (other != c
+                    && !freeEdge[static_cast<std::size_t>(toInt(n))].isBetween(
+                        cell.centre, mesh.cell(CellId{other}).centre))
                     near.push_back(other);
         std::sort(near.begin(), near.end());
         near.erase(std::unique(near.begin(), near.end()), near.end());

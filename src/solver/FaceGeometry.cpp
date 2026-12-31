@@ -1,5 +1,7 @@
 #include "solver/FaceGeometry.hpp"
 
+#include "solver/FreeEdge.hpp"
+
 #include <algorithm>
 #include <format>
 #include <stdexcept>
@@ -11,6 +13,7 @@ template <int Dim>
 std::vector<FaceGeometryIn<Dim>> geometryOf(const typename MeshTraits<Dim>::Mesh& mesh)
 {
     using Vector = typename MeshTraits<Dim>::Vector;
+    const std::vector<FreeEdge<Dim>> freeEdge = freeEdges(mesh);
     std::vector<FaceGeometryIn<Dim>> geometry(static_cast<std::size_t>(mesh.numFaces()));
     for (int f = 0; f < mesh.numFaces(); ++f)
     {
@@ -35,7 +38,13 @@ std::vector<FaceGeometryIn<Dim>> geometryOf(const typename MeshTraits<Dim>::Mesh
         {
             // Foot of the perpendicular from the face centre on the line P-N.
             g.weight = std::clamp((face.centre - xP).dot(g.d) / g.d.squaredNorm(), 0.0, 1.0);
-            g.skew   = face.centre - (xP + g.weight * g.d);
+            // If that line runs through a wall without thickness, the gradients next to it say nothing
+            // about the face beyond its edge.
+            const bool throughWall = std::ranges::any_of(face.nodes, [&](NodeId n) {
+                return freeEdge[static_cast<std::size_t>(toInt(n))].isBetween(xP, xP + g.d);
+            });
+            if (!throughWall)
+                g.skew = face.centre - (xP + g.weight * g.d);
         }
     }
     return geometry;

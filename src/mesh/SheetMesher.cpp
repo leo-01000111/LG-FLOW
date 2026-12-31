@@ -2,7 +2,12 @@
 
 #include "mesh/FineRegion.hpp"
 #include "mesh/GmshSession.hpp"
+#include "mesh/RectangleMesher.hpp"
 #include "mesh/Sheet.hpp"
+#include "mesh/SolidMesher.hpp"
+#include "mesh/SolidSkin.hpp"
+#include "mesh/ShapeMesher.hpp"
+#include "mesh/WallLayers.hpp"
 
 #include <algorithm>
 #include <array>
@@ -25,6 +30,7 @@ using Eigen::Vector3d;
 
 constexpr double SAME       = 1e-6;  ///< Points this close are one, over the size of the box.
 constexpr double GROWTH     = 0.2;   ///< Change of the cell size per distance.
+constexpr double LAYER_CELLS = 1.5;  ///< Thickness of all thin cells over the size of those on the wall.
 constexpr double MAX_CELLS  = 3e6;
 constexpr double CELL_SHARE = 0.118;  ///< Volume of a regular tetrahedron over its side cubed.
 constexpr double LARGEST_ARC = 0.6 * std::numbers::pi;  ///< Gmsh needs arcs below half a circle.
@@ -249,7 +255,80 @@ struct Plan
     std::vector<Sheet>           sheets;
     std::vector<Plane>           planes;  ///< The six sides of the box, then the sheets.
     std::vector<FineRegionIn<3>> regions;
+    std::optional<SolidSurface>  solid;
 };
+
+/// Whether a point is inside a solid: the triangles then cover the whole sphere around it.
+bool isInside(const SolidSurface& solid, const Vector3d& p)
+{
+    double angle = 0.0;  // van Oosterom & Strackee 1983, IEEE Trans. Biomed. Eng. 30, 125-126
+    for (const auto& corners : solid.triangles)
+    {
+        const auto     at = [&](std::size_t k) -> Vector3d {
+            return solid.points[static_cast<std::size_t>(corners[k])] - p;
+        };
+        const Vector3d a = at(0), b = at(1), c = at(2);
+        const double   la = a.norm(), lb = b.norm(), lc = c.norm();
+        angle += 2.0 * std::atan2(a.dot(b.cross(c)),
+                                  la * lb * lc + a.dot(b) * lc + b.dot(c) * la + c.dot(a) * lb);
+    }
+    return std::abs(angle) > 2.0 * std::numbers::pi;
+}
+
+/// Whether a line from `a` to `b` goes through a triangle.
+bool pierces(const Vector3d& a, const Vector3d& b, const std::array<Vector3d, 3>& t)
+{
+    const Vector3d normal = (t[1] - t[0]).cross(t[2] - t[0]);
+    const double   above = (a - t[0]).dot(normal), below = (b - t[0]).dot(normal);
+    if (above * below > 0.0 || !(std::abs(above - below) > 0.0))
+        return false;
+    const Vector3d p = a + above / (above - below) * (b - a);
+    for (std::size_t k = 0; k < 3; ++k)
+        if ((t[(k + 1) % 3] - t[k]).cross(p - t[k]).dot(normal) < 0.0)
+            return false;
+    return true;
+}
+
+/// Sheets may cross each other, but a solid is only a set of triangles, which cannot be cut.
+void refuseTouching(const SolidSurface& solid, const Plane& plane, double same)
+{
+    const auto refuse = [&] {
+        throw std::invalid_argument("SheetMesher: " + plane.name
+                                    + " goes through the solid; they must not touch");
+    };
+    if (isInside(solid, plane.place(plane.loops.front().front().start)))
+        refuse();
+    std::vector<std::pair<Vector3d, Vector3d>> rim;
+    constexpr int                              PIECES = 32;  // per curve
+    for (const auto& loop : plane.loops)
+        for (const DrawnCurve& c : loop)
+        {
+            const int pieces = isArc(c) ? PIECES : 1;
+            for (int k = 0; k < pieces; ++k)
+                rim.emplace_back(plane.place(along(c, static_cast<double>(k) / pieces)),
+                                 plane.place(along(c, (k + 1.0) / pieces)));
+        }
+    for (const auto& corners : solid.triangles)
+    {
+        std::array<Vector3d, 3> t;
+        for (std::size_t k = 0; k < 3; ++k)
+            t[k] = solid.points[static_cast<std::size_t>(corners[k])];
+        for (const auto& [a, b] : rim)
+            if (pierces(a, b, t))
+                refuse();
+        for (std::size_t k = 0; k < 3; ++k)
+        {
+            const Vector3d &a = t[k], &b = t[(k + 1) % 3];
+            const double    above = plane.height(a), below = plane.height(b);
+            if (above * below > 0.0)
+                continue;
+            const Vector3d p =
+                std::abs(above - below) > 0.0 ? Vector3d(a + above / (above - below) * (b - a)) : a;
+            if (plane.contains(plane.local(p), same))
+                refuse();
+        }
+    }
+}
 
 Plan plan(const Config& config)
 {
@@ -258,9 +337,6 @@ Plan plan(const Config& config)
     const Vector3d number(positive(config, "mesh.Nx", 32), positive(config, "mesh.Ny", 32),
                           positive(config, "mesh.Nz", 32));
     const double   coarse = size.cwiseQuotient(number).minCoeff();
-    if (config.get<std::string>("shape.type", std::string("none")) != "none")
-        throw std::invalid_argument("SheetMesher: sheets do not work together with a solid yet. Set "
-                                    "shape.type to none");
     const std::vector<Sheet> sheets = Sheet::read(config, coarse);
 
     std::vector<Plane> planes;
@@ -316,7 +392,18 @@ Plan plan(const Config& config)
             expected += share * around.intersection(box).volume()
                         / (CELL_SHARE * std::pow(region.cell, 3));
     }
-    return {size, coarse, same, expected, sheets, planes, regions};
+    std::optional<SolidSurface> solid;
+    if (ShapeMesher::hasShape(config))
+    {
+        solid = SolidMesher::surface(config);
+        for (const Plane& plane : planes)
+            if (!plane.isSide)
+                refuseTouching(*solid, plane, same);
+        const auto [low, high] = solid->bounds();
+        expected += (high - low).prod()
+                    / (CELL_SHARE * std::pow(coarse / solidRefinement(config), 3));
+    }
+    return {size, coarse, same, expected, sheets, planes, regions, solid};
 }
 
 #ifdef LGFLOW_HAS_GMSH
@@ -455,7 +542,7 @@ private:
 };
 
 VolumeMesh copyCells(int volume, const std::vector<int>& surfaces, const std::vector<Plane>& planes,
-                     const std::vector<Sheet>& sheets)
+                     const std::vector<Sheet>& sheets, const std::vector<int>& skin)
 {
     constexpr int TRIANGLE = 2, TETRAHEDRON = 4;
     std::vector<std::size_t> tags, elements, nodes;
@@ -489,6 +576,14 @@ VolumeMesh copyCells(int volume, const std::vector<int>& surfaces, const std::ve
     std::map<VolumeMesh::FaceKey, int> patches;
     std::set<int>                      walls;
     std::map<int, Vector3d>            fans;
+    const auto                         addTriangles = [&](int surface, int patch) {
+        gmsh::model::mesh::getElementsByType(TRIANGLE, elements, nodes, surface);
+        for (std::size_t k = 0; k + 2 < nodes.size(); k += 3)
+            patches[VolumeMesh::keyOf(std::vector{nodeOf.at(nodes[k]), nodeOf.at(nodes[k + 1]),
+                                                  nodeOf.at(nodes[k + 2])})] = patch;
+    };
+    for (const int surface : skin)
+        addTriangles(surface, mesh.addPatch("shape"));
     for (std::size_t s = 0; s < surfaces.size(); ++s)
     {
         const int patch = mesh.addPatch(planes[s].name);
@@ -500,10 +595,7 @@ VolumeMesh copyCells(int volume, const std::vector<int>& surfaces, const std::ve
                 else
                     walls.insert(patch);
             }
-        gmsh::model::mesh::getElementsByType(TRIANGLE, elements, nodes, surfaces[s]);
-        for (std::size_t k = 0; k + 2 < nodes.size(); k += 3)
-            patches[VolumeMesh::keyOf(std::vector{nodeOf.at(nodes[k]), nodeOf.at(nodes[k + 1]),
-                                                  nodeOf.at(nodes[k + 2])})] = patch;
+        addTriangles(surfaces[s], patch);
     }
     mesh.buildConnectivity(patches, walls, fans);
     return mesh;
@@ -515,8 +607,7 @@ double expectedSheetCells(const Config& config) { return plan(config).expected; 
 
 VolumeMesh sheetMesh(const Config& config)
 {
-    const auto [size, coarse, same, expected, sheets, planes, regions] = plan(config);
-    using Region = FineRegionIn<3>;
+    const auto [size, coarse, same, expected, sheets, planes, regions, solid] = plan(config);
     if (expected > MAX_CELLS)
         throw std::invalid_argument("SheetMesher: one of the cell sizes is so small that there would "
                                     "be more than 3 million cells");
@@ -538,13 +629,17 @@ VolumeMesh sheetMesh(const Config& config)
         const GmshSession session;
         namespace geo   = gmsh::model::geo;
         namespace field = gmsh::model::mesh::field;
-        Builder          builder(joints);
+        const std::vector<int> skin = solid ? addSolid(*solid) : std::vector<int>{};
+        Builder                builder(joints);
         std::vector<int> surfaces;
         for (const Plane& plane : planes)
             surfaces.push_back(builder.add(plane));
         const std::vector<int> outside(surfaces.begin(), surfaces.begin() + 6);
         const std::vector<int> within(surfaces.begin() + 6, surfaces.end());
-        const int              fluid = geo::addVolume({geo::addSurfaceLoop(outside)});
+        std::vector<int>       around{geo::addSurfaceLoop(outside)};
+        if (solid)
+            around.push_back(geo::addSurfaceLoop(skin));
+        const int fluid = geo::addVolume(around);
         geo::synchronize();
         builder.embed();
         gmsh::model::mesh::embed(2, within, 3, fluid);
@@ -552,13 +647,13 @@ VolumeMesh sheetMesh(const Config& config)
         std::vector<double> sizes;
         for (std::size_t k = 0; k < sheets.size(); ++k)
         {
-            Eigen::AlignedBox3d around;
+            Eigen::AlignedBox3d extent;
             for (const DrawnCurve& c : planes[k + 6].loops.front())
-                around.extend(planes[k + 6].place(c.start));
+                extent.extend(planes[k + 6].place(c.start));
             const int distance = field::add("Distance");
             field::setNumbers(distance, "SurfacesList", {static_cast<double>(within[k])});
             field::setNumber(distance, "Sampling",
-                             std::clamp(2.0 * around.sizes().maxCoeff() / sheets[k].cell, 20.0, 200.0));
+                             std::clamp(2.0 * extent.sizes().maxCoeff() / sheets[k].cell, 20.0, 200.0));
             const int growing = field::add("Threshold");
             field::setNumber(growing, "InField", distance);
             field::setNumber(growing, "SizeMin", sheets[k].cell);
@@ -568,7 +663,7 @@ VolumeMesh sheetMesh(const Config& config)
                              std::max(coarse - sheets[k].cell, 1e-3 * coarse) / GROWTH);
             sizes.push_back(growing);
         }
-        for (const Region& r : regions)
+        for (const FineRegionIn<3>& r : regions)
         {
             const int region = field::add(r.round ? "Ball" : "Box");
             field::setNumber(region, "VIn", r.cell);
@@ -590,6 +685,8 @@ VolumeMesh sheetMesh(const Config& config)
                 field::setNumber(region, "Radius", r.half.x());
             sizes.push_back(region);
         }
+        if (solid)
+            sizes.push_back(solidCells(*solid, skin, coarse, solidRefinement(config)));
         const int smallest = field::add("Min");
         field::setNumbers(smallest, "FieldsList", sizes);
         field::setAsBackgroundMesh(smallest);
@@ -599,7 +696,32 @@ VolumeMesh sheetMesh(const Config& config)
         gmsh::option::setNumber("Mesh.Algorithm3D", 1);  // Delaunay
         gmsh::option::setNumber("Mesh.Optimize", 1);
         gmsh::model::mesh::generate(3);
-        return copyCells(fluid, surfaces, planes, sheets);
+        const VolumeMesh      cells = copyCells(fluid, surfaces, planes, sheets, skin);
+        const double          first = wallCell(config);
+        std::set<std::string> walls;
+        // All walls get as many layers. More than the smallest cells need would be too thin there.
+        double last = coarse;
+        for (const Sheet& sheet : sheets)
+            if (!sheet.isFan)
+            {
+                walls.insert(sheet.name);
+                last = std::min(last, sheet.cell);
+            }
+        for (std::size_t k = 0; k < 6; ++k)
+            if (isWallSide(config, planes[k].name))
+                walls.insert(planes[k].name);
+        double most = coarse;
+        if (solid)
+        {
+            const auto [low, high] = solid->bounds();
+            walls.insert("shape");
+            last = std::min(last, coarse / solidRefinement(config));
+            most = SOLID_LAYER_SHARE * (high - low).minCoeff();
+        }
+        if (!(first > 0.0) || walls.empty())
+            return solid ? repairFlatCells(cells, "shape") : cells;
+        return addWallLayers(cells, walls,
+                             {first, WALL_GROWTH, last, std::min(LAYER_CELLS * last, most)});
     }
     catch (const std::exception& e)
     {

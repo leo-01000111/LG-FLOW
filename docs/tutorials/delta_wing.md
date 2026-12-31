@@ -83,11 +83,17 @@ gets through to 0 Pa at 0.024 m³/s. The numbers are made up, and count for half
 Run again. The fan settles at 0.0153 m³/s and 194 Pa, which is a point on the curve. The Forces tab
 shows both.
 
+## Thin cells at the walls
+
+In releases after 0.11.0, "First at walls" under Mesh works here too. With 0.04 mm there are thin cells on both sides of
+the wing and on the walls of the tunnel. That makes 174 351 cells and a y+ of at most 1.9.
+With the fan on, half the wing then lifts 5.24 N with a drag of 3.10 N, 2 % less lift than without thin cells. The run
+takes about twice as long.
+
 ## What this leaves out
 
-- The cells at the wing are thick, with a y+ of up to 230, as in the exercise. The friction is
+- Without thin cells the y+ at the walls is up to 230, as in the exercise. The friction is
   therefore rough. Most of the force here is pressure, and the flow leaves the wing at its sharp edges.
 - The exercise has no measurements. The [validation](../../README.md#thin-walls-and-fans-3d) uses a slender delta wing at 20 degrees
   and a fan alone instead.
-- The fan adds no swirl, and its pressure rise does not depend on the flow.
-- Thin cells at walls do not work together with thin surfaces yet, and neither does a solid from an STL file.
+- The fan adds no swirl.

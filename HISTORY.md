@@ -2020,3 +2020,22 @@ Rules:
 - Changes:
   - Version 0.11.0: compressible flow with the nozzle (lab 5, the last of the six), meshes that refine
     themselves, fan curves, and thin walls and fans in 2D.
+
+## 2026-12-31 (Europe/Warsaw) - Thin cells on thin walls in 3D
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `addWallLayers` takes several walls, which may have no thickness and may touch each other, a side of the box or
+    a fan. At a free edge the layers go around it.
+  - A solid and thin walls can stand in the same box. `SolidSkin` has the part of `SolidMesher` that both need.
+  - `FreeEdge` says where a wall without thickness ends. The gradients leave out cells on the other side of the
+    wall, which share the nodes at its edge, and faces there get no skewness correction through the wall.
+- Notes:
+  - Layers that taper to nothing at a free edge gave a drag up to 20 % off, and runs diverged below 0.1 mm.
+  - All walls get as many layers. When the largest wall cells set that number, the small ones got far too many, and
+    the delta wing diverged. The smallest ones set it now.
+  - The 2D rotor with very thin cells still diverges with the default relaxation, for another reason.
+- Validation:
+  - Plate along the flow at Re = 1000: drag 3.2 to 3.7 % above theory with a first cell from 2 mm to 0.02 mm, 25 %
+    without thin cells.
+  - `cases/delta_wing` with a first cell of 0.04 mm: y+ at most 1.9, lift 5.24 N (5.38 N without), 751 iterations.
