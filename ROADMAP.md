@@ -292,8 +292,8 @@ and a tutorial.
 - [x] **More for thin walls and fans.** `#thin-walls` Fan curves, both in 2D drawings and sketches, and thin
       cells on them. In 3D also a solid in the same box. **M**
 - [x] **Nozzle.** `#lab-5` Compressible flow, a mesh that refines itself. **L+**
-- [ ] **More for compressible flow.** `#compressible` Second order that settles with a shock and separated
-      flow, time-accurate runs, 3D, heat through walls in the app. **L**
+- [ ] **More for compressible flow.** `#compressible` Second order now settles with a shock and separated
+      flow, except on a mesh that refines itself. To do: time-accurate runs, 3D, heat through walls in the app. **L**
 - [x] **Self-refining mesh for all flows.** `#adapt-everywhere` Also in the incompressible solver, with a
       choice of quantity, and new points on the curve of a wall. **M**
 

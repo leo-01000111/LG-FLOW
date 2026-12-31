@@ -5,6 +5,7 @@
  * leads to that at the outlet. Reference: Anderson, Modern Compressible Flow (2003), eqs. 3.30, 3.51,
  * 3.57, 3.63 and 5.20.
  */
+#include "mesh/ShapeMesher.hpp"
 #include "solver/CompressibleSolver.hpp"
 
 #include <gtest/gtest.h>
@@ -141,4 +142,38 @@ TEST(NozzleShock, Frictionless_StandsWhereOneDimensionalFlowSays)
     EXPECT_NEAR(shock, stands, 0.01 * LENGTH);
     EXPECT_NEAR(largest, expected.before, 0.02 * expected.before);
     EXPECT_NEAR(solver.massFlowOut("out"), choked, 0.005 * choked);
+}
+
+TEST(NozzleShock, SeparatedFlow_SecondOrder_Settles)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    Config c;
+    c.load("cases/nozzle/case.cfg");
+    c.set("mesh.file", std::string("cases/nozzle/nozzle.draw"));
+    c.set("mesh.cell", 0.006);
+    c.set("solver.convection_scheme", std::string("linear_upwind"));
+    c.set("solver.cfl", 30.0);
+    c.set("bc.inlet.pressure", 111457.5);
+    CompressibleSolver solver(c);
+    solver.initialize();
+    int steps = 0;
+    for (; steps < 5000 && !solver.isConverged(); ++steps)
+        solver.iterate();
+
+    // Where the gas near the axis falls below the speed of sound again.
+    double shock = 0.0;
+    for (int k = 0; k < solver.mesh().numCells(); ++k)
+    {
+        const Eigen::Vector2d& centre = solver.mesh().cell(CellId{k}).centre;
+        if (centre.y() < 0.012 && solver.gas().mach(solver.state(CellId{k})) > 1.0)
+            shock = std::max(shock, centre.x());
+    }
+    std::printf("separated nozzle: %d steps, residual %.1e, shock at %.4f, mass flow %.4f\n", steps,
+                solver.residual(), shock, solver.massFlowOut("outlet"));
+    EXPECT_TRUE(solver.isConverged());
+    // 0.247 to 0.248 on meshes from 3.5 to 6 mm; the first cell past it is the next one.
+    EXPECT_NEAR(shock, 0.246, 0.006);
+    EXPECT_NEAR(solver.massFlowOut("outlet"), 5.198, 0.02);
+    EXPECT_NEAR(solver.massFlowOut("inlet"), -solver.massFlowOut("outlet"), 0.002);
 }

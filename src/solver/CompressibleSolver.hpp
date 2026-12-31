@@ -31,7 +31,7 @@
  *   On faces that run along a shock the flux turns to HLL, after Quirk (1994).
  * - Friction and heat conduction: central, with the over-relaxed non-orthogonal correction. Without
  *   viscosity walls let the gas slip.
- * - Turbulence: `solver.turbulence` = SST, solved after every step. Its energy k is left out of the
+ * - Turbulence: `solver.turbulence` = SST, solved a few times after every step. Its energy k is left out of the
  *   pressure and the total energy, and the turbulent Prandtl number is 0.9.
  * - The implicit side has the first-order fluxes of Rusanov, and is solved by a BlockSystem.
  *

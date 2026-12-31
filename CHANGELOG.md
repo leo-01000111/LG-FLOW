@@ -15,6 +15,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.11.0.
 ### Changed
 
 - 3D runs on large unstructured meshes take about 40 % less time per iteration, with the same results.
+- Turbulent compressible runs need up to half as many steps, and second order (`linear_upwind`) now settles with a
+  shock and separated flow.
 
 ## [0.11.0] - 2026-12-31
 

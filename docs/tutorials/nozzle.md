@@ -5,7 +5,8 @@ pressure it passes the speed of sound in the narrowest part, the throat, and the
 through, however low the pressure behind it gets. With more pressure in front there is a shock.
 
 This follows the fifth exercise of a university course on Ansys
-([5](https://ccfd.github.io/courses/momp_lab05.html)). It needs LG-Flow 0.11.0 or later.
+([5](https://ccfd.github.io/courses/momp_lab05.html)). It needs LG-Flow 0.11.0 or later;
+the second-order part needs a version after that.
 
 ## The case
 
@@ -28,7 +29,7 @@ inlet, and the temperature, belong to the air at rest before it starts to move.
 
 ## The first run
 
-1. Press Run. It takes about 800 steps, less than a minute.
+1. Press Run. It takes about 450 steps, less than a minute.
 2. Choose Mach number in the list above the picture. The Mach number is the speed over that of sound.
    At the wall in the throat it reaches about 1.1, on the axis it stays just below 1.
 3. Open Forces at the bottom. The last rows have the mass flow, 4.23 kg/s in and out.
@@ -72,19 +73,24 @@ domain. Smaller ones give more cells.
 ## First or second order
 
 The case uses first-order differences ("Upwind", under Solve), like the exercise. They smear the flow a
-little, and settle fast. For second order choose Linear upwind and set the Courant number to 50.
+little, and settle fast. For second order choose Linear upwind and set the Courant number to 30. That takes
+1300 steps at 0.9 atm and 2600 at 1.1 atm.
 
 | | Largest Mach number | Mass flow |
 |---|---|---|
 | 0.9 atm, first order | 1.13 | 4.23 kg/s |
 | 0.9 atm, second order | 1.09 | 4.25 kg/s |
 | 1.1 atm, first order | 1.46 | 5.17 kg/s |
-| 1.1 atm, first order, refined mesh | 1.46 | 5.18 kg/s |
+| 1.1 atm, first order, refined mesh | 1.45 | 5.18 kg/s |
+| 1.1 atm, second order | 1.31 | 5.20 kg/s |
 
-At 0.9 atm the second-order residual stops near 2e-4, which is good enough here, but on a refined mesh
-neither order settles fully. At 1.1 atm second order does not
-settle at all: the shock and the slow air behind it keep swinging to and fro. The solver only looks for
-steady flow, so nothing can be read from that run.
+At 1.1 atm the order matters. With second order the air leaves the wall earlier, and the shock stands on the axis at
+x = 0.248 m instead of 0.280 m, so the air gets less fast in front of it. Meshes from 3.5 to 6 mm agree on that
+within 1 mm. A finer mesh does not correct first order here: the refined one still has the shock at 0.275 m.
+
+Two runs do not settle: second order with a shock on a mesh that refines itself, and 1 atm at the inlet, where
+the shock keeps moving to and fro just behind the throat. The solver only looks for steady flow, so nothing can be
+read from those.
 
 ## What this leaves out
 

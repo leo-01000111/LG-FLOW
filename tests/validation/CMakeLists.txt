@@ -164,7 +164,8 @@ set_tests_properties(Expansion PROPERTIES TIMEOUT 3600 LABELS "slow;validation")
 add_test(NAME CompressibleFlatPlate
     COMMAND lgflow_unstructured_validation --gtest_filter=CompressibleFlatPlate.*)
 set_tests_properties(CompressibleFlatPlate PROPERTIES TIMEOUT 1800 LABELS "slow;validation")
-add_test(NAME NozzleShock COMMAND lgflow_unstructured_validation --gtest_filter=NozzleShock.*)
+add_test(NAME NozzleShock COMMAND lgflow_unstructured_validation --gtest_filter=NozzleShock.*
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 set_tests_properties(NozzleShock PROPERTIES TIMEOUT 1800 LABELS "slow;validation")
 add_test(NAME DeltaWing COMMAND lgflow_unstructured_validation --gtest_filter=DeltaWing.*:FanDisc.*
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})

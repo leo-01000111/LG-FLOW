@@ -2063,3 +2063,22 @@ Rules:
   - 2D meshes keep their order, because the app matches results to its own mesh by the number of the cell.
 - Validation:
   - Forces on the wing after 100 iterations within 0.01 % of those before.
+
+## 2026-12-31 (Europe/Warsaw) - Second order that settles in compressible flow
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `CompressibleSolver` solves the turbulence model 5 times per step instead of once.
+  - The limiter leaves larger changes alone (K = 20 instead of 5 in Venkatakrishnan's formula).
+- Notes:
+  - The turbulence lagged behind the flow, and the shock with the separated flow behind it swung to and fro. Smaller
+    steps hid that. 3 solves are not enough.
+  - Tried without success: GMRES with the true second-order response of the flow, smaller changes per step, a frozen
+    or slowly changing limiter.
+  - Still unsettled: 1 atm at the inlet of `cases/nozzle`, and second order with a shock on a mesh that refines
+    itself.
+- Validation:
+  - `cases/nozzle` with `linear_upwind` and `solver.cfl = 30`: 0.9 atm settles in 1253 steps, 1.1 atm in 2645. First
+    order takes 426 steps at 0.9 atm, before 870.
+  - Shock on the axis at 0.247 to 0.248 m on meshes of 3.5 to 6 mm in second order, 0.280 m in first.
+  - `NozzleShock.SeparatedFlow_SecondOrder_Settles` is new.

@@ -366,7 +366,7 @@ the pressure only counts for gas that comes in faster than sound. Turbulence is 
 | `gas.gamma` | `1.4` | Ratio of the specific heats |
 | `gas.viscosity` | `1.789e-5` | Dynamic viscosity [Pa s]; 0 lets the gas slip along walls |
 | `gas.prandtl` | `0.72` | Prandtl number |
-| `solver.cfl` | `100` | Courant number of the steps. About 50 with `linear_upwind`, up to 300 with `upwind` |
+| `solver.cfl` | `100` | Courant number of the steps. About 30 with `linear_upwind`, up to 300 with `upwind` |
 | `solver.tolerance` | `1e-6` | Limit for the imbalance of the mass, relative to the first steps |
 
 #### A mesh that refines itself

@@ -20,7 +20,10 @@ constexpr int    REFERENCE_STEPS = 5;    ///< The residual counts from its large
 constexpr double LINEAR_REDUCTION = 0.05;
 constexpr int    LINEAR_STEPS     = 40;
 constexpr double LARGEST_CHANGE   = 0.2;  ///< Of density and energy of a cell in one step.
-constexpr double LIMITER_START    = 5.0;  ///< K of Venkatakrishnan.
+constexpr double LIMITER_START    = 20.0;  ///< K of Venkatakrishnan. With 5 the cells at a shock flicker.
+/// Solves of the turbulence model per step. With fewer than 5 it lags behind the flow, and a shock with
+/// separated flow behind it swings to and fro.
+constexpr int    TURBULENCE_STEPS = 5;
 constexpr double ROOM_TEMPERATURE = 293.15;
 constexpr double TURBULENT_PRANDTL = 0.9;
 /// Pressure ratio of neighbours in flow without a shock, and at one. Nothing may happen above SMOOTH, or
@@ -713,7 +716,8 @@ void CompressibleSolver::iterate()
         m_state[c] = next;
     }
     if (m_turbulence)
-        solveTurbulence(flux);
+        for (int k = 0; k < TURBULENCE_STEPS; ++k)
+            solveTurbulence(flux);
     m_currentCfl = least < 0.5 ? std::max(1.0, 0.5 * m_currentCfl)
                                : std::min(m_cfl, CFL_GROWTH * m_currentCfl);
 
