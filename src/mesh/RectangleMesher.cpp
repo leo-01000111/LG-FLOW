@@ -13,6 +13,8 @@
 
 namespace
 {
+constexpr int MAX_CELLS_ALONG = 100'000;  ///< In one direction.
+
 /// Grid lines from 0 to `length`, the first cell `first` thick and each thicker than the last by the
 /// same factor of WALL_GROWTH at most.
 std::vector<double> growingLines(double length, double first)
@@ -151,6 +153,8 @@ std::vector<double> gridLines(const Config& config, const std::string& axis,
     const bool   wallHigh = isWallSide(config, high);
     if (n <= 0 || !(length > 0.0))
         throw std::invalid_argument("mesh.N" + axis + " and mesh.L" + axis + " must be > 0");
+    if (n > MAX_CELLS_ALONG)
+        throw std::invalid_argument("mesh.N" + axis + " must be at most " + std::to_string(MAX_CELLS_ALONG));
     return gradedLines(length, length / n, first, wallLow, wallHigh, axis);
 }
 

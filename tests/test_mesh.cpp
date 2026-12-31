@@ -262,3 +262,9 @@ TEST(Mesh, GetNeighbors_OutOfRange_Throws)
     EXPECT_THROW(static_cast<void>(mesh.getNeighbors(-1)), std::out_of_range);
     EXPECT_THROW(static_cast<void>(mesh.getNeighbors(40)), std::out_of_range);
 }
+
+TEST(Mesh, Load_MoreCellsThanAnIntCounts_Throws)
+{
+    Mesh mesh;
+    EXPECT_THROW(mesh.load(65537, 65537, 1.0, 1.0), std::invalid_argument);
+}

@@ -1,7 +1,13 @@
 #include "core/Mesh.hpp"
 
+#include <cstdint>
 #include <stdexcept>
 #include <string>
+
+namespace
+{
+constexpr std::int64_t MAX_CELLS = 100'000'000;  ///< Keeps the numbers of cells and faces within an int.
+}  // namespace
 
 // Uniform structured Cartesian mesh for 2D cell-centred FVM.
 // Indexing spec (must match header contract):
@@ -15,6 +21,10 @@ void Mesh::load(int Nx, int Ny, double Lx, double Ly)
         throw std::invalid_argument("Mesh::load: Nx and Ny must be positive");
     if (Lx <= 0.0 || Ly <= 0.0)
         throw std::invalid_argument("Mesh::load: Lx and Ly must be positive");
+
+    if (static_cast<std::int64_t>(Nx) * Ny > MAX_CELLS)
+        throw std::invalid_argument("Mesh::load: " + std::to_string(Nx) + " x " + std::to_string(Ny)
+                                    + " cells are too many, " + std::to_string(MAX_CELLS) + " is the most");
 
     m_Nx = Nx;
     m_Ny = Ny;

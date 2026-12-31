@@ -755,3 +755,21 @@ TEST(Sketch, SetThin_CopiesAround_RepeatTheLinesOnly)
     const CurveId round = s.addCircle(Sketch::ORIGIN, 0.1, "shaft");
     EXPECT_THROW(s.setThin(round, true), std::invalid_argument);
 }
+
+TEST(Sketch, SizeOf_LongChainOfReusedSizes_IsQuick)
+{
+    // Each size names the one before three times. Without a memory of the values this takes 3^40 steps.
+    Sketch  s;
+    PointId last = Sketch::ORIGIN;
+    RuleId  id{};
+    for (int k = 0; k < 40; ++k)
+    {
+        const PointId next = s.addPoint({k + 1.0, 0.0});
+        const std::string before = "s" + std::to_string(k - 1);
+        const std::string size   = k == 0 ? "1" : before + " + " + before + " - " + before;
+        ASSERT_EQ(add(s, SketchRule::Kind::DISTANCE_X, {last, next}, {}, size, "s" + std::to_string(k), &id),
+                  SketchChange::DONE);
+        last = next;
+    }
+    EXPECT_NEAR(s.sizeOf(id), 1.0, 1e-12);
+}

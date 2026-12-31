@@ -140,20 +140,28 @@ double Sketch::measure(const SketchRule& rule) const
     }
 }
 
-double Sketch::sizeOf(const std::string& expression, int depth) const
+double Sketch::sizeOf(const std::string& expression, std::map<std::string, double>& known, int depth) const
 {
     if (depth > MAX_DEPTH)
         refuse("sizes that depend on each other go round in a circle");
     return evaluate(expression, [&](const std::string& name) {
+        if (const auto found = known.find(name); found != known.end())
+            return found->second;
         for (const auto& [id, rule] : m_rules)
             if (rule.isDimension() && rule.name == name)
             {
                 if (rule.reference)
                     refuse("'" + name + "' follows from other sizes, so none can use it");
-                return sizeOf(rule.size, depth + 1);
+                return known[name] = sizeOf(rule.size, known, depth + 1);
             }
         refuse("there is no size called '" + name + "'");
     });
+}
+
+double Sketch::sizeOf(const std::string& expression) const
+{
+    std::map<std::string, double> known;
+    return sizeOf(expression, known, 0);
 }
 
 double Sketch::sizeOf(RuleId id) const
@@ -161,7 +169,7 @@ double Sketch::sizeOf(RuleId id) const
     const SketchRule& rule = m_rules.at(id);
     if (!rule.isDimension())
         refuse("this rule has no size");
-    return rule.reference ? measure(rule) : sizeOf(rule.size, 0);
+    return rule.reference ? measure(rule) : sizeOf(rule.size);
 }
 
 PointId Sketch::addPoint(const Eigen::Vector2d& position)
@@ -460,7 +468,7 @@ void Sketch::checkSizes() const
     }
     for (const SketchPattern& pattern : m_patterns)
     {
-        const double count = sizeOf(pattern.count, 0);
+        const double count = sizeOf(pattern.count);
         if (count < 1.0 || count > MAX_COPIES || std::abs(count - std::round(count)) > WHOLE)
             refuse("the number of copies must be a whole number of 1 or more");
     }
@@ -636,7 +644,7 @@ SketchChange Sketch::join(PointId kept, PointId gone)
 
 SketchChange Sketch::fillet(PointId corner, const std::string& size)
 {
-    const double         r = sizeOf(size, 0);
+    const double         r = sizeOf(size);
     std::vector<CurveId> lines;
     for (const auto& [id, c] : m_curves)
         if (!c.construction && !c.isClosed() && (c.start == corner || c.end == corner))
@@ -978,7 +986,7 @@ std::vector<DrawnCurve> Sketch::copies() const
                 loop = loopOf(id);
             else
                 loop.push_back(drawn(id, true));
-        const auto count = std::lround(sizeOf(pattern.count, 0));
+        const auto count = std::lround(sizeOf(pattern.count));
         for (long k = 1; k < count; ++k)
         {
             const Drawing::Loop copy = Drawing::turned(
@@ -1041,7 +1049,7 @@ void Sketch::setPattern(CurveId id, PointId centre, const std::string& count)
         *this = before;
         throw;
     }
-    if (std::lround(sizeOf(count, 0)) == 1)
+    if (std::lround(sizeOf(count)) == 1)
         m_patterns.pop_back();
 }
 
@@ -1215,7 +1223,7 @@ Drawing Sketch::drawing() const
         loops.push_back(loop);
         if (pattern == m_patterns.end())
             continue;
-        const auto count = std::lround(sizeOf(pattern->count, 0));
+        const auto count = std::lround(sizeOf(pattern->count));
         for (long k = 1; k < count; ++k)
             loops.push_back(Drawing::turned(loop, point(pattern->centre),
                                             2.0 * std::numbers::pi * static_cast<double>(k)
@@ -1231,7 +1239,7 @@ Drawing Sketch::drawing() const
     for (const SketchPattern& pattern : m_patterns)
         if (curve(pattern.curve).thin)
             for (const CurveId id : outlineOf(pattern.curve))
-                for (long k = 1, count = std::lround(sizeOf(pattern.count, 0)); k < count; ++k)
+                for (long k = 1, count = std::lround(sizeOf(pattern.count)); k < count; ++k)
                     thin.push_back(Drawing::turned({drawn(id, true)}, point(pattern.centre),
                                                    2.0 * std::numbers::pi * static_cast<double>(k)
                                                        / static_cast<double>(count)));

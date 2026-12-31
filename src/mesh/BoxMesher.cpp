@@ -8,10 +8,17 @@
 #include <string>
 #include <vector>
 
+namespace
+{
+constexpr double MAX_NODES = 1e8;  ///< Keeps the numbers of nodes and faces within an int.
+}  // namespace
+
 VolumeMesh boxMesh(std::span<const double> x, std::span<const double> y, std::span<const double> z)
 {
     if (x.size() < 2 || y.size() < 2 || z.size() < 2)
         throw std::invalid_argument("boxMesh: needs two grid planes in each direction");
+    if (static_cast<double>(x.size()) * static_cast<double>(y.size()) * static_cast<double>(z.size()) > MAX_NODES)
+        throw std::invalid_argument("boxMesh: the mesh has too many cells");
     VolumeMesh        mesh;
     const std::size_t nx = x.size() - 1, ny = y.size() - 1, nz = z.size() - 1;
     for (const double zk : z)

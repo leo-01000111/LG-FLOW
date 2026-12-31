@@ -286,7 +286,9 @@ private:
     void check(const SketchRule& rule) const;
     /** @brief Checks the names and sizes of all dimensions. */
     void checkSizes() const;
-    [[nodiscard]] double sizeOf(const std::string& expression, int depth) const;
+    [[nodiscard]] double sizeOf(const std::string& expression) const;
+    /// `known` keeps the sizes used so far, so that each is computed once.
+    [[nodiscard]] double sizeOf(const std::string& expression, std::map<std::string, double>& known, int depth) const;
     [[nodiscard]] std::vector<std::vector<CurveId>> outlines() const;
     /** @brief All curves of its kind, thin or not, that hang together with this one. */
     [[nodiscard]] std::set<CurveId> outlineOf(CurveId id) const;
