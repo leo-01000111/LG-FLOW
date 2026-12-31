@@ -82,7 +82,7 @@ h3{font-weight:700;font-size:20px;line-height:1.3}.stages p{font-size:17px}
 .knobs{display:flex;align-items:center;gap:16px;padding:10px 14px;background:var(--chrome);border:1px solid var(--line);font-size:16px}
 .knobs input{flex:1;min-width:60px;height:32px;accent-color:var(--dye)}.knobs output{min-width:5.6em;text-align:right;font-variant-numeric:tabular-nums}
 .pick{margin-bottom:12px}
-section:not(.hero)>.pick{display:flex}
+section:not(.hero)>.pick{display:flex;flex-wrap:wrap;row-gap:4px}
 .tests td,.tests th{text-align:left;white-space:normal}.tests td:nth-child(3){font-weight:700}
 .worst{background:var(--wash)}.text+.scroll{margin-top:28px}
 #limits{background:var(--ground)}

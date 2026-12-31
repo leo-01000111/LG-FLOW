@@ -24,6 +24,9 @@ PAGES = [
     ("delta_wing", "delta-wing.html", "Paper plane, fan included",
      "Half a delta wing in a wind tunnel in 3D, with a fan across its middle.",
      "case-delta", "Speed around the tilted wing from the side, with the fast jet of the fan under its rear half"),
+    ("nozzle", "nozzle.html", "Faster than its own noise",
+     "Air flows through a round nozzle, passes the speed of sound and slows down suddenly at a shock.",
+     "tut-nozzle", "Mach number in half of the nozzle, dropping suddenly at the shock behind the throat"),
 ]
 
 

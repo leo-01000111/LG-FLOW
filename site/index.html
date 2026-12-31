@@ -125,7 +125,7 @@
     <p>Geometry, Physics, Solve, Results, and that is also the order you need them in. While the solver runs you can watch the flow and the residuals change.</p>
   </div>
   <div class="seg pick" role="group" aria-label="Case shown">
-    <button type="button" data-shot="app-sketch" aria-pressed="true">Sketch</button><button type="button" data-shot="app-heat" aria-pressed="false">Warm wall, 2D</button><button type="button" data-shot="app-cube" aria-pressed="false">Cube, 3D</button><button type="button" data-shot="app-hotcube" aria-pressed="false">Hot cube, 3D</button><button type="button" data-shot="app-dough" aria-pressed="false">Doughnut, 3D</button>
+    <button type="button" data-shot="app-sketch" aria-pressed="true">Sketch</button><button type="button" data-shot="app-heat" aria-pressed="false">Warm wall, 2D</button><button type="button" data-shot="tut-nozzle" aria-pressed="false">Nozzle, 2D</button><button type="button" data-shot="app-cube" aria-pressed="false">Cube, 3D</button><button type="button" data-shot="app-hotcube" aria-pressed="false">Hot cube, 3D</button><button type="button" data-shot="app-dough" aria-pressed="false">Doughnut, 3D</button>
   </div>
   <div class="shot">
     <img id="shot" data-look="app-sketch" src="assets/app-sketch-cool-light.webp" width="1440" height="900" loading="lazy" alt="The LG-Flow window: four stages along the top, settings on the left, and a drawing or a result next to them">
@@ -195,12 +195,12 @@
 <section id="limits">
   <div class="head">
     <h2>Please don’t ask it to</h2>
-    <p>Version 0.10.0 can’t do these. Fast air is next, and the CAD files come after it.</p>
+    <p>Version 0.11.0 can’t do these. The CAD files are next.</p>
   </div>
   <dl class="cant">
     <div><dt>Heat and turbulence together</dt><dd>Pick one.</dd></div>
     <div><dt>CAD files</dt><dd>It opens STL files in 3D, but no STEP files. The sketch editor is for 2D.</dd></div>
-    <div><dt>Fast air</dt><dd>It treats air as if it can’t be squeezed, which holds up to about 100 m/s.</dd></div>
+    <div><dt>Fast air in 3D</dt><dd>Above about 100 m/s air gets squeezed. The app can work that out, but only in 2D or in round things, and only for steady flow.</dd></div>
     <div><dt>Turbulent flow that changes in time</dt><dd>Turbulence works for steady flow only. Smooth flow can change as it likes.</dd></div>
   </dl>
 </section>
@@ -212,7 +212,7 @@
   </div>
   <ol class="stages">
     <li><h3>The third dimension</h3><p>Flow, heat and turbulence work in 3D now, also around your own shapes. The turbulence model agrees with NASA’s bump that has sides, too.</p></li>
-    <li><h3>A whole lab course</h3><p>Six exercises that engineering students do in Ansys, done here from the first mesh to the last plot. Five of them work, among them the <a href="step.html">step</a>, the <a href="fan.html">fan</a> and the <a href="delta-wing.html">delta wing</a>. The last one is a nozzle at the speed of sound.</p></li>
+    <li><h3>A whole lab course</h3><p>Six exercises that engineering students do in Ansys, done here from the first mesh to the last plot. All six work now. They include a <a href="step.html">step</a>, a <a href="fan.html">fan</a>, a <a href="delta-wing.html">delta wing</a> and a <a href="nozzle.html">nozzle</a> with a shock in it.</p></li>
     <li><h3>CAD files</h3><p>Open a STEP file and get a mesh out of it. For STL files this already works.</p></li>
     <li><h3>Solid things that bend</h3><p>Stress and vibration, tested on the NAFEMS cases.</p></li>
     <li><h3>All of it at once</h3><p>A flexible flap in a flow, where each one keeps moving the other.</p></li>
@@ -225,6 +225,7 @@
     <p>On Windows, the installed app finds new versions by itself from 0.7.0 on. Older ones have to be updated by hand once.</p>
   </div>
   <dl class="news">
+    <div><dt>0.11.0 <span>31 December 2026</span></dt><dd>Air faster than sound, and a tutorial about it. Meshes that add cells where the flow needs them. Fans that move less air when it’s harder to push. Walls without thickness in 2D.</dd></div>
     <div><dt>0.10.0 <span>30 December 2026</span></dt><dd>A sketch editor, and an app in four stages. Fans that turn, round pipes, surfaces without thickness, and a third turbulence model. Four new tutorials.</dd></div>
     <div><dt>0.9.0 <span>26 December 2026</span></dt><dd>Your own 3D shapes, from STL files. Versions for Mac and Linux. Reports of a run, and cases that open with a double-click.</dd></div>
     <div><dt>0.8.0 <span>26 December 2026</span></dt><dd>Heat and turbulence in 3D. It uses several cores, so turbulent runs take less than half the time. The wing no longer blows up when you tilt it.</dd></div>
