@@ -22,6 +22,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
         $<$<AND:$<CONFIG:Release>,$<BOOL:${LGFLOW_NATIVE}>>:-march=native>
         # AddressSanitizer + UBSan: only in Debug, GCC/Clang only
         $<$<CONFIG:Debug>:-fsanitize=address,undefined>
+        # A report of UBSan ends the program, so that a test cannot pass with one.
+        $<$<CONFIG:Debug>:-fno-sanitize-recover=undefined>
         $<$<CONFIG:Debug>:-fno-omit-frame-pointer>
     )
     add_link_options(
@@ -110,6 +112,7 @@ set(FLOWCORE_SOURCES
     src/solver/UnstructuredNavierStokesSolver.cpp
     src/io/VTKWriter.cpp
     src/io/CaseCatalog.cpp
+    src/utils/Interrupt.cpp
     src/utils/Logger.cpp
     src/utils/Config.cpp
     src/utils/Parallel.cpp

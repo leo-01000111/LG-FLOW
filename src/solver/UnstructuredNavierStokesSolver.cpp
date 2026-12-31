@@ -12,6 +12,7 @@
 #include "solver/TransportSolver.hpp"
 #include "solver/Turbulence.hpp"
 #include "utils/Parallel.hpp"
+#include "utils/Interrupt.hpp"
 #include "utils/Logger.hpp"
 
 
@@ -1379,6 +1380,11 @@ void SimpleSolver<Dim>::run(int maxIter)
         if (steady && isConverged())
         {
             Logger::get().info("Converged at iteration " + std::to_string(k));
+            return;
+        }
+        if (Interrupt::requested())
+        {
+            Logger::get().warn("Stopped with Ctrl+C after step " + std::to_string(k));
             return;
         }
     }

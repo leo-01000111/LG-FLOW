@@ -3,6 +3,7 @@
 #include "solver/NavierStokesSolver.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 #include "utils/Config.hpp"
+#include "utils/Interrupt.hpp"
 #include "utils/Logger.hpp"
 #include "validate/SelfCheck.hpp"
 
@@ -148,7 +149,8 @@ void runGasInTime(CompressibleSolverIn<Dim>& solver, const Config& config, const
     if (every <= 0)
         throw std::invalid_argument("output.vtk_interval must be > 0");
     int unfinished = 0;
-    for (int k = 1; k <= steps; ++k)
+    int k = 1;
+    for (; k <= steps && !Interrupt::requested(); ++k)
     {
         const int iterations = solver.advance();
         unfinished += solver.isConverged() ? 0 : 1;
@@ -168,10 +170,21 @@ void runGasInTime(CompressibleSolverIn<Dim>& solver, const Config& config, const
         if (k % REPORT == 0)
             Logger::get().info(std::format("step {}: {:.6g} s, {} iterations", k, solver.time(), iterations));
     }
+    if (Interrupt::requested())
+        Logger::get().warn(std::format("Stopped with Ctrl+C after step {}", k - 1));
     if (unfinished > 0)
         Logger::get().warn(std::format("{} of {} time steps stopped at solver.max_inner before converging. Try a "
                                        "smaller solver.dt",
-                                       unfinished, steps));
+                                       unfinished, k - 1));
+}
+
+/** @brief Replaces unfinished.vtk by the flow so far. A kill during the writing leaves the last one. */
+template <int Dim>
+void writeUnfinished(const CompressibleSolverIn<Dim>& solver, const std::filesystem::path& outDir)
+{
+    const std::filesystem::path part = outDir / "unfinished.part";
+    writeGas(solver, part.string());
+    std::filesystem::rename(part, outDir / "unfinished.vtk");
 }
 
 /** @brief Runs a case of compressible flow, `solver.compressible` = true. */
@@ -185,6 +198,9 @@ void runCompressible(const Config& config)
 
     const std::string outDir = config.get<std::string>("output.dir", "output");
     std::filesystem::create_directories(outDir);
+    // The result of an earlier run must not pass for one of this run if it fails.
+    std::filesystem::remove(outDir + "/result.vtk");
+    std::filesystem::remove(outDir + "/unfinished.vtk");
     if (solver.isTransient())
         runGasInTime(solver, config, outDir);
     else
@@ -194,21 +210,29 @@ void runCompressible(const Config& config)
             throw std::runtime_error("cannot write to '" + outDir + "'");
         history << "iter,mass_residual\n";
         const int maxIter = config.get<int>("solver.max_iter", 1000);
-        while (solver.iteration() < maxIter && !solver.isConverged())
+        const int every   = config.get<int>("output.vtk_interval", 100);
+        if (every <= 0)
+            throw std::invalid_argument("output.vtk_interval must be > 0");
+        while (solver.iteration() < maxIter && !solver.isConverged() && !Interrupt::requested())
         {
             solver.iterate();
             history << std::format("{},{:.8e}\n", solver.iteration(), solver.residual());
             if (solver.iteration() % REPORT == 0)
                 log.info(std::format("step {}: residual {:.3e}", solver.iteration(), solver.residual()));
+            if (solver.iteration() % every == 0)
+                writeUnfinished(solver, outDir);
         }
         if (solver.isConverged())
             log.info(std::format("Converged after {} steps", solver.iteration()));
+        else if (Interrupt::requested())
+            log.warn(std::format("Stopped with Ctrl+C after step {}", solver.iteration()));
         else
             log.warn(std::format("Stopped at solver.max_iter = {} before converging", maxIter));
     }
 
     const auto&  mesh    = solver.mesh();
     const double fastest = writeGas(solver, outDir + "/result.vtk");
+    std::filesystem::remove(outDir + "/unfinished.vtk");
     log.info("VTK output written to " + outDir + "/result.vtk");
     log.info(std::format("Largest Mach number: {:.4g}", fastest));
 
@@ -259,6 +283,8 @@ void runVolume(const Config& config)
     }
     Logger::get().info("Results written to " + outDir + "/result.vtk and forces.csv");
 }
+/** @brief 130 after Ctrl+C, as shells expect, or else 0. */
+int exitCode() { return Interrupt::requested() ? 130 : 0; }
 }  // namespace
 
 /**
@@ -306,6 +332,8 @@ int main(int argc, char* argv[])
             return 1;
         }
 
+        Interrupt::listen();
+
         // Load configuration
         Config config;
         config.load(configPath);
@@ -334,22 +362,22 @@ int main(int argc, char* argv[])
         if (CompressibleSolver::isNeeded(config))
         {
             runCompressible<2>(config);
-            return 0;
+            return exitCode();
         }
         if (VolumeCompressibleSolver::isNeeded(config))
         {
             runCompressible<3>(config);
-            return 0;
+            return exitCode();
         }
         if (VolumeNavierStokesSolver::isNeeded(config))
         {
             runVolume(config);
-            return 0;
+            return exitCode();
         }
         if (UnstructuredNavierStokesSolver::isNeeded(config))
         {
             runUnstructured(config);
-            return 0;
+            return exitCode();
         }
 
         // Construct and initialise solver
@@ -392,5 +420,5 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    return 0;
+    return exitCode();
 }

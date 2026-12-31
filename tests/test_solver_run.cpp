@@ -1,4 +1,5 @@
 #include "solver/NavierStokesSolver.hpp"
+#include "utils/Interrupt.hpp"
 #include "utils/Config.hpp"
 
 #include <cmath>
@@ -56,6 +57,25 @@ std::string makeTempDir(const std::string& suffix)
 }
 
 }  // namespace
+
+TEST(NavierStokesSolver, Run_AfterAnInterrupt_StopsWithItsHistory)
+{
+    const std::string  tmpDir = makeTempDir("interrupt");
+    NavierStokesSolver solver(makeSmallConfig(tmpDir));
+    solver.initialize();
+    Interrupt::set(true);
+    solver.run(50);
+    Interrupt::set(false);
+
+    std::ifstream history(tmpDir + "/history.csv");
+    std::string   line;
+    int           lines = 0;
+    while (std::getline(history, line))
+        ++lines;
+    history.close();
+    EXPECT_EQ(lines, 2);  // the header and one step
+    std::filesystem::remove_all(tmpDir);
+}
 
 // ── Step: residuals after one step ────────────────────────────────────────────
 

@@ -2,6 +2,7 @@
 
 #include "solver/Discretization.hpp"
 #include "solver/Turbulence.hpp"
+#include "utils/Interrupt.hpp"
 #include "utils/Logger.hpp"
 
 #include <algorithm>
@@ -430,6 +431,11 @@ void NavierStokesSolver::run(int maxIter)
                 "Converged at iteration " + std::to_string(iter + 1)
                 + " (vel=" + std::to_string(m_velResidual)
                 + " cont=" + std::to_string(m_contResidual) + ")");
+            return;
+        }
+        if (Interrupt::requested())
+        {
+            Logger::get().warn("Stopped with Ctrl+C after iteration " + std::to_string(iter + 1));
             return;
         }
     }
