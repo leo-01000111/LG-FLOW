@@ -2015,3 +2015,8 @@ Rules:
   - Fan across a channel, straight or slanted, plane or around an axis: the pressure step and nothing else.
   - Plate across the flow: force and momentum balance agree within 2 %.
   - Rotor with 4 thin blades: torque 0.0310 N with a first cell of 2 mm, 0.0303 N with blades 40 mm thick.
+
+## 2026-12-31 (Europe/Warsaw) - Release 0.11.0
+- Changes:
+  - Version 0.11.0: compressible flow with the nozzle (lab 5, the last of the six), meshes that refine
+    themselves, fan curves, and thin walls and fans in 2D.

@@ -5,7 +5,7 @@ pressure it passes the speed of sound in the narrowest part, the throat, and the
 through, however low the pressure behind it gets. With more pressure in front there is a shock.
 
 This follows the fifth exercise of a university course on Ansys
-([5](https://ccfd.github.io/courses/momp_lab05.html)). It needs LG-Flow newer than 0.10.0.
+([5](https://ccfd.github.io/courses/momp_lab05.html)). It needs LG-Flow 0.11.0 or later.
 
 ## The case
 
