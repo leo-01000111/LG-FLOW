@@ -2158,3 +2158,26 @@ Rules:
 - Changes:
   - Version 0.12.0: compressible flow in time and in 3D, with heat through walls and outlets that let sound out,
     thin cells on thin walls in 3D, and faster 3D runs.
+
+## 2026-12-31 (Europe/Warsaw) - Shocks that settle
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `CompressibleSolver`: second order drops to first order through a shock and next to it, along the pressure
+    gradient only. A shock is a pressure ratio below 0.85 between cells that move towards each other.
+  - An inlet faster than sound, in whatever direction, uses a Riemann flux, so a shock can leave through it.
+  - An outlet cannot get faster than sound for gas that arrives slower than sound (characteristic limit).
+  - The Linux jobs of CI with the sanitizers build with -O1: their tests took 72 of 78 minutes and reached the limit.
+- Notes:
+  - It was not the carbuncle: plain HLL on all faces failed on the same meshes. Shocks that wandered into the inlet
+    during the first steps stayed there, with up to 500 bar behind them.
+  - First order in whole cells at the shock settled as well, but smeared the boundary layer under it, and the shock
+    in the separated nozzle moved from 0.248 to 0.260 m.
+  - A shock that is pressed against an inlet leaves the speed behind it uneven, by 4 % from row to row, with HLL on the
+    inlet too. The pressure is right within 1 %.
+- Validation:
+  - Cylinder at Mach 2, 24 to 96 cells out and 8 to 40 around: 29 of 30 meshes settle within 1000 steps, 5 before.
+    Sphere: 8 of 8, 5 before. `cases/sphere/case_mach2.cfg` takes 196 steps.
+  - Nozzle at 1.1 atm on a mesh that refines itself, SST: settles with cells of 4.5 and 5 mm, with 4 mm the
+    residual stays at 3e-3. Without friction it settles.
+  - `BluntSphere`: nose pressure 5.56 instead of 5.50 (exact 5.640).

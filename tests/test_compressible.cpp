@@ -343,6 +343,67 @@ TEST(CompressibleSolver, Iterate_MeshThatAdapts_IsFineAtTheShockOnly)
                 1e-3 * std::abs(solver.massFlowOut("left")));
 }
 
+TEST(CompressibleSolver, Iterate_OutletIntoVeryLowPressure_LeavesAtTheSpeedOfSound)
+{
+    Config     c;
+    c.set("gas.viscosity", 0.0);
+    c.set("solver.tolerance", 1e-6);
+    c.set("bc.left.type", std::string("PRESSURE_INLET"));
+    c.set("bc.left.pressure", 2e5);
+    c.set("bc.left.temperature", 300.0);
+    c.set("bc.right.type", std::string("OUTLET"));
+    c.set("bc.right.pressure", 1e3);
+    c.set("bc.top.type", std::string("SYMMETRY"));
+    c.set("bc.bottom.type", std::string("SYMMETRY"));
+    CompressibleSolver solver(c);
+    solver.initialize(between(30, 3, 1.0, [](double) { return 0.0; }, [](double x) { return 0.13 - 0.03 * x; }));
+    solve(solver, 1000);
+    // As much as can pass the opening: Anderson (2003), eq. 5.21.
+    const double ideal = 0.1 * 2e5 * std::sqrt(1.4 / (287.05 * 300.0)) * std::pow(1.2, -3.0);
+    std::printf("out %.4f, ideal %.4f, %d steps\n", solver.massFlowOut("right"), ideal, solver.iteration());
+    EXPECT_TRUE(solver.isConverged());
+    EXPECT_NEAR(solver.massFlowOut("right"), ideal, 0.01 * ideal);
+}
+
+TEST(CompressibleSolver, Iterate_ShockAtASupersonicInlet_LeavesThroughIt)
+{
+    const auto   flat = [](double y) { return [y](double) { return y; }; };
+    const double speed = 2.0 * std::sqrt(1.4 * 287.05 * 300.0);
+    Config       c;
+    c.set("gas.viscosity", 0.0);
+    c.set("solver.tolerance", 1e-8);
+    c.set("bc.left.type", std::string("INLET"));
+    c.set("bc.left.value_x", speed);
+    c.set("bc.left.pressure", 1e5);
+    c.set("bc.left.temperature", 300.0);
+    c.set("bc.right.type", std::string("OUTLET"));
+    c.set("bc.right.pressure", 5e5);  // more than behind a normal shock, 4.5e5, so the shock runs upstream
+    c.set("bc.top.type", std::string("SYMMETRY"));
+    c.set("bc.bottom.type", std::string("SYMMETRY"));
+    CompressibleSolver solver(c);
+    solver.initialize(between(30, 3, 1.0, flat(0.0), flat(0.1)));
+    solver.setState([](const Eigen::Vector2d&) { return Gas::State{5e5, Eigen::Vector2d::Zero(), 500.0}; });
+    solve(solver, 1500);
+    // The shock has left upstream, at the speed that gives this pressure: Anderson (2003), eq. 7.13 and 7.16.
+    const double sound = std::sqrt(1.4 * 287.05 * 300.0), shock = std::sqrt(4.0 * 6.0 / 7.0 + 1.0);
+    const double behind = speed - sound / 1.2 * (shock - 1.0 / shock);
+    std::printf("steps %d  residual %.1e  speed %.2f (%.2f)\n", solver.iteration(), solver.residual(),
+                solver.state(CellId{15}).velocity.x(), behind);
+    EXPECT_TRUE(solver.isConverged());
+    // The cells at the inlet show the smeared shock. It leaves the rows a little uneven, so the mean counts.
+    double mean = 0.0;
+    int    cells = 0;
+    for (int k = 0; k < solver.mesh().numCells(); ++k)
+    {
+        if (solver.mesh().cell(CellId{k}).centre.x() < 0.2)
+            continue;
+        EXPECT_NEAR(solver.state(CellId{k}).pressure, 5e5, 0.01 * 5e5);
+        mean += solver.state(CellId{k}).velocity.x();
+        ++cells;
+    }
+    EXPECT_NEAR(mean / cells, behind, 0.02 * behind);
+}
+
 TEST(CompressibleSolver, Advance_ShockTube_FollowsTheExactSolution)
 {
     // Sod (1978), scaled to 1 bar and 1 kg/m3 on the left. The exact solution, Toro (2009), sec. 4.3.3:

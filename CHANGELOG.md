@@ -6,6 +6,18 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.12.0.
 
 ## [Unreleased]
 
+### Changed
+
+- Compressible flow with second order (`linear_upwind`) is first order through a shock, but not along it. Runs with a
+  shock in front of a blunt body settle now, whatever the shape of the cells, and most on a mesh that refines itself.
+
+### Fixed
+
+- Compressible flow: gas slower than sound was held back by an outlet with a very low pressure, and a nozzle could end up
+  without its supersonic part. It leaves at the speed of sound now.
+- Compressible flow: a shock that reached an inlet faster than sound stayed there and the pressure behind it kept
+  growing. It can leave now. Such an inlet also works on a slanted or curved side.
+
 ## [0.12.0] - 2026-12-31
 
 ### Added

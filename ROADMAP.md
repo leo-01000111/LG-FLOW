@@ -294,8 +294,8 @@ and a tutorial.
 - [x] **Nozzle.** `#lab-5` Compressible flow, a mesh that refines itself. **L+**
 - [x] **More for compressible flow.** `#compressible` Second order that settles with a shock and separated
       flow, runs in time, heat through walls, outlets that let sound out, and 3D. **L**
-- [ ] **Shocks on more kinds of cells.** `#shock-cells` Second order with a shock does not settle on a mesh
-      that refines itself, nor in front of a blunt body on cells much wider than deep. **M**
+- [x] **Shocks on more kinds of cells.** `#shock-cells` Second order that settles in front of a blunt body on
+      cells much wider than deep, and on most meshes that refine themselves. **M**
 - [x] **Self-refining mesh for all flows.** `#adapt-everywhere` Also in the incompressible solver, with a
       choice of quantity, and new points on the curve of a wall. **M**
 

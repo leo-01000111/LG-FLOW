@@ -29,6 +29,7 @@ constexpr double TURBULENT_PRANDTL = 0.9;
 /// Pressure ratio of neighbours in flow without a shock, and at one. Nothing may happen above SMOOTH, or
 /// the boundary layers get smeared.
 constexpr double SMOOTH = 0.85, SHOCK = 0.6;
+constexpr double CLOSING = 0.05;  ///< Difference of their speeds over that of sound from which it is a shock.
 constexpr double TURN             = 2.0 * std::numbers::pi;
 /// How fast an outlet that lets sound out returns to its pressure, over sound speed per domain size. More
 /// reflects long waves, less lets the mean pressure drift (Poinsot & Lele 1992).
@@ -192,6 +193,7 @@ void CompressibleSolverIn<Dim>::setUp(const Mesh& mesh)
     m_onBoundary.assign(at(m_mesh.numFaces()), State{});
     m_gradient.assign(m_state.size(), Slopes::Zero());
     m_limiter.assign(m_state.size(), Values::Zero());
+    m_nearShock.assign(m_state.size(), 0.0);
     m_turbulence.reset();
     if (turbulenceKind(m_config) != TurbulenceKind::LAMINAR)
     {
@@ -339,6 +341,12 @@ template <int Dim>
 auto CompressibleSolverIn<Dim>::normal(int face) const -> Vector { return m_mesh.face(FaceId{face}).normal; }
 
 template <int Dim>
+bool CompressibleSolverIn<Dim>::isFast(const State& s) const
+{
+    return s.velocity.norm() >= m_gas.soundSpeed(s);
+}
+
+template <int Dim>
 bool CompressibleSolverIn<Dim>::isStickyWall(int face) const
 {
     return m_side[at(face)].type == BoundaryType::WALL && m_gas.viscosity > 0.0;
@@ -357,7 +365,7 @@ auto CompressibleSolverIn<Dim>::onBoundary(int face, const State& inside) const 
     {
     case BoundaryType::INLET:
         s = side.given;
-        if (-s.velocity.dot(n) < m_gas.soundSpeed(s))
+        if (!isFast(side.given))
             s.pressure = inside.pressure;
         return s;
     case BoundaryType::PRESSURE_INLET:
@@ -392,6 +400,10 @@ auto CompressibleSolverIn<Dim>::onBoundary(int face, const State& inside) const 
             s.pressure = std::max((leaving + wave.incoming + pull * side.given.pressure) / (2.0 + pull),
                                   0.1 * inside.pressure);
         }
+        // Gas that arrives slower than sound leaves at the speed of sound at most, however low the pressure
+        // outside. A lower one here would hold the flow back: less mass passes a face faster than sound.
+        const double sonic = std::max((g * out + 2.0 * c) / (g + 2.0), 0.0);
+        s.pressure = std::max(s.pressure, inside.pressure * std::pow(sonic / c, 2.0 * m_gas.gamma / g));
         s.temperature *= std::pow(s.pressure / inside.pressure, g / m_gas.gamma);
         s.velocity += 2.0 / g * (c - m_gas.soundSpeed(s)) * n;
         return s;
@@ -423,8 +435,12 @@ auto CompressibleSolverIn<Dim>::onBoundary(int face, const State& inside) const 
 template <int Dim>
 auto CompressibleSolverIn<Dim>::boundaryFlux(int face, const State& inside) const -> Conserved
 {
-    const State s = onBoundary(face, inside);
-    if (::isOpen(m_side[at(face)].type))
+    const State s    = onBoundary(face, inside);
+    const Side& side = m_side[at(face)];
+    // The given gas comes in, but a shock that has moved upstream as far as this can leave.
+    if (side.type == BoundaryType::INLET && isFast(side.given))
+        return m_gas.flux(inside, s, normal(face));
+    if (::isOpen(side.type))
         return m_gas.flux(s, normal(face));
     Conserved f = Conserved::Zero();
     f.template segment<Dim>(1)  = s.pressure * normal(face);
@@ -432,8 +448,31 @@ auto CompressibleSolverIn<Dim>::boundaryFlux(int face, const State& inside) cons
 }
 
 template <int Dim>
+void CompressibleSolverIn<Dim>::findShocks()
+{
+    // From the ratio of the pressures of neighbours. That is far below 1 at a fast expansion too, so it only
+    // counts where the gas on the two sides closes in on the face.
+    m_shock.assign(m_state.size(), 0.0);
+    for (int f = 0; f < m_mesh.numInteriorFaces(); ++f)
+    {
+        const Face&       face = m_mesh.face(FaceId{f});
+        const std::size_t p = at(toInt(face.owner)), q = at(toInt(face.neighbour));
+        const State &     here = m_state[p], &there = m_state[q];
+        const double      ratio = std::min(here.pressure, there.pressure) / std::max(here.pressure, there.pressure);
+        if (ratio >= SMOOTH)
+            continue;
+        const double closing = (here.velocity - there.velocity).dot(face.normal) / m_gas.soundSpeed(here);
+        const double shock   = std::min((SMOOTH - ratio) / (SMOOTH - SHOCK), 1.0)
+                             * std::clamp(closing / CLOSING, 0.0, 1.0);
+        m_shock[p] = std::max(m_shock[p], shock);
+        m_shock[q] = std::max(m_shock[q], shock);
+    }
+}
+
+template <int Dim>
 void CompressibleSolverIn<Dim>::computeGradients()
 {
+    findShocks();
     const std::size_t cells = m_state.size(), faces = at(m_mesh.numFaces());
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
         m_onBoundary[at(f)] =
@@ -496,7 +535,7 @@ void CompressibleSolverIn<Dim>::computeGradients()
             const Cell& cell = m_mesh.cell(CellId{c});
             const Values    here = valuesOf(m_state[at(c)]);
             Values          most = here, least = here;
-            double          reach = 0.0;
+            double          reach = 0.0, shock = m_shock[at(c)];
             for (FaceId f : cell.faces)
             {
                 const Face& face = m_mesh.face(f);
@@ -507,6 +546,8 @@ void CompressibleSolverIn<Dim>::computeGradients()
                 most  = most.cwiseMax(there);
                 least = least.cwiseMin(there);
                 reach = std::max(reach, 2.0 * (face.centre - cell.centre).norm());
+                if (!edge)
+                    shock = std::max(shock, m_shock[at(toInt(other))]);
             }
             const double small  = std::pow(LIMITER_START * reach / size, 3);
             Values       limit  = Values::Ones();
@@ -524,7 +565,8 @@ void CompressibleSolverIn<Dim>::computeGradients()
                                                          + room * step[k] + e));
                 }
             }
-            m_limiter[at(c)] = limit.cwiseMax(0.0).cwiseMin(1.0);
+            m_limiter[at(c)]   = limit.cwiseMax(0.0).cwiseMin(1.0);
+            m_nearShock[at(c)] = shock;
         }
     });
 }
@@ -542,7 +584,13 @@ auto CompressibleSolverIn<Dim>::stateAt(CellId cell, const Vector& position) con
     if (!m_secondOrder)
         return m_state[c];
     const Vector offset = position - m_mesh.cell(cell).centre;
-    const Values     v = valuesOf(m_state[c]) + m_limiter[c].cwiseProduct(m_gradient[c] * offset);
+    // First order through a shock and next to it, where the limiter alone keeps switching and the run never
+    // settles. Second order along it, or the boundary layer it stands on would be smeared.
+    const Vector rise    = m_gradient[c].row(0).transpose();
+    const double lengths = rise.squaredNorm() * offset.squaredNorm();
+    const double through = lengths > 0.0 ? std::pow(rise.dot(offset), 2) / lengths : 0.0;
+    const Values     v = valuesOf(m_state[c])
+                     + (1.0 - m_nearShock[c] * through) * m_limiter[c].cwiseProduct(m_gradient[c] * offset);
     const State s{v[0], v.template segment<Dim>(1), v[Dim + 1]};
     return s.pressure > 0.0 && s.temperature > 0.0 ? s : m_state[c];
 }
@@ -774,24 +822,11 @@ void CompressibleSolverIn<Dim>::iterate()
     const std::size_t           cells = m_state.size();
     const int                   faces = m_mesh.numFaces(), inner = m_mesh.numInteriorFaces();
     std::vector<Conserved> flux(at(faces));
-    // Lowest ratio of the pressures of a cell and a neighbour: far below 1 at shocks only.
-    std::vector<double> evenness(cells, 1.0);
-    for (int f = 0; f < inner; ++f)
-    {
-        const std::size_t p = at(toInt(m_mesh.face(FaceId{f}).owner));
-        const std::size_t q = at(toInt(m_mesh.face(FaceId{f}).neighbour));
-        const double      a = m_state[p].pressure, b = m_state[q].pressure;
-        const double      ratio = std::min(a, b) / std::max(a, b);
-        evenness[p]             = std::min(evenness[p], ratio);
-        evenness[q]             = std::min(evenness[q], ratio);
-    }
     const auto contact = [&](const Face& face) {
         const std::size_t p = at(toInt(face.owner)), q = at(toInt(face.neighbour));
         const double      a = m_state[p].pressure, b = m_state[q].pressure;
         const double      across = std::min(a, b) / std::max(a, b);
-        const double      jump =
-            std::clamp((SMOOTH - std::min(evenness[p], evenness[q])) / (SMOOTH - SHOCK), 0.0, 1.0);
-        return 1.0 - std::pow(across, 3) * jump;
+        return 1.0 - std::pow(across, 3) * std::max(m_shock[p], m_shock[q]);
     };
     std::vector<double>         wave(at(faces)), diffusion(at(faces), 0.0);
     Parallel::forRange(faces, [&](int first, int last) {

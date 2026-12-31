@@ -356,13 +356,13 @@ with HLLC fluxes and implicit steps.
 
 All pressures are absolute. `bc.<patch>.pressure` is needed at a `PRESSURE_INLET` (of the gas at rest) and
 an `OUTLET`, and `bc.<patch>.temperature` [K] belongs to inlets and is 293.15 by default. At an `INLET`
-the pressure only counts for gas that comes in faster than sound. A wall is insulated unless it has a
+the pressure only counts for gas that comes in faster than sound, and a shock can leave through it. An `OUTLET` whose
+pressure is too low for gas slower than sound lets it out at the speed of sound. A wall is insulated unless it has a
 `bc.<patch>.temperature` or a `bc.<patch>.heat_flux` [W/m²] into the gas; `bc.<patch>.thermal` chooses, as in the
 table for heat. `lgflow` then writes `heat.csv`. Turbulence is `laminar` or `SST`.
 `solver.rho` and `solver.nu` have no effect. There are no rotors, fans, solids or inlet profiles.
 
-In 3D the mesh comes from the same places as for slow flow: a box, a Gmsh file, an STL file or thin walls. The cells
-should be about as deep as wide where a shock stands in front of a body, or it may not come to rest.
+In 3D the mesh comes from the same places as for slow flow: a box, a Gmsh file, an STL file or thin walls.
 
 | Key | Default | Description |
 |---|---|---|
@@ -1086,9 +1086,9 @@ known exactly (Rayleigh's formula in Anderson, *Modern Compressible Flow*). The 
 
 | Cells | Pressure at the nose | Shock distance, radii |
 |---|---|---|
-| 24 x 10 x 10 | 5.30 | 0.350 |
-| 48 x 20 x 20 | 5.50 | 0.350 |
-| 72 x 30 x 30 | 5.58 | 0.350 |
+| 24 x 10 x 10 | 5.38 | 0.349 |
+| 48 x 20 x 20 | 5.56 | 0.349 |
+| 72 x 30 x 30 | 5.59 | 0.349 |
 | reference | 5.640 | 0.321 |
 
 The shock stands 9 % further out than the fit on every mesh, so the cells are not the reason.

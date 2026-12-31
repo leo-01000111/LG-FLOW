@@ -88,8 +88,9 @@ At 1.1 atm the order matters. With second order the air leaves the wall earlier,
 x = 0.248 m instead of 0.280 m, so the air gets less fast in front of it. Meshes from 3.5 to 6 mm agree on that
 within 1 mm. A finer mesh does not correct first order here: the refined one still has the shock at 0.275 m.
 
-Two runs do not settle: second order with a shock on a mesh that refines itself, and 1 atm at the inlet, where
-the shock keeps moving to and fro just behind the throat.
+One run does not settle: 1 atm at the inlet, where the shock keeps moving to and fro just behind the throat. On a mesh
+that refines itself, second order with a shock may flicker by a few tenths of a percent, depending on the cell size.
+In 0.12.0 and older it never settles.
 
 ## In time
 

@@ -6,8 +6,8 @@
  * from the nose, a fit to measurements by Billig, "Shock-wave shapes around spherical- and
  * cylindrical-nosed bodies", J. Spacecraft and Rockets 4 (1967): 0.143 exp(3.24 / M^2) = 0.321 radii.
  *
- * The nose gives 5.30, 5.50 and 5.58 with 24 x 10 x 10, 48 x 20 x 20 and 72 x 30 x 30 cells; the shock
- * stands at 0.350 radii on all of them.
+ * The nose gives 5.38, 5.56 and 5.59 with 24 x 10 x 10, 48 x 20 x 20 and 72 x 30 x 30 cells; the shock
+ * stands at 0.349 radii on all of them.
  */
 #include "solver/CompressibleSolver.hpp"
 
@@ -20,6 +20,7 @@
 #include <map>
 #include <numbers>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -74,12 +75,10 @@ VolumeMesh front(int out, int around)
     mesh.buildConnectivity(patches);
     return mesh;
 }
-}  // namespace
 
-TEST(BluntSphere, Mach2_NosePressureAndShock_MatchRayleighAndBillig)
+Config airAtMach2()
 {
-    constexpr int OUT = 48, AROUND = 20;
-    Config        c;
+    Config c;
     c.set("gas.viscosity", 0.0);
     c.set("solver.tolerance", 1e-4);
     c.set("bc.sphere.type", std::string("WALL"));
@@ -90,7 +89,14 @@ TEST(BluntSphere, Mach2_NosePressureAndShock_MatchRayleighAndBillig)
     c.set("bc.inlet.temperature", TEMPERATURE);
     c.set("bc.outlet.type", std::string("OUTLET"));
     c.set("bc.outlet.pressure", PRESSURE);
-    VolumeCompressibleSolver solver(c);
+    return c;
+}
+}  // namespace
+
+TEST(BluntSphere, Mach2_NosePressureAndShock_MatchRayleighAndBillig)
+{
+    constexpr int            OUT = 48, AROUND = 20;
+    VolumeCompressibleSolver solver(airAtMach2());
     solver.initialize(front(OUT, AROUND));
     for (int k = 0; k < 800 && !solver.isConverged(); ++k)
         solver.iterate();
@@ -117,4 +123,18 @@ TEST(BluntSphere, Mach2_NosePressureAndShock_MatchRayleighAndBillig)
     EXPECT_TRUE(solver.isConverged());
     EXPECT_NEAR(nose / PRESSURE, 5.640, 0.03 * 5.640);
     EXPECT_NEAR(shock, billig, 0.12 * billig);
+}
+
+TEST(BluntSphere, Mach2_CellsMuchWiderThanDeep_Settle)
+{
+    for (const auto& [out, around] : {std::pair{24, 8}, std::pair{48, 10}})
+    {
+        VolumeCompressibleSolver solver(airAtMach2());
+        solver.initialize(front(out, around));
+        for (int k = 0; k < 600 && !solver.isConverged(); ++k)
+            solver.iterate();
+        std::printf("%d x %d x %d: steps %d  residual %.1e\n", out, around, around, solver.iteration(),
+                    solver.residual());
+        EXPECT_TRUE(solver.isConverged()) << out << " x " << around;
+    }
 }

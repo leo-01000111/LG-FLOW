@@ -30,7 +30,8 @@
  * - Convection: HLLC fluxes (see Gas) between the values at the two sides of a face. With
  *   `solver.convection_scheme` = upwind those are the cell values (first order), with
  *   linear_upwind (default) they are extrapolated with gradients limited after Venkatakrishnan (1995).
- *   On faces that run along a shock the flux turns to HLL, after Quirk (1994).
+ *   On faces that run along a shock the flux turns to HLL, after Quirk (1994), and the values are
+ *   first order through the shock. Otherwise the limiter keeps switching there.
  * - Friction and heat conduction: central, with the over-relaxed non-orthogonal correction. Without
  *   viscosity walls let the gas slip.
  * - Turbulence: `solver.turbulence` = SST, solved a few times after every step. Its energy k is left out of the
@@ -48,8 +49,9 @@
  * - PRESSURE_INLET: `.pressure` and `.temperature` (293.15) are those of the gas at rest; it comes in
  *   at right angles.
  * - INLET: `.value_x`, `.value_y`, in 3D `.value_z`, `.temperature`, and `.pressure`, which only counts where the gas
- *   comes in faster than sound.
- * - OUTLET: `.pressure`, which only counts where the gas leaves slower than sound. It is held on the face, so
+ *   comes in faster than sound, in whatever direction. Then a shock can still leave through this side.
+ * - OUTLET: `.pressure`, which only counts where the gas leaves slower than sound. If it is too low for that,
+ *   the gas leaves at the speed of sound. The pressure is held on the face, so
  *   sound is reflected there. With `.sound` = leave a run in time lets it out, and only the mean pressure
  *   returns to the given one (Poinsot & Lele 1992, J. Comput. Phys. 101).
  * - WALL: insulated, at `.temperature`, or with `.heat_flux` [W/m2] into the gas. `.thermal` (insulated,
@@ -178,6 +180,8 @@ private:
     /// The residuals are below their limits.
     [[nodiscard]] bool isSettled() const;
     void readBoundaries();
+    /** @brief Faster than sound, in whatever direction. */
+    [[nodiscard]] bool isFast(const State& s) const;
     [[nodiscard]] State startState() const;
     /// State on a boundary face for a state of the gas next to it.
     [[nodiscard]] State onBoundary(int face, const State& inside) const;
@@ -185,6 +189,7 @@ private:
     [[nodiscard]] Conserved boundaryFlux(int face, const State& inside) const;
     /// The gas sticks to this face.
     [[nodiscard]] bool isStickyWall(int face) const;
+    void               findShocks();
     void               computeGradients();
     /// State at the centre of a face, from the cell on one side.
     [[nodiscard]] State atFace(CellId cell, int face) const;
@@ -215,6 +220,8 @@ private:
     std::optional<LeastSquaresGradientIn<Dim>> m_scalarGradient;
     std::vector<Slopes> m_gradient;  ///< Per cell, of the Values.
     std::vector<Values>                      m_limiter;   ///< Per cell, 0 to 1.
+    std::vector<double>                      m_shock;     ///< Per cell: 0 in smooth flow, 1 at a shock.
+    std::vector<double>                      m_nearShock; ///< The highest m_shock of a cell and its neighbours.
 
     std::unique_ptr<TurbulenceModelIn<Dim>> m_turbulence;
     double                           m_referenceDensity{1.0};  ///< For the turbulence model.
