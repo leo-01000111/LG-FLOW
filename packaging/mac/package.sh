@@ -44,6 +44,7 @@ PLIST
 cp -R cases "$app/Contents/Resources/"
 cp src/app/fonts/OFL-*.txt "$app/Contents/Resources/licenses/"
 cp packaging/windows/gmsh-licence.txt "$app/Contents/Resources/licenses/gmsh.txt"
+cp packaging/licenses/Qt-*.txt "$app/Contents/Resources/licenses/"
 if [ -d "$vtk/../licenses/VTK" ]; then
     cp -R "$vtk/../licenses/VTK" "$app/Contents/Resources/licenses/"
 else

@@ -63,7 +63,7 @@ if (-not $vtk) { throw 'missing the DLLs of VTK (is VTK found?)' }
 $vtk | Copy-Item -Destination $stage
 
 # Qt's DLLs and the plugins, which are loaded by name and live in subfolders.
-& $windeployqt --no-translations --no-compiler-runtime --no-system-d3d-compiler `
+& $windeployqt --no-translations --no-compiler-runtime --no-system-d3d-compiler --no-system-dxc-compiler `
     --no-opengl-sw --verbose 0 "$stage/lgflow_app.exe" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed' }
 
@@ -79,6 +79,7 @@ Copy-Item LICENSE, README.md, CHANGELOG.md, THIRD-PARTY.md $stage
 New-Item -ItemType Directory "$stage/licenses" | Out-Null
 Copy-Item src/app/fonts/OFL-*.txt "$stage/licenses"
 Copy-Item packaging/windows/gmsh-licence.txt "$stage/licenses/gmsh.txt"
+Copy-Item packaging/licenses/Qt-*.txt "$stage/licenses"
 # VTK keeps its own licence and those of the libraries inside it in one folder.
 $vtkDir = (Select-String -Path "$BuildDir/CMakeCache.txt" -Pattern '^VTK_DIR:PATH=(.+)$').Matches[0].Groups[1].Value
 Copy-Item -Recurse (Join-Path $vtkDir '../licenses/VTK') "$stage/licenses/VTK"
@@ -90,10 +91,21 @@ if ($LASTEXITCODE -ne 0) { throw 'Inno Setup failed' }
 # The older SFML window is only in the zip, with the DLLs the build put beside it.
 if (Test-Path "$BuildDir/Release/lgflow_ui.exe") {
     Copy-Item "$BuildDir/Release/lgflow_ui.exe" $stage
-    Get-ChildItem "$BuildDir/Release" -Filter *.dll |
-        Where-Object { $_.Name -notlike 'gtest*' -and $_.Name -notlike 'gmock*' -and
-                       -not (Test-Path (Join-Path $stage $_.Name)) } |
-        Copy-Item -Destination $stage
+    # By name, so that no library slips in without its licence.
+    $ports = [ordered]@{ sfml = 'sfml-*.dll'; freetype = 'freetype.dll'; harfbuzz = 'harfbuzz.dll'
+                         sheenbidi = 'SheenBidi.dll'; brotli = 'brotli*.dll'; bzip2 = 'bz2.dll'
+                         libpng = 'libpng16.dll'; zlib = 'z*.dll' }
+    $share = (Resolve-Path (Join-Path $vtkDir '..')).Path
+    foreach ($port in $ports.Keys) {
+        $dlls = Get-ChildItem "$BuildDir/Release" -Filter $ports[$port]
+        if (-not $dlls) { continue }
+        $dlls | Copy-Item -Destination $stage
+        Copy-Item "$share/$port/copyright" "$stage/licenses/$port.txt" -ErrorAction Stop
+    }
+    $unknown = Get-ChildItem "$BuildDir/Release" -Filter *.dll | Where-Object {
+        $_.Name -notmatch '^(gtest|gmock|dxcompiler|dxil|d3dcompiler)' -and
+        -not (Test-Path (Join-Path $stage $_.Name)) }
+    if ($unknown) { throw "DLLs without a licence in this script: $($unknown.Name -join ', ')" }
 } elseif ($RequireUi) {
     throw 'lgflow_ui.exe was not built (is SFML found?)'
 }

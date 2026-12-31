@@ -56,6 +56,11 @@ find "$stage" -type f \( -name '*.so' -o -perm -u+x \) -print0 | xargs -0 -n1 ld
             *) continue ;;
         esac
         cp -L "$library" "$stage/lib/"
+        # The libraries of the system bring their licence along; the others are listed below.
+        package=$(dpkg -S "$(readlink -f "$library")" 2>/dev/null | head -n1 | cut -d: -f1) || true
+        if [ -n "$package" ]; then
+            cp -L "/usr/share/doc/$package/copyright" "$stage/licenses/$package.txt"
+        fi
     done
 for program in lgflow lgflow_validate_lid lgflow_app; do
     patchelf --set-rpath '$ORIGIN/lib' "$stage/$program"
@@ -63,6 +68,7 @@ done
 find "$stage/lib" -type f -exec patchelf --set-rpath '$ORIGIN' {} +
 find "$stage/plugins" -type f -exec patchelf --set-rpath '$ORIGIN/../../lib' {} +
 strip --strip-unneeded "$stage"/lgflow* "$stage"/lib/*
+compgen -G "$stage/licenses/libxcb*" > /dev/null || { echo "missing the licence of libxcb" >&2; exit 1; }
 for needed in libQt6Widgets libgmsh libvtkRenderingOpenGL2; do
     compgen -G "$stage/lib/$needed*" > /dev/null || { echo "missing $needed" >&2; exit 1; }
 done
@@ -70,6 +76,7 @@ done
 cp -r cases LICENSE README.md CHANGELOG.md THIRD-PARTY.md "$stage/"
 cp src/app/fonts/OFL-*.txt "$stage/licenses/"
 cp packaging/windows/gmsh-licence.txt "$stage/licenses/gmsh.txt"
+cp packaging/licenses/*.txt "$stage/licenses/"
 if [ -d "$vtk/../licenses/VTK" ]; then
     cp -r "$vtk/../licenses/VTK" "$stage/licenses/"
 else
