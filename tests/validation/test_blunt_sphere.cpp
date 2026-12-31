@@ -5,8 +5,10 @@
  * Compressible Flow (2003), eq. 3.79: 5.640 times that of the free stream. The distance of the shock
  * from the nose, a fit to measurements by Billig, "Shock-wave shapes around spherical- and
  * cylindrical-nosed bodies", J. Spacecraft and Rockets 4 (1967): 0.143 exp(3.24 / M^2) = 0.321 radii.
+ * Prust and Bildsten, "Flow morphology of a supersonic gravitating sphere" (2023), arXiv:2310.20315,
+ * table 1, compute 0.354 radii without friction (and without gravity), above that fit. The test uses theirs.
  *
- * The nose gives 5.38, 5.56 and 5.59 with 24 x 10 x 10, 48 x 20 x 20 and 72 x 30 x 30 cells; the shock
+ * The nose gives 5.40, 5.57 and 5.60 with 24 x 10 x 10, 48 x 20 x 20 and 72 x 30 x 30 cells; the shock
  * stands at 0.349 radii on all of them.
  */
 #include "solver/CompressibleSolver.hpp"
@@ -19,6 +21,7 @@
 #include <cstdio>
 #include <map>
 #include <numbers>
+#include <stdexcept>
 #include <string>
 #include <utility>
 
@@ -93,8 +96,9 @@ Config airAtMach2()
 }
 }  // namespace
 
-TEST(BluntSphere, Mach2_NosePressureAndShock_MatchRayleighAndBillig)
+TEST(BluntSphere, Mach2_NosePressureAndShock_MatchRayleighAndPrust)
 {
+    constexpr double         COMPUTED = 0.3539;
     constexpr int            OUT = 48, AROUND = 20;
     VolumeCompressibleSolver solver(airAtMach2());
     solver.initialize(front(OUT, AROUND));
@@ -118,11 +122,11 @@ TEST(BluntSphere, Mach2_NosePressureAndShock_MatchRayleighAndBillig)
         }
     }
     const double billig = 0.143 * std::exp(3.24 / (MACH * MACH));
-    std::printf("steps %d  residual %.1e  nose %.4f (5.640)  shock %.4f radii (%.4f)\n", solver.iteration(),
+    std::printf("steps %d  residual %.1e  nose %.4f (5.640)  shock %.4f radii (computed 0.3539, measured %.4f)\n", solver.iteration(),
                 solver.residual(), nose / PRESSURE, shock, billig);
     EXPECT_TRUE(solver.isConverged());
     EXPECT_NEAR(nose / PRESSURE, 5.640, 0.03 * 5.640);
-    EXPECT_NEAR(shock, billig, 0.12 * billig);
+    EXPECT_NEAR(shock, COMPUTED, 0.03 * COMPUTED);
 }
 
 TEST(BluntSphere, Mach2_CellsMuchWiderThanDeep_Settle)
@@ -137,4 +141,28 @@ TEST(BluntSphere, Mach2_CellsMuchWiderThanDeep_Settle)
                     solver.residual());
         EXPECT_TRUE(solver.isConverged()) << out << " x " << around;
     }
+}
+
+TEST(BluntSphere, Mach5_WhereSecondOrderFails_SaysSo)
+{
+    // The cells behind the shoulder run empty. That must not pass for a result.
+    Config c = airAtMach2();
+    c.set("bc.inlet.value_x", 5.0 * std::sqrt(1.4 * 287.05 * TEMPERATURE));
+    const auto run = [&] {
+        VolumeCompressibleSolver solver(c);
+        solver.initialize(front(24, 10));
+        for (int k = 0; k < 600 && !solver.isConverged(); ++k)
+            solver.iterate();
+        return solver.isConverged();
+    };
+    try
+    {
+        EXPECT_TRUE(run());
+    }
+    catch (const std::runtime_error& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("upwind"), std::string::npos) << e.what();
+    }
+    c.set("solver.convection_scheme", std::string("upwind"));
+    EXPECT_TRUE(run());
 }

@@ -20,7 +20,7 @@ constexpr int    REFERENCE_STEPS = 5;    ///< The residual counts from its large
 constexpr double LINEAR_REDUCTION = 0.05;
 constexpr int    LINEAR_STEPS     = 40;
 constexpr double LARGEST_CHANGE   = 0.2;  ///< Of density and energy of a cell in one step.
-constexpr double LIMITER_START    = 20.0;  ///< K of Venkatakrishnan. With 5 the cells at a shock flicker.
+constexpr double LIMITER_START    = 10.0;  ///< K of Venkatakrishnan. With 5 the cells at a shock flicker.
 /// Solves of the turbulence model per step. With fewer than 5 it lags behind the flow, and a shock with
 /// separated flow behind it swings to and fro.
 constexpr int    TURBULENCE_STEPS = 5;
@@ -29,6 +29,10 @@ constexpr double TURBULENT_PRANDTL = 0.9;
 /// Pressure ratio of neighbours in flow without a shock, and at one. Nothing may happen above SMOOTH, or
 /// the boundary layers get smeared.
 constexpr double SMOOTH = 0.85, SHOCK = 0.6;
+/// Colder than this share of the gas at the start, a cell has collapsed. No real flow gets that cold.
+constexpr double COLLAPSED = 1e-3;
+constexpr double LEAST_MACH = 0.1;  ///< Slower gas gets a warning.
+constexpr int    COLLAPSED_STEPS = 100;  ///< In a row, before the run counts as diverged.
 constexpr double CLOSING = 0.05;  ///< Difference of their speeds over that of sound from which it is a shock.
 constexpr double TURN             = 2.0 * std::numbers::pi;
 /// How fast an outlet that lets sound out returns to its pressure, over sound speed per domain size. More
@@ -139,6 +143,7 @@ void CompressibleSolverIn<Dim>::initialize(const Mesh& mesh)
         if (m_adaption)
             m_adaption->start(mesh);
     m_turbulenceResidual = 0.0;
+    m_collapsedFor = 0;
     m_iteration   = 0;
     m_steps       = 0;
     m_before.clear();
@@ -156,6 +161,9 @@ void CompressibleSolverIn<Dim>::initialize(const Mesh& mesh)
     m_currentCfl  = std::min(FIRST_CFL, m_cfl);
     Logger::get().info("CompressibleSolver::initialize() - " + std::to_string(m_mesh.numCells())
                        + " cells, " + std::to_string(m_mesh.numFaces()) + " faces");
+    if (const double mach = m_gas.mach(startState()); mach > 0.0 && mach < LEAST_MACH)
+        Logger::get().warn("The gas comes in at less than Mach 0.1. Such a run may not settle; a constant density suits it "
+                           "better (solver.compressible = false)");
 }
 
 template <int Dim>
@@ -521,14 +529,6 @@ void CompressibleSolverIn<Dim>::computeGradients()
         area += volume;
     }
     scale /= area;
-    double low = 1e300, high = -1e300;
-    for (int n = 0; n < m_mesh.numNodes(); ++n)
-    {
-        low  = std::min(low, m_mesh.position(NodeId{n}).minCoeff());
-        high = std::max(high, m_mesh.position(NodeId{n}).maxCoeff());
-    }
-    const double size = high - low;
-
     Parallel::forRange(static_cast<int>(cells), [&](int first, int last) {
         for (int c = first; c < last; ++c)
         {
@@ -549,7 +549,7 @@ void CompressibleSolverIn<Dim>::computeGradients()
                 if (!edge)
                     shock = std::max(shock, m_shock[at(toInt(other))]);
             }
-            const double small  = std::pow(LIMITER_START * reach / size, 3);
+            const double small  = std::pow(LIMITER_START * reach / m_size, 3);
             Values       limit  = Values::Ones();
             for (FaceId f : cell.faces)
             {
@@ -809,6 +809,12 @@ int CompressibleSolverIn<Dim>::advance()
 }
 
 template <int Dim>
+std::string CompressibleSolverIn<Dim>::advice() const
+{
+    return m_secondOrder ? "; try solver.convection_scheme = upwind" : "; try a smaller solver.cfl or a finer mesh";
+}
+
+template <int Dim>
 void CompressibleSolverIn<Dim>::iterate()
 {
     require(!m_state.empty(), "initialize() must be called before iterate()");
@@ -936,6 +942,8 @@ void CompressibleSolverIn<Dim>::iterate()
 
     const std::vector<Conserved> step = m_system.solve(change, LINEAR_REDUCTION, LINEAR_STEPS);
     double                            least = 1.0;
+    const double                      coldest = COLLAPSED * startState().temperature;
+    bool                              collapsed = false;
     for (std::size_t c = 0; c < cells; ++c)
     {
         const Conserved u = m_gas.conserved(m_state[c]);
@@ -955,11 +963,16 @@ void CompressibleSolverIn<Dim>::iterate()
         }
         if (!std::isfinite(next.pressure) || !(next.pressure > 0.0) || !next.velocity.allFinite())
             throw std::runtime_error("CompressibleSolver: the flow diverged in step "
-                                     + std::to_string(m_iteration + 1)
-                                     + "; try a smaller solver.cfl");
+                                     + std::to_string(m_iteration + 1) + advice());
         least      = std::min(least, share);
+        collapsed  = collapsed || !(next.temperature > coldest);
         m_state[c] = next;
     }
+    // During the first steps this can happen for a while without harm.
+    m_collapsedFor = collapsed ? m_collapsedFor + 1 : 0;
+    if (m_collapsedFor > COLLAPSED_STEPS)
+        throw std::runtime_error("CompressibleSolver: the flow diverged, the temperature of some cells is close to 0 K"
+                                 + advice());
     if (m_turbulence)
         for (int k = 0; k < TURBULENCE_STEPS; ++k)
             solveTurbulence(flux);

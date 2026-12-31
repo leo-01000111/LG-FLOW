@@ -783,3 +783,37 @@ TEST(VolumeCompressibleSolver, Construct_SettingsFor2DOnly_Throws)
     c.set("mesh.axis", std::string("x"));
     EXPECT_THROW(VolumeCompressibleSolver{c}, std::invalid_argument);
 }
+
+TEST(CompressibleSolver, Iterate_MeshFarFromTheOrigin_GivesTheSameFlow)
+{
+    // The wedge of above, once at the origin and once 200 m higher up.
+    std::array<double, 2> pressure{};
+    std::array<int, 2>    steps{};
+    for (const std::size_t k : {0u, 1u})
+    {
+        const double up = k == 0 ? 0.0 : 200.0;
+        Config       c;
+        c.set("gas.viscosity", 0.0);
+        c.set("solver.tolerance", 1e-5);
+        c.set("bc.left.type", std::string("INLET"));
+        c.set("bc.left.value_x", 2.0 * std::sqrt(1.4 * 287.05 * 300.0));
+        c.set("bc.left.pressure", 1e5);
+        c.set("bc.left.temperature", 300.0);
+        c.set("bc.right.type", std::string("OUTLET"));
+        c.set("bc.right.pressure", 1e5);
+        c.set("bc.top.type", std::string("OUTLET"));
+        c.set("bc.top.pressure", 1e5);
+        c.set("bc.bottom.type", std::string("SYMMETRY"));
+        CompressibleSolver solver(c);
+        solver.initialize(between(
+            30, 20, 1.5, [up](double x) { return up + std::max(0.0, x - 0.5) * std::tan(0.17453); },
+            [up](double) { return up + 1.0; }));
+        solve(solver, 1000);
+        EXPECT_TRUE(solver.isConverged());
+        steps[k] = solver.iteration();
+        for (int i = 0; i < solver.mesh().numCells(); ++i)
+            pressure[k] += solver.state(CellId{i}).pressure;
+    }
+    EXPECT_NEAR(steps[1], steps[0], 2);
+    EXPECT_NEAR(pressure[1] / pressure[0], 1.0, 1e-6);
+}

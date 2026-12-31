@@ -190,6 +190,8 @@ private:
     /// The gas sticks to this face.
     [[nodiscard]] bool isStickyWall(int face) const;
     void               findShocks();
+    /// What to try after a run has diverged, for the message.
+    [[nodiscard]] std::string advice() const;
     void               computeGradients();
     /// State at the centre of a face, from the cell on one side.
     [[nodiscard]] State atFace(CellId cell, int face) const;
@@ -207,6 +209,7 @@ private:
     bool   m_axisymmetric{false};
     bool   m_secondOrder{true};
     double m_cfl{100.0};
+    int    m_collapsedFor{0};  ///< Steps in a row with cells close to 0 K.
     double m_tolerance{1e-6};
     double m_reference{0.0};  ///< Pressure level for forces [Pa].
 
