@@ -200,6 +200,23 @@ void CompressibleSolver::readBoundaries()
                                         + "', but must be INLET, PRESSURE_INLET, OUTLET, WALL or "
                                           "SYMMETRY");
         side.hasTemperature    = m_config.has(key + ".temperature");
+        if (side.type == BoundaryType::WALL)
+        {
+            bool hasFlux = m_config.has(key + ".heat_flux");
+            if (m_config.has(key + ".thermal"))
+            {
+                const std::string thermal = toUpper(m_config.get<std::string>(key + ".thermal"));
+                require(thermal == "INSULATED" || thermal == "TEMPERATURE" || thermal == "HEAT_FLUX",
+                        key + ".thermal must be insulated, temperature or heat_flux");
+                side.hasTemperature = thermal == "TEMPERATURE";
+                hasFlux             = thermal == "HEAT_FLUX";
+            }
+            require(!(side.hasTemperature && hasFlux),
+                    key + " has both a temperature and a heat_flux; keep one, or add " + key + ".thermal");
+            require(m_gas.viscosity > 0.0 || !(side.hasTemperature || hasFlux),
+                    key + ": a gas without viscosity conducts no heat");
+            side.heatFlux = hasFlux ? m_config.get<double>(key + ".heat_flux", 0.0) : 0.0;
+        }
         side.given.temperature = m_config.get<double>(key + ".temperature", ROOM_TEMPERATURE);
         require(side.given.temperature > 0.0, key + ".temperature must be > 0");
         if (::isOpen(side.type))
@@ -325,6 +342,15 @@ Gas::State CompressibleSolver::onBoundary(int face, const Gas::State& inside) co
             s.velocity.setZero();
             if (side.hasTemperature)
                 s.temperature = side.given.temperature;
+            else if (std::abs(side.heatFlux) > 0.0)
+            {
+                // What the flux needs over the distance to the wall. A gas cannot be cooled below 0 K.
+                const FaceGeometry& metric = m_geometry[at(face)];
+                const double conductivity  = m_gas.heatCapacity() * m_gas.viscosity / m_gas.prandtl;
+                s.temperature += side.heatFlux * metric.area.norm()
+                                 / (conductivity * std::max(metric.diffusion, 1e-300));
+                s.temperature = std::max(s.temperature, 0.1 * inside.temperature);
+            }
             return s;
         }
         [[fallthrough]];
@@ -532,7 +558,8 @@ Gas::Conserved CompressibleSolver::viscousFlux(int f) const
     const bool insulated = edge && !m_side[at(f)].hasTemperature;
     const Eigen::Vector2d velocity =
         edge ? there.velocity : Eigen::Vector2d((1.0 - w) * m_state[owner].velocity + w * there.velocity);
-    f4[3] = f4.segment<2>(1).dot(velocity) + (insulated ? 0.0 : conductivity * through[3]);
+    const double heat = insulated ? m_side[at(f)].heatFlux * g.area.norm() : conductivity * through[3];
+    f4[3]             = f4.segment<2>(1).dot(velocity) + heat;
     return f4;
 }
 
@@ -883,4 +910,25 @@ std::vector<WallForce> CompressibleSolver::wallForces() const
         forces.push_back(force);
     }
     return forces;
+}
+
+std::vector<WallHeat> CompressibleSolver::wallHeat() const
+{
+    std::vector<WallHeat> result;
+    bool                  any = false;
+    for (int p = 0; p < m_mesh.numPatches(); ++p)
+    {
+        const std::vector<FaceId>& faces = m_mesh.patchFaces(p);
+        if (faces.empty() || m_side[at(toInt(faces.front()))].type != BoundaryType::WALL)
+            continue;
+        const Side& side = m_side[at(toInt(faces.front()))];
+        any              = any || side.hasTemperature || std::abs(side.heatFlux) > 0.0;
+        WallHeat wall{m_mesh.patchName(p), 0.0};
+        for (FaceId f : faces)
+            wall.heat += viscousFlux(toInt(f))[3];  // the gas sticks to the wall, so friction does no work
+        if (m_axisymmetric)
+            wall.heat *= TURN;
+        result.push_back(wall);
+    }
+    return any ? result : std::vector<WallHeat>{};
 }

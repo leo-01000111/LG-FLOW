@@ -204,6 +204,12 @@ void runCompressible(const Config& config)
         }
     log.info(std::format("Sum of the mass flows: {:.3g}", sum));
     reportForces(outDir, solver.wallForces(), axis ? "N" : "N/m");
+    if (const std::vector<WallHeat> heat = solver.wallHeat(); !heat.empty())
+    {
+        for (const WallHeat& w : heat)
+            log.info(std::format("Heat from the {} wall [{}]: {:.6g}", w.wall, axis ? "W" : "W/m", w.heat));
+        writeWallHeat(outDir + "/heat.csv", heat, axis ? 3 : 2);
+    }
     if (solver.turbulence())
         reportYPlus(solver.largestYPlus(), false);
 }

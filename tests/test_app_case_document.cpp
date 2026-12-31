@@ -781,6 +781,26 @@ TEST(CaseDocument, IsVisible_Gas_ShowsWhatTheCompressibleSolverReads)
     document.setValue("mesh.adapt_by", "temperature");
     EXPECT_TRUE(document.blockingProblems().empty());
 
+    EXPECT_TRUE(shown("bc.wall.thermal"));
+    EXPECT_FALSE(shown("bc.wall.temperature"));
+    document.setValue("bc.wall.thermal", "temperature");
+    EXPECT_TRUE(shown("bc.wall.temperature"));
+    document.setValue("bc.wall.temperature", "0");
+    EXPECT_FALSE(document.blockingProblems().empty());
+    document.setValue("bc.wall.temperature", "400");
+    EXPECT_TRUE(document.blockingProblems().empty());
+    const auto summary = [&](const char* id) {
+        for (const SettingObject& object : document.objects())
+            if (object.id == id)
+                return document.summary(object);
+        return QString("no such object");
+    };
+    EXPECT_EQ(summary("patch:wall"), "Wall, 400 K");
+    EXPECT_EQ(summary("relaxation"), "0.7 for turbulence");
+    document.setValue("bc.wall.thermal", "heat_flux");
+    EXPECT_TRUE(shown("bc.wall.heat_flux"));
+    EXPECT_FALSE(shown("bc.wall.temperature"));
+    document.setValue("bc.wall.thermal", "insulated");
     EXPECT_FALSE(shown("solver.dt"));
     document.setValue("solver.time_scheme", "bdf2");
     EXPECT_TRUE(shown("solver.dt"));

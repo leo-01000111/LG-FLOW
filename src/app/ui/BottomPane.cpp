@@ -241,7 +241,8 @@ void BottomPane::setForces(const FlowSnapshot* snapshot)
         FLOW_COLUMN, snapshot && snapshot->massFlow ? (whole ? "Mass in, kg/s" : "Mass in, kg/(s·m)")
                      : whole                        ? "Flow in, m³/s"
                                                     : "Flow in, m²/s");
-    m_forces->headerItem()->setText(HEAT_COLUMN, volume ? "Heat, W" : "Heat, W/m");
+    const bool allAround = volume || (snapshot && snapshot->massFlow && whole);
+    m_forces->headerItem()->setText(HEAT_COLUMN, allAround ? "Heat, W" : "Heat, W/m");
 
     const bool heated = snapshot && !snapshot->heat.empty() && count > 0;
     m_forces->setColumnHidden(HEAT_COLUMN, !heated);

@@ -545,7 +545,7 @@ bool CaseDocument::offers(const Setting& setting, const QString& choice) const
                || choice.compare("SST", Qt::CaseInsensitive) == 0;
     if (setting.key == "mesh.adapt_by")
         return choice.compare("temperature", Qt::CaseInsensitive) != 0 || isCompressible() || hasHeat();
-    return !is3D() || setting.key != "bc.shape.thermal" || choice != "solid";
+    return (!is3D() && !isCompressible()) || setting.key != "bc.shape.thermal" || choice != "solid";
 }
 
 void CaseDocument::refreshSolid()
@@ -848,10 +848,18 @@ bool CaseDocument::isVisible(const Setting& setting) const
             || setting.key == "solver.alpha_p" || setting.key == "solver.tolerance_continuity"
             || setting.key.endsWith(".profile"))
             return false;
-        if (setting.key.startsWith("bc.") && setting.key.endsWith(".temperature"))
+        if (setting.section == "Heat" && setting.key.startsWith("bc."))
         {
-            const auto type = parseType(value("bc." + sideOf(setting.key) + ".type"));
-            return type == BoundaryType::INLET || type == BoundaryType::PRESSURE_INLET;
+            const QString name  = sideOf(setting.key);
+            const bool    shape = setting.objectId == "shape";
+            const auto    type  = parseType(value("bc." + name + ".type"));
+            const bool    wall  = shape ? this->hasShape() : type == BoundaryType::WALL;
+            if (!wall)
+                return setting.key.endsWith(".temperature") && !shape
+                       && (type == BoundaryType::INLET || type == BoundaryType::PRESSURE_INLET);
+            const QString thermal = value("bc." + name + ".thermal");
+            return setting.key.endsWith(".thermal")
+                   || thermal == (setting.key.endsWith(".temperature") ? "temperature" : "heat_flux");
         }
         if (setting.key.startsWith("bc.") && setting.key.endsWith(".pressure"))
         {
@@ -997,7 +1005,8 @@ QString CaseDocument::problem(const Setting& setting) const
         return "Must be smaller than the radius.";
     const bool hasShape = this->hasShape();
     if (setting.key == "bc.shape.thermal" && !offers(setting, current))
-        return "A shape that conducts heat only works in 2D.";
+        return isCompressible() ? "A shape that conducts heat does not work with a gas."
+                                : "A shape that conducts heat only works in 2D.";
     if (setting.key == "solver.convection_scheme")
     {
         const QString scheme = current.toLower();
@@ -1337,6 +1346,8 @@ QString CaseDocument::summary(const SettingObject& object) const
         return hasHeat() ? "On, Ra " + value("=ra") : QString("Off");
     if (id == "schemes")
         return choiceLabel("solver.convection_scheme");
+    if (id == "relaxation" && isCompressible())
+        return isTurbulent() ? value("turbulence.alpha") + " for turbulence" : QString("None");
     if (id == "relaxation")
         return value("solver.alpha_u") + " for velocity, " + value("solver.alpha_p")
                + " for pressure";

@@ -223,6 +223,7 @@ void SolverWorker::run(const RunRequest& request)
                     }
                     raster->fill(solver, snapshot);
                     snapshot.forces    = solver.wallForces();
+                    snapshot.heat      = solver.wallHeat();
                     snapshot.walls     = ShapeRaster::walls(solver);
                     snapshot.meshEdges = edges;
                     snapshot.size      = request.size;

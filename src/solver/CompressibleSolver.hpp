@@ -7,6 +7,7 @@
 #include "solver/BlockSystem.hpp"
 #include "solver/FaceGeometry.hpp"
 #include "solver/Gas.hpp"
+#include "solver/HeatTransfer.hpp"
 #include "solver/LeastSquaresGradient.hpp"
 #include "solver/TurbulenceModel.hpp"
 #include "solver/WallForces.hpp"
@@ -49,7 +50,8 @@
  * - INLET: `.value_x`, `.value_y`, `.temperature`, and `.pressure`, which only counts where the gas
  *   comes in faster than sound.
  * - OUTLET: `.pressure`, which only counts where the gas leaves slower than sound.
- * - WALL: insulated, or at `.temperature` if given. SYMMETRY.
+ * - WALL: insulated, at `.temperature`, or with `.heat_flux` [W/m2] into the gas. `.thermal` (insulated,
+ *   temperature or heat_flux) chooses if there is more than one. SYMMETRY.
  *
  * Reference: Blazek, Computational Fluid Dynamics (2015), Ch. 4, 5, 6 and 8.
  */
@@ -130,6 +132,9 @@ public:
     /** @brief Force of the gas on every wall, as in SimpleSolver. The pressure counts from `.pressure`
      *         of the first outlet, or from 0 without one. */
     [[nodiscard]] std::vector<WallForce> wallForces() const;
+    /** @brief Heat into the gas through every wall, in the order of wallForces(): [W/m], or [W] around an
+     *         axis. Empty if all of them are insulated. */
+    [[nodiscard]] std::vector<WallHeat> wallHeat() const;
 
 private:
     /// Condition of a boundary face.
@@ -138,6 +143,7 @@ private:
         BoundaryType          type{BoundaryType::WALL};
         Gas::State            given;
         bool                  hasTemperature{false};
+        double                heatFlux{0.0};  ///< Of a wall without a temperature, into the gas [W/m2].
     };
     /// One value per variable: pressure, velocity in x and y, temperature.
     using Values = Eigen::Vector4d;

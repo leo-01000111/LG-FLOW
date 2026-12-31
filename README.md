@@ -356,7 +356,9 @@ with HLLC fluxes and implicit steps.
 
 All pressures are absolute. `bc.<patch>.pressure` is needed at a `PRESSURE_INLET` (of the gas at rest) and
 an `OUTLET`, and `bc.<patch>.temperature` [K] belongs to inlets and is 293.15 by default. At an `INLET`
-the pressure only counts for gas that comes in faster than sound. Turbulence is `laminar` or `SST`.
+the pressure only counts for gas that comes in faster than sound. A wall is insulated unless it has a
+`bc.<patch>.temperature` or a `bc.<patch>.heat_flux` [W/m²] into the gas; `bc.<patch>.thermal` chooses, as in the
+table for heat. `lgflow` then writes `heat.csv`. Turbulence is `laminar` or `SST`.
 `solver.rho` and `solver.nu` have no effect. There are no rotors, solids or inlet profiles.
 
 | Key | Default | Description |
@@ -941,7 +943,8 @@ NASA Turbulence Modeling Resource ([SA](https://tmbwg.github.io/turbmodels/flatp
 | FUN3D, finest grid | | | 0.002705 | 0.002691 |
 
 The compressible solver at Mach 0.2 gives 0.00259 and 0.00264 with SST on these two meshes (CTest
-`CompressibleFlatPlate`, slow).
+`CompressibleFlatPlate`, slow). With a plate 10 K warmer, the heat transfer is 6 % below Colburn's relation
+St Pr^(2/3) = cf / 2.
 
 ### Shock in a nozzle
 

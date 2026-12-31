@@ -149,8 +149,15 @@ TEST(FlatPlate, Sst_SkinFriction)
 
 namespace
 {
+struct WarmPlate
+{
+    double friction{0.0};   ///< Coefficient at x = 0.97.
+    double colburn{0.0};    ///< St Pr^(2/3) over half the friction coefficient, both of the whole plate.
+};
+
 /// The plate of NASA with the density-based solver, at its Mach number of 0.2.
-double compressibleSkinFriction(int n, double firstCell)
+/// @param warmer How much warmer the plate is than without heat [K]; 0 insulates it.
+WarmPlate compressiblePlate(int n, double firstCell, double warmer = 0.0)
 {
     constexpr double PRESSURE = 1e5, TEMPERATURE = 300.0, MACH = 0.2;
     const Gas        gas;
@@ -174,6 +181,10 @@ double compressibleSkinFriction(int n, double firstCell)
     c.set("bc.far.pressure", PRESSURE);
     c.set("bc.upstream.type", std::string("SYMMETRY"));
     c.set("bc.plate.type", std::string("WALL"));
+    // What an insulated plate would have, with the recovery factor Pr^(1/3) of a turbulent layer.
+    const double insulated = TEMPERATURE * (1.0 + std::cbrt(gas.prandtl) * 0.5 * (gas.gamma - 1.0) * MACH * MACH);
+    if (warmer > 0.0)
+        c.set("bc.plate.temperature", insulated + warmer);
     CompressibleSolver solver(c);
     solver.initialize(plate(n, firstCell));
     int k = 0;
@@ -194,7 +205,16 @@ double compressibleSkinFriction(int n, double firstCell)
     const double cf = cf0 + (cf1 - cf0) * (0.97 - x0) / (x1 - x0);
     std::printf("compressible, %d cells: cf %.6f at x = 0.97, y+ up to %.2f, %d steps, residual %.1e\n",
                 solver.mesh().numCells(), cf, solver.largestYPlus(), k, solver.residual());
-    return cf;
+    WarmPlate result{cf, 0.0};
+    if (warmer > 0.0)
+    {
+        // The length of the plate cancels.
+        const double heat   = solver.wallHeat().front().heat / (density * speed * gas.heatCapacity() * warmer);
+        const double drag   = solver.wallForces().front().viscous.x() / (density * speed * speed);
+        result.colburn      = heat * std::pow(gas.prandtl, 2.0 / 3.0) / drag;
+        std::printf("warm plate: St Pr^(2/3) / (cf / 2) = %.4f\n", result.colburn);
+    }
+    return result;
 }
 }  // namespace
 
@@ -202,6 +222,12 @@ TEST(CompressibleFlatPlate, Sst_SkinFriction)
 {
     constexpr double REFERENCE = 0.0026907;
     // Measured: 3.6 % and 1.7 % below the reference.
-    EXPECT_NEAR(compressibleSkinFriction(8, 4e-6) / REFERENCE, 1.0, 0.045);
-    EXPECT_NEAR(compressibleSkinFriction(16, 2e-6) / REFERENCE, 1.0, 0.025);
+    EXPECT_NEAR(compressiblePlate(8, 4e-6).friction / REFERENCE, 1.0, 0.045);
+    EXPECT_NEAR(compressiblePlate(16, 2e-6).friction / REFERENCE, 1.0, 0.025);
+}
+
+// Heat and friction travel the same way in a turbulent layer: St Pr^(2/3) = cf / 2 (Colburn 1933).
+TEST(CompressibleFlatPlate, Sst_WarmPlate_FollowsColburn)
+{
+    EXPECT_NEAR(compressiblePlate(8, 4e-6, 10.0).colburn, 1.0, 0.1);
 }

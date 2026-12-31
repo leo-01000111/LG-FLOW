@@ -2103,3 +2103,18 @@ Rules:
     right place within a cell or two.
   - A warm spot carried along: order 1.8 in time. k and omega in fluid at rest decay as in theory within 1 %.
   - `NozzleShock`, `CompressibleFlatPlate` and `FlatPlate` pass.
+
+## 2026-12-31 (Europe/Warsaw) - Heat through walls in compressible flow
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - A wall of `CompressibleSolver` can have a heat flux besides a temperature, with the same keys as in
+    `HeatTransfer`. `wallHeat()` gives the heat through every wall, which `lgflow` and the app show and export.
+  - The app has the heat settings of a wall for a gas too.
+- Notes:
+  - A gas without viscosity conducts no heat, so a warm wall is refused there. Before it was ignored.
+  - The residual is that of the mass. In gas that stands still it says nothing about the temperature.
+- Validation:
+  - Still gas between two plates: 50.000 W/m as in theory with given temperatures, within 1 % with a given flux.
+  - Heated channel: heat through the walls and heat carried out agree within 0.5 %.
+  - Turbulent plate: 6 % below Colburn's relation (`CompressibleFlatPlate`, slow).

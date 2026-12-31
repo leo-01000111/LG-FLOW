@@ -399,6 +399,103 @@ TEST(CompressibleSolver, Advance_FromTheSteadyFlow_StaysThere)
     EXPECT_NEAR(solver.massFlowOut("left"), -first, 1e-3 * first);
 }
 
+TEST(CompressibleSolver, WallHeat_GasBetweenTwoPlates_IsConduction)
+{
+    // Still gas, warmed from below and held at 300 K above: q = k dT / h.
+    const double height = 1e-3, viscosity = 1.8e-3, flux = 5e4;
+    const Gas    gas;
+    const double conductivity = gas.heatCapacity() * viscosity / 0.72;
+    const double hot          = 300.0 + flux * height / conductivity;
+    for (const bool byFlux : {true, false})
+    {
+        Config c;
+        c.set("gas.viscosity", viscosity);
+        c.set("solver.tolerance", 1e-9);
+        c.set("solver.cfl", 1e4);
+        for (const char* side : {"left", "right"})
+            c.set(std::string("bc.") + side + ".type", std::string("SYMMETRY"));
+        c.set("bc.right.type", std::string("OUTLET"));
+        c.set("bc.right.pressure", 1e5);
+        c.set("bc.top.type", std::string("WALL"));
+        c.set("bc.top.temperature", 300.0);
+        c.set("bc.bottom.type", std::string("WALL"));
+        c.set(byFlux ? "bc.bottom.heat_flux" : "bc.bottom.temperature", byFlux ? flux : hot);
+        CompressibleSolver solver(c);
+        solver.initialize(between(10, 20, height, [](double) { return 0.0; }, [&](double) { return height; }));
+        for (int k = 0; k < 400; ++k)  // the residual is that of the mass, which hardly moves
+            solver.iterate();
+        const std::vector<WallHeat> heat = solver.wallHeat();
+        ASSERT_EQ(heat.size(), 2u);
+        const double bottom = solver.boundaryState(solver.mesh().patchFaces("bottom")[2]).temperature;
+        std::printf("still gas: %d steps, residual %.1e, heat %.5f and %.5f W/m, wall at %.3f K (%.3f)\n",
+                    solver.iteration(), solver.residual(), heat[0].heat, heat[1].heat, bottom, hot);
+        EXPECT_EQ(heat[0].wall, "bottom");
+        EXPECT_NEAR(heat[0].heat, flux * height, 0.01 * flux * height);
+        EXPECT_NEAR(heat[1].heat, -flux * height, 0.01 * flux * height);
+        EXPECT_NEAR(bottom, hot, 0.01 * (hot - 300.0));
+    }
+}
+
+TEST(CompressibleSolver, WallHeat_HeatedChannel_WarmsTheGasAsMuch)
+{
+    Config c;
+    c.set("gas.viscosity", 1.8e-4);
+    c.set("solver.tolerance", 1e-7);
+    c.set("bc.left.type", std::string("PRESSURE_INLET"));
+    c.set("bc.left.pressure", 104500.0);
+    c.set("bc.left.temperature", 300.0);
+    c.set("bc.right.type", std::string("OUTLET"));
+    c.set("bc.right.pressure", 100000.0);
+    c.set("bc.top.type", std::string("WALL"));
+    c.set("bc.top.heat_flux", 2e4);
+    c.set("bc.bottom.type", std::string("WALL"));
+    c.set("bc.bottom.temperature", 350.0);
+    CompressibleSolver solver(c);
+    solver.initialize(between(40, 20, 0.01, [](double) { return 0.0; }, [](double) { return 1e-3; }));
+    solve(solver, 3000);
+    EXPECT_TRUE(solver.isConverged());
+    // The gas comes in with 300 K at rest. What it has more on the way out is the heat.
+    double flow = 0.0, warmth = 0.0;
+    for (FaceId f : solver.mesh().patchFaces("right"))
+    {
+        const Gas::State& s    = solver.boundaryState(f);
+        const double      mass = solver.gas().density(s) * s.velocity.x();
+        flow += mass;
+        warmth += mass * solver.gas().totalTemperature(s);
+    }
+    const double carried = solver.massFlowOut("right") * solver.gas().heatCapacity() * (warmth / flow - 300.0);
+    double heat = 0.0;
+    for (const WallHeat& w : solver.wallHeat())
+        heat += w.heat;
+    std::printf("heated channel: %d steps, heat %.3f W/m, carried out %.3f W/m\n", solver.iteration(), heat, carried);
+    EXPECT_GT(heat, 200.0);
+    EXPECT_NEAR(carried, heat, 0.03 * heat);
+}
+
+TEST(CompressibleSolver, ReadBoundaries_BadWallHeat_Throws)
+{
+    Config c;
+    c.set("bc.left.type", std::string("OUTLET"));
+    c.set("bc.left.pressure", 1e5);
+    for (const char* side : {"right", "top", "bottom"})
+        c.set(std::string("bc.") + side + ".type", std::string("WALL"));
+    c.set("bc.top.temperature", 300.0);
+    const auto start = [](const Config& config) {
+        CompressibleSolver solver(config);
+        solver.initialize(rectangleMesh(4, 4, 1.0, 1.0));
+    };
+    EXPECT_NO_THROW(start(c));
+    c.set("bc.top.heat_flux", 10.0);
+    EXPECT_THROW(start(c), std::invalid_argument);
+    c.set("bc.top.thermal", std::string("heat_flux"));
+    EXPECT_NO_THROW(start(c));
+    c.set("bc.top.thermal", std::string("solid"));
+    EXPECT_THROW(start(c), std::invalid_argument);
+    c.set("bc.top.thermal", std::string("temperature"));
+    c.set("gas.viscosity", 0.0);
+    EXPECT_THROW(start(c), std::invalid_argument);
+}
+
 TEST(CompressibleSolver, Construct_BadTimeSettings_Throws)
 {
     Config c;

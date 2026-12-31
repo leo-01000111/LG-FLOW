@@ -90,5 +90,5 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
     writeHistory(folder, residuals);
     writeWallForces(forcesFile(folder), snapshot.forces);
     if (!snapshot.heat.empty())
-        writeWallHeat(heatFile(folder), snapshot.heat);
+        writeWallHeat(heatFile(folder), snapshot.heat, snapshot.massFlow && snapshot.axisDistance ? 3 : 2);
 }
