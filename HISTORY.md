@@ -2030,8 +2030,8 @@ Rules:
   - A solid and thin walls can stand in the same box. `SolidSkin` has the part of `SolidMesher` that both need.
   - `FreeEdge` says where a wall without thickness ends. The gradients leave out cells on the other side of the
     wall, which share the nodes at its edge, and faces there get no skewness correction through the wall.
-  - Skewness corrections go no further than the gradients can be trusted (`safeShare`), as convection already did.
-    This changes nothing on meshes without thin cells.
+  - Close to a free edge, skewness corrections go no further than the gradients can be trusted (`safeShare`), as
+    convection already did. On all faces the same limit made the drag of the NACA 0012 5 to 8 % too low.
 - Notes:
   - Layers that taper to nothing at a free edge gave a drag up to 20 % off, and runs diverged below 0.1 mm.
   - All walls get as many layers. When the largest wall cells set that number, the small ones got far too many, and
@@ -2040,8 +2040,8 @@ Rules:
 - Validation:
   - Plate along the flow at Re = 1000: drag 3.2 to 3.7 % above theory with a first cell from 2 mm to 0.02 mm, 24 %
     without thin cells.
-  - The same plate on 48 meshes, first cell 0.2 mm to 0.002 mm: 46 converge. In the other two the cells are 60 000
-    and 70 000 times as long as thick. Without the limit on the skewness correction 2 of 14 diverged at 0.02 mm,
+  - The same plate on 40 meshes, first cell 0.2 mm to 0.002 mm: 39 converge. In the other one the cells are
+    70 000 times as long as thick. Without the limit on the skewness correction 2 of 14 diverged at 0.02 mm,
     and so did the one in CI. Leaving the correction out near the edge helped the plate, but the wing diverged.
   - `cases/delta_wing` with a first cell of 0.04 mm: y+ at most 1.9, lift 5.26 N (5.38 N without), 749 iterations.
 

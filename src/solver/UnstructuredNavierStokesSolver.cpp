@@ -9,6 +9,7 @@
 #include "mesh/RectangleMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "sketch/Sketch.hpp"
+#include "solver/FreeEdge.hpp"
 #include "solver/InletProfile.hpp"
 #include "solver/TransportSolver.hpp"
 #include "solver/Turbulence.hpp"
@@ -317,14 +318,21 @@ void SimpleSolver<Dim>::setUp(const Mesh& mesh, const Mesh* solid)
     }
     m_velocityGradient.emplace(m_mesh, velocityKnown);
     m_pressureGradient.emplace(m_mesh, pressureKnown);
-    // Where layers of thin cells lean over, such as around the free edge of a wall without thickness, the
-    // way to the face centre can lead through several of them. A gradient is no guide that far.
+    // Around the free edge of a wall without thickness the layers of thin cells lean over, and the way to the
+    // face centre can lead through several of them. A gradient is no guide that far. Elsewhere the whole
+    // correction is needed: with this limit the drag of an aerofoil is 5 to 8 % too low.
+    const std::vector<FreeEdge<Dim>> freeEdge = freeEdges(m_mesh);
     Parallel::forRange(m_mesh.numInteriorFaces(), [&](int first, int last) {
         for (int f = first; f < last; ++f)
         {
+            const Face& face = m_mesh.face(FaceId{f});
+            if (std::ranges::none_of(face.nodes, [&](NodeId n) {
+                    return freeEdge[at(toInt(n))].normal.squaredNorm() > 0.0;
+                }))
+                continue;
             Vector& skew  = m_geometry[at(f)].skew;
             double  share = 1.0;
-            for (const CellId c : {m_mesh.face(FaceId{f}).owner, m_mesh.face(FaceId{f}).neighbour})
+            for (const CellId c : {face.owner, face.neighbour})
                 share = std::min({share, m_velocityGradient->safeShare(c, skew),
                                   m_pressureGradient->safeShare(c, skew)});
             skew *= share;
