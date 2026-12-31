@@ -282,8 +282,8 @@ bool MainWindow::exportTo(const QString& folder)
         showError("There is no result to export. Run the case first.");
         return false;
     }
-    const RunRecord* shown = findRun(m_shownRun);
-    const auto& residuals  = isRunning() || !shown ? m_pending.residuals : shown->residuals;
+    const RunRecord* shown = isRunning() ? nullptr : findRun(m_shownRun);
+    const auto& residuals  = !shown ? m_pending.residuals : shown->residuals;
     try
     {
         exportResults(folder, *m_snapshot, residuals, m_document.value("output.vtk_format"));
@@ -294,6 +294,9 @@ bool MainWindow::exportTo(const QString& folder)
                   "the VTK format. " + QString::fromStdString(e.what()));
         return false;
     }
+    for (RunRecord& run : m_runs)
+        if (shown && run.number == shown->number)
+            run.exported = true;
     m_dock->say(QString("Exported %1, history.csv and forces.csv to %2")
                     .arg(m_snapshot->volume ? "result.vtk" : "result.vtu",
                          QDir::toNativeSeparators(folder)));

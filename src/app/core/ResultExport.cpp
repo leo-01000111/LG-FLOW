@@ -66,7 +66,8 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
                 temperature[CellId{c}] = result.temperature.at(k);
         }
         std::map<std::string, UnstructuredField<double, VolumeMesh>> more;
-        for (const auto& [name, values] : {std::pair{"mach", &result.mach}, std::pair{"density", &result.density}})
+        for (const auto& [name, values] : {std::pair{"mach", &result.mach}, std::pair{"density", &result.density},
+                                            std::pair{"eddy_viscosity_ratio", &result.eddy}})
             if (!values->empty())
             {
                 UnstructuredField<double, VolumeMesh> field(mesh, 0.0);
@@ -96,8 +97,19 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
         if (!snapshot.t.empty())
             temperature[c] = snapshot.t.at(k);
     }
+    std::map<std::string, Field<double>> more;
+    for (const auto& [name, values] : {std::pair{"mach", &snapshot.mach}, std::pair{"density", &snapshot.density},
+                                       std::pair{"eddy_viscosity_ratio", &snapshot.eddy},
+                                       std::pair{"k", &snapshot.energy}})
+        if (!values->empty())
+        {
+            Field<double> field(mesh);
+            for (int c = 0; c < mesh.numCells(); ++c)
+                field[c] = values->at(static_cast<std::size_t>(c));
+            more.emplace(name, std::move(field));
+        }
     writer.write(QDir(folder).filePath("result.vtu").toLocal8Bit().toStdString(), mesh, pressure,
-                 velocity, snapshot.t.empty() ? nullptr : &temperature);
+                 velocity, snapshot.t.empty() ? nullptr : &temperature, more);
 
     writeHistory(folder, residuals);
     writeWallForces(forcesFile(folder), snapshot.forces);

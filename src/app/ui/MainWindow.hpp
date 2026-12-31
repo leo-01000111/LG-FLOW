@@ -64,6 +64,12 @@ public:
 
     [[nodiscard]] bool isRunning() const;
 
+    /**
+     * @brief What closing the window would throw away, as a sentence. Empty if it is nothing much.
+     * @param longRun Shorter runs do not count [ms].
+     */
+    [[nodiscard]] QString unsavedRuns(qint64 longRun = 60'000) const;
+
     /** @brief Opens an object in the settings, and the stage it belongs to. */
     void selectObject(const QString& objectId);
     /** @brief The object open in the settings, or empty. */
@@ -243,6 +249,8 @@ private:
     /** @brief The folder for the user's cases, whether or not it exists. */
     [[nodiscard]] QString ownFolder() const;
     [[nodiscard]] bool confirmDiscard();
+    /** @brief Asks before results are lost. @return Whether the window may close. */
+    [[nodiscard]] bool confirmClose();
 
     /// State of a run that did not converge in time.
     static constexpr const char* STEP_LIMIT = "Stopped at the step limit";

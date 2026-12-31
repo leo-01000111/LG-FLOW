@@ -59,13 +59,15 @@ public:
      * @param pressureField Scalar pressure field.
      * @param velocityField Vector velocity field.
      * @param temperatureField Optional temperature [K], written as "temperature".
+     * @param more          Other fields, by the name to write.
      * @throws std::runtime_error if the file cannot be created.
      */
     void write(const std::string&            filename,
                const Mesh&                   mesh,
                const Field<double>&          pressureField,
                const Field<Eigen::Vector2d>& velocityField,
-               const Field<double>*          temperatureField = nullptr);
+               const Field<double>*          temperatureField = nullptr,
+               const std::map<std::string, Field<double>>& more = {});
 
     /**
      * @brief Writes pressure and velocity fields to a .vtk file (unstructured mesh).

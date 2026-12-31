@@ -25,4 +25,5 @@ struct RunRecord
     SnapshotPtr snapshot;   ///< Last fields; null when the run failed at once.
     std::string runText;    ///< Case text it was computed from.
     std::vector<std::array<double, 3>> residuals;  ///< Every step.
+    bool        exported{false};  ///< Written to a folder since it ended.
 };

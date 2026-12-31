@@ -98,7 +98,8 @@ void VTKWriter::write(const std::string&            filename,
                       const Mesh&                   mesh,
                       const Field<double>&          pressureField,
                       const Field<Eigen::Vector2d>& velocityField,
-                      const Field<double>*          temperatureField)
+                      const Field<double>*          temperatureField,
+                      const std::map<std::string, Field<double>>& more)
 {
     // Validate mesh/field size compatibility before touching the filesystem.
     if (pressureField.size() != mesh.numCells())
@@ -214,7 +215,7 @@ void VTKWriter::write(const std::string&            filename,
     out << "      <CellData>\n";
 
     // Scalars: pressure [Pa] and temperature [K]
-    const auto writeScalar = [&](const char* name, const Field<double>& field) {
+    const auto writeScalar = [&](const std::string& name, const Field<double>& field) {
         out << "        <DataArray type=\"Float64\" Name=\"" << name
             << "\" NumberOfComponents=\"1\" format=\"" << format << "\">\n";
         if (binary)
@@ -237,6 +238,8 @@ void VTKWriter::write(const std::string&            filename,
     writeScalar("pressure", pressureField);
     if (temperatureField)
         writeScalar("temperature", *temperatureField);
+    for (const auto& [name, field] : more)
+        writeScalar(name, field);
 
     // Velocity (3-component vector: Vx, Vy, 0 [m/s])
     out << "        <DataArray type=\"Float64\" Name=\"velocity\""

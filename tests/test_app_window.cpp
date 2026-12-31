@@ -738,6 +738,20 @@ TEST(AppWindow, Forces_AfterARun_ListTheWallsAndTheirSum)
     EXPECT_TRUE(lid);
 }
 
+TEST(AppWindow, UnsavedRuns_FinishedRun_CountsUntilItIsExported)
+{
+    const auto window = openWindow();
+    QTemporaryDir dir;
+    EXPECT_TRUE(window->unsavedRuns(0).isEmpty());  // nothing computed yet
+    window->setSetting("mesh.Nx", "8");
+    window->setSetting("mesh.Ny", "6");
+    runSteps(*window, 5);
+    EXPECT_TRUE(window->unsavedRuns().isEmpty());  // too short to ask about
+    EXPECT_FALSE(window->unsavedRuns(0).isEmpty());
+    ASSERT_TRUE(window->exportTo(dir.filePath("out")));
+    EXPECT_TRUE(window->unsavedRuns(0).isEmpty());
+}
+
 TEST(AppWindow, Export_AfterARun_WritesReadableFiles)
 {
     const auto window = openWindow();

@@ -1079,9 +1079,31 @@ void MainWindow::resizeEvent(QResizeEvent* event)
     nameCase();
 }
 
+QString MainWindow::unsavedRuns(qint64 longRun) const
+{
+    if (isRunning() && m_clock.elapsed() >= longRun)
+        return "The run is still going. Closing stops it and its results are lost.";
+    const auto lost = std::ranges::count_if(m_runs, [&](const RunRecord& run) {
+        return !run.exported && run.snapshot && run.snapshot->step > 0 && run.milliseconds >= longRun;
+    });
+    if (lost == 0)
+        return {};
+    return lost == 1 ? QString("The results of a run have not been exported and will be lost.")
+                     : QString("The results of %1 runs have not been exported and will be lost.").arg(lost);
+}
+
+bool MainWindow::confirmClose()
+{
+    const QString lost = unsavedRuns();
+    return !m_persistent || lost.isEmpty()
+           || QMessageBox::question(this, "Close LG-Flow?", lost, QMessageBox::Close | QMessageBox::Cancel,
+                                    QMessageBox::Cancel)
+                  == QMessageBox::Close;
+}
+
 void MainWindow::closeEvent(QCloseEvent* event)
 {
-    if (!confirmDiscard())
+    if (!confirmDiscard() || !confirmClose())
     {
         event->ignore();
         return;
