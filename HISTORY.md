@@ -2207,3 +2207,27 @@ Rules:
 - Validation:
   - Cylinder at Mach 2: 30 of 30 meshes settle. Sphere: 8 of 8.
   - `NozzleShock`: shock at 8.250 m (8.243), Mach 1.591 (1.600). `CompressibleFlatPlate` as before.
+
+## 2026-12-31 (Europe/Warsaw) - The limiter constant is not settled
+- Author: Claude Code
+- Status: open, `#limiter-constant` in the roadmap. Nothing was changed in the code.
+- Summary:
+  - CI run 53023810799 on `feature/audit-fixes`: five of six jobs passed. In the validation job on Linux
+    `NozzleShock.SeparatedFlow_SecondOrder_Settles` failed: residual 3.7e-5 after 5000 steps, limit 1e-5. The place of the
+    shock (0.2508 m) and the mass flow (5.1967 kg/s) were within their limits. Gmsh makes 4535 cells there.
+  - On Windows the test passes. The audit fixes lowered K of Venkatakrishnan from 20 to 10, with the true size of
+    the domain.
+- Measurements, all with the true size of the domain:
+
+  | K | Separated nozzle, 7 meshes with cells of 5.5 to 6.6 mm | Sphere at Mach 2, 8 meshes |
+  |---|---|---|
+  | 10 | 6 settle, not 6.6 mm (1.2e-4) | 8 settle |
+  | 14 | 6 settle, not 6.4 mm (8.7e-4) | 8 settle |
+  | 20 | 7 settle | 6 settle |
+
+  The nozzle runs had 4000 steps at most and were made on Windows.
+- Notes:
+  - Before the fix the size was too large for the sphere, 4.5 instead of 2.9 radii, so K = 20 acted like 13 there. For the
+    nozzle it was right or nearly so. That is why both settled with one constant.
+  - Not tried: K = 20 on the Linux mesh with the fixed size, and values between 14 and 20. A constant alone may not
+    be enough. Loosening the limit of the test would only hide it.
