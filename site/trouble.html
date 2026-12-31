@@ -65,14 +65,14 @@
 <section id="known">
   <div class="head">
     <h2>We know about these</h2>
-    <p>Version 0.11.0 has these problems. What it can’t do at all is under <a href="/#limits">Limits</a>.</p>
+    <p>Version 0.12.0 has these problems. What it can’t do at all is under <a href="/#limits">Limits</a>.</p>
   </div>
   <ul class="known">
+    <li>In fast air with a shock, a run may never settle with linear upwind. It happens on meshes that refine themselves, and in front of blunt shapes when the cells are much wider than deep. Upwind is the safer choice there, but it smears the shock.</li>
     <li>The wing example runs from −8 to 10 degrees. At 12 degrees it doesn’t blow up, but it hadn’t settled after 3000 steps.</li>
     <li>Friction on top of NASA’s bump is 4 to 5 % too high. It gets better with more cells.</li>
     <li>Around a shape in 3D, or with thin cells along its walls, the mesh comes out slightly different every time it is made. The last digits of the result change with it.</li>
     <li>In plain 2D rectangles without heat or turbulence, a symmetry side lets some flow through. Don’t rely on it there.</li>
-    <li>In fast air, second-order differences don’t settle when there is a shock. Use Upwind there.</li>
     <li>Walls without thickness in 2D can blow up a run when the cells on them are extremely thin. A lower relaxation factor for the velocity helps.</li>
     <li>Only the version from the Windows installer can update itself. The others tell you about a new one. Versions up to 0.6.0 don’t tell you either.</li>
   </ul>

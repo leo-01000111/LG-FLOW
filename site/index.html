@@ -195,13 +195,13 @@
 <section id="limits">
   <div class="head">
     <h2>Please don’t ask it to</h2>
-    <p>Version 0.11.0 can’t do these. The CAD files are next.</p>
+    <p>Version 0.12.0 can’t do these. The CAD files are next.</p>
   </div>
   <dl class="cant">
     <div><dt>Heat and turbulence together</dt><dd>Pick one.</dd></div>
     <div><dt>CAD files</dt><dd>It opens STL files in 3D, but no STEP files. The sketch editor is for 2D.</dd></div>
-    <div><dt>Fast air in 3D</dt><dd>Above about 100 m/s air gets squeezed. The app can work that out, but only in 2D or in round things, and only for steady flow.</dd></div>
-    <div><dt>Turbulent flow that changes in time</dt><dd>Turbulence works for steady flow only. Smooth flow can change as it likes.</dd></div>
+    <div><dt>Slow turbulent flow that changes in time</dt><dd>Turbulence works for steady flow, and in fast air also over time. Below about 100 m/s only smooth flow can change as it likes.</dd></div>
+    <div><dt>Fans in fast air</dt><dd>Above about 100 m/s air gets squeezed. The app can work that out in 2D and 3D, but without fans, blades that turn or solid shapes that conduct heat.</dd></div>
   </dl>
 </section>
 
@@ -225,6 +225,7 @@
     <p>On Windows, the installed app finds new versions by itself from 0.7.0 on. Older ones have to be updated by hand once.</p>
   </div>
   <dl class="news">
+    <div><dt>0.12.0 <span>31 December 2026</span></dt><dd>Fast air in 3D, and fast air that changes in time. Its walls can be warm or cold now. Thin cells on both sides of thin walls in 3D, and 3D runs that take less time.</dd></div>
     <div><dt>0.11.0 <span>31 December 2026</span></dt><dd>Air faster than sound, and a tutorial about it. Meshes that add cells where the flow needs them. Fans that move less air when it’s harder to push. Walls without thickness in 2D.</dd></div>
     <div><dt>0.10.0 <span>30 December 2026</span></dt><dd>A sketch editor, and an app in four stages. Fans that turn, round pipes, surfaces without thickness, and a third turbulence model. Four new tutorials.</dd></div>
     <div><dt>0.9.0 <span>26 December 2026</span></dt><dd>Your own 3D shapes, from STL files. Versions for Mac and Linux. Reports of a run, and cases that open with a double-click.</dd></div>
