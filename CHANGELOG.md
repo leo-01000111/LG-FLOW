@@ -12,6 +12,10 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.11.0.
   on the walls of the box around them.
 - A solid from an STL file and thin walls or fans in the same box.
 
+### Changed
+
+- 3D runs on large unstructured meshes take about 40 % less time per iteration, with the same results.
+
 ## [0.11.0] - 2026-12-31
 
 ### Added

@@ -2039,3 +2039,22 @@ Rules:
   - Plate along the flow at Re = 1000: drag 3.2 to 3.7 % above theory with a first cell from 2 mm to 0.02 mm, 25 %
     without thin cells.
   - `cases/delta_wing` with a first cell of 0.04 mm: y+ at most 1.9, lift 5.24 N (5.38 N without), 751 iterations.
+
+## 2026-12-31 (Europe/Warsaw) - Faster iterations in 3D
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `inSpatialOrder` numbers the cells of 3D meshes from Gmsh and from mesh files along a Hilbert curve. The
+    equations did not change, only the order of the cells.
+  - The levels of `AlgebraicMultigrid` are in single precision. The conjugate gradients around them stay in double
+    precision and decide when the solution is good enough.
+  - The source terms of the turbulence models are shared between threads, and how far a gradient may reach to a face
+    is worked out once per mesh.
+- Notes:
+  - `cases/delta_wing` with a first cell of 0.04 mm, 174 351 cells, 100 iterations on 8 threads: 59 s before, 36 s
+    after. The order of the cells alone gave 14 s; multigrid needed 1 523 steps instead of 2 040.
+  - Solving the velocity components one after the other with all threads, instead of side by side with one each,
+    gained 1 % and was left out.
+  - 2D meshes keep their order, because the app matches results to its own mesh by the number of the cell.
+- Validation:
+  - Forces on the wing after 100 iterations within 0.01 % of those before.

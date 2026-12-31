@@ -1,4 +1,5 @@
 #include "solver/KOmegaSst.hpp"
+#include "utils/Parallel.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -119,42 +120,44 @@ void KOmegaSstIn<Dim>::solve(std::span<const double> flux, const CellField<Tenso
     std::vector<double> diffusivityK(at(N)), sourceK(at(N)), dampingK(at(N));
     std::vector<double> diffusivityW(at(N)), sourceW(at(N)), dampingW(at(N));
     std::vector<double> strainF2(at(N));
-    for (int c = 0; c < N; ++c)
-    {
-        const CellId  id{c};
-        const Tensor& G      = gradient[id];
-        const double  d      = m_distance[at(c)];
-        const double  w      = omega[id];
-        const double  nu     = this->molecularIn(c);
-        const double  strain = std::sqrt(this->strainSquared(c, G));
+    Parallel::forRange(N, [&](int first, int last) {
+        for (int c = first; c < last; ++c)
+        {
+            const CellId  id{c};
+            const Tensor& G      = gradient[id];
+            const double  d      = m_distance[at(c)];
+            const double  w      = omega[id];
+            const double  nu     = this->molecularIn(c);
+            const double  strain = std::sqrt(this->strainSquared(c, G));
 
-        const double cross    = 2.0 * SIGMA_W2 / w * gradK[id].dot(gradOmega[id]);
-        const double length   = std::sqrt(k[id]) / (BETA_STAR * w * d);
-        const double viscous  = 500.0 * nu / (d * d * w);
-        const double argument = std::min(
-            std::max(length, viscous),
-            4.0 * SIGMA_W2 * k[id] / (std::max(cross, CROSS_MIN) * d * d));
-        const double F1    = std::tanh(std::pow(argument, 4));
-        const double F2    = std::tanh(std::pow(std::max(2.0 * length, viscous), 2));
-        const auto   blend = [F1](double one, double two) { return F1 * one + (1.0 - F1) * two; };
+            const double cross    = 2.0 * SIGMA_W2 / w * gradK[id].dot(gradOmega[id]);
+            const double length   = std::sqrt(k[id]) / (BETA_STAR * w * d);
+            const double viscous  = 500.0 * nu / (d * d * w);
+            const double argument = std::min(
+                std::max(length, viscous),
+                4.0 * SIGMA_W2 * k[id] / (std::max(cross, CROSS_MIN) * d * d));
+            const double F1    = std::tanh(std::pow(argument, 4));
+            const double F2    = std::tanh(std::pow(std::max(2.0 * length, viscous), 2));
+            const auto   blend = [F1](double one, double two) { return F1 * one + (1.0 - F1) * two; };
 
-        strainF2[at(c)]   = strain * F2;
-        const double eddy = A1 * k[id] / std::max(A1 * w, strainF2[at(c)]);
-        const double production = std::min(eddy * strain * strain, LIMIT * BETA_STAR * w * k[id]);
-        // P/ν_t, also where there is no turbulence yet.
-        const double perEddy =
-            std::min(strain * strain, LIMIT * BETA_STAR * w * std::max(A1 * w, strainF2[at(c)]) / A1);
+            strainF2[at(c)]   = strain * F2;
+            const double eddy = A1 * k[id] / std::max(A1 * w, strainF2[at(c)]);
+            const double production = std::min(eddy * strain * strain, LIMIT * BETA_STAR * w * k[id]);
+            // P/ν_t, also where there is no turbulence yet.
+            const double perEddy =
+                std::min(strain * strain, LIMIT * BETA_STAR * w * std::max(A1 * w, strainF2[at(c)]) / A1);
 
-        diffusivityK[at(c)] = nu + blend(SIGMA_K1, SIGMA_K2) * eddy;
-        sourceK[at(c)]      = production - BETA_STAR * w * k[id];
-        dampingK[at(c)]     = BETA_STAR * w;
+            diffusivityK[at(c)] = nu + blend(SIGMA_K1, SIGMA_K2) * eddy;
+            sourceK[at(c)]      = production - BETA_STAR * w * k[id];
+            dampingK[at(c)]     = BETA_STAR * w;
 
-        const double beta   = blend(BETA1, BETA2);
-        const double mixed  = (1.0 - F1) * cross;
-        diffusivityW[at(c)] = nu + blend(SIGMA_W1, SIGMA_W2) * eddy;
-        sourceW[at(c)]      = blend(GAMMA1, GAMMA2) * perEddy - beta * w * w + mixed;
-        dampingW[at(c)]     = 2.0 * beta * w + std::max(-mixed, 0.0) / w;
-    }
+            const double beta   = blend(BETA1, BETA2);
+            const double mixed  = (1.0 - F1) * cross;
+            diffusivityW[at(c)] = nu + blend(SIGMA_W1, SIGMA_W2) * eddy;
+            sourceW[at(c)]      = blend(GAMMA1, GAMMA2) * perEddy - beta * w * w + mixed;
+            dampingW[at(c)]     = 2.0 * beta * w + std::max(-mixed, 0.0) / w;
+        }
+    });
     const double changeK =
         this->advance({k, gradK, m_faceK, diffusivityK, m_nu, m_nu + SIGMA_K2 * m_inletEddy,
                        sourceK, dampingK, false},
@@ -165,9 +168,11 @@ void KOmegaSstIn<Dim>::solve(std::span<const double> flux, const CellField<Tenso
                        OMEGA_FLOOR * m_inletOmega},
                       flux);
     m_residual = std::max(changeK, changeW);
-    for (int c = 0; c < N; ++c)
-        m_eddy[at(c)] =
-            A1 * k[CellId{c}] / std::max(A1 * omega[CellId{c}], strainF2[at(c)]);
+    Parallel::forRange(N, [&](int first, int last) {
+        for (int c = first; c < last; ++c)
+            m_eddy[at(c)] =
+                A1 * k[CellId{c}] / std::max(A1 * omega[CellId{c}], strainF2[at(c)]);
+    });
 }
 
 template <int Dim>

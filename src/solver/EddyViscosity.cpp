@@ -1,4 +1,5 @@
 #include "solver/EddyViscosity.hpp"
+#include "utils/Parallel.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -97,21 +98,23 @@ void EddyViscosityIn<Dim>::solve(std::span<const double> flux, const CellField<T
     auto&               v    = *m_nuTilde;
     const auto          grad = m_gradientOf->compute(v, m_faceValue);
     std::vector<double> diffusivity(at(N)), source(at(N)), damping(at(N));
-    for (int c = 0; c < N; ++c)
-    {
-        const CellId  id{c};
-        const Tensor& G           = gradient[id];
-        const double  d           = m_distance[at(c)];
-        const double  vorticity   = (G - G.transpose()).norm() / std::sqrt(2.0);  // |∇×u|
-        const double  here        = sourceOf(v[id], vorticity, m_nu, d);
-        diffusivity[at(c)] = (m_nu + v[id]) / SIGMA;
-        source[at(c)]      = here + CB2 / SIGMA * grad[id].squaredNorm();
-        // Only what damps goes into the matrix. f_w is steep where r is near 1, so its slope
-        // has to be part of it: without, ν̃ can jump back and forth and never settle.
-        const double step  = SLOPE_STEP * std::max(v[id], m_nu);
-        const double slope = (sourceOf(v[id] + step, vorticity, m_nu, d) - here) / step;
-        damping[at(c)]     = std::max(-slope, 0.0);
-    }
+    Parallel::forRange(N, [&](int first, int last) {
+        for (int c = first; c < last; ++c)
+        {
+            const CellId  id{c};
+            const Tensor& G           = gradient[id];
+            const double  d           = m_distance[at(c)];
+            const double  vorticity   = (G - G.transpose()).norm() / std::sqrt(2.0);  // |∇×u|
+            const double  here        = sourceOf(v[id], vorticity, m_nu, d);
+            diffusivity[at(c)] = (m_nu + v[id]) / SIGMA;
+            source[at(c)]      = here + CB2 / SIGMA * grad[id].squaredNorm();
+            // Only what damps goes into the matrix. f_w is steep where r is near 1, so its slope
+            // has to be part of it: without, ν̃ can jump back and forth and never settle.
+            const double step  = SLOPE_STEP * std::max(v[id], m_nu);
+            const double slope = (sourceOf(v[id] + step, vorticity, m_nu, d) - here) / step;
+            damping[at(c)]     = std::max(-slope, 0.0);
+        }
+    });
     m_residual = this->advance({v, grad, m_faceValue, diffusivity, m_nu / SIGMA,
                                 (m_nu + m_inlet) / SIGMA, source, damping, m_linearUpwind},
                                flux);

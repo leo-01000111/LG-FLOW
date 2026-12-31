@@ -65,10 +65,9 @@ Done 2026-11-28: the pressure matrix is factorised once per run and the momentum
 system is solved with preconditioned CG (see `HISTORY.md`). Re = 1000 at 64 x 64
 went from 189 s to 37 s with unchanged results. What is left:
 
-- [ ] **Profile again before more solver work.** `#profile-solver` With the pressure solve down to one
-      back-substitution per step, the explicit source, the Rhie-Chow divergence and the
-      gradient loops may now dominate. Only then consider CG for the pressure equation
-      (the cell-0 identity row would need a symmetric pin first). **S–M**
+- [x] **Profile again before more solver work.** `#profile-solver` The unstructured solver, on a wing with
+      174 351 cells: multigrid a third, turbulence a quarter, momentum a quarter. Cells in spatial order,
+      multigrid in single precision and shared turbulence loops took 100 iterations from 59 s to 36 s. **S–M**
 
 ## 3. Verification
 

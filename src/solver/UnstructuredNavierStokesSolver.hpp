@@ -346,6 +346,9 @@ private:
 
     PressureMethod     m_pressureMethod{PressureMethod::AUTO};
     FaceSystem         m_system;  ///< Of momentum, then of the pressure correction.
+    /// What the faces give in solveMomentum() and correctPressure(), kept to not allocate it each time.
+    std::vector<FaceSystem::Share<Dim>> m_momentumShares;
+    std::vector<FaceSystem::Share<1>>   m_massShares;
     AlgebraicMultigrid m_multigrid;
     int                m_freshSteps{0};       ///< Multigrid iterations right after a set-up.
     bool               m_levelsAreOld{true};  ///< The next solve sets the levels up again.

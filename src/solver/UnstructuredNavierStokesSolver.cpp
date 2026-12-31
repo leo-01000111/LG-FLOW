@@ -2,6 +2,7 @@
 
 #include "io/GmshReader.hpp"
 #include "mesh/BoxMesher.hpp"
+#include "mesh/CellOrder.hpp"
 #include "mesh/Sheet.hpp"
 #include "mesh/SheetMesher.hpp"
 #include "mesh/SolidMesher.hpp"
@@ -238,9 +239,12 @@ void SimpleSolver<Dim>::initialize()
         if (HeatTransfer::hasSolid(m_config) && ShapeMesher::hasShape(m_config))
             throw std::invalid_argument("UnstructuredNavierStokesSolver: a shape that conducts "
                                         "heat only works in 2D");
-        initialize(Sheet::any(m_config)              ? sheetMesh(m_config)
-                   : ShapeMesher::hasShape(m_config) ? SolidMesher::mesh(m_config)
-                                                     : boxMesh(m_config));
+        if (Sheet::any(m_config))
+            initialize(inSpatialOrder(sheetMesh(m_config)));
+        else if (ShapeMesher::hasShape(m_config))
+            initialize(inSpatialOrder(SolidMesher::mesh(m_config)));
+        else
+            initialize(boxMesh(m_config));
         return;
     }
     if constexpr (Dim == 2)
@@ -252,6 +256,8 @@ void SimpleSolver<Dim>::initialize()
     Mesh       mesh;
     GmshReader       reader;
     reader.read(m_meshFile, mesh);
+    if constexpr (Dim == 3)
+        mesh = inSpatialOrder(mesh);
     initialize(mesh);
 }
 
@@ -952,7 +958,8 @@ void SimpleSolver<Dim>::solveMomentum()
     const std::vector<double> pressures = facePressures();
     const std::vector<double> fluxes    = relativeFlux();
     // Residual of the full scheme at the current state: what flows in minus what flows out.
-    std::vector<FaceSystem::Share<Dim>> shares(at(m_mesh.numFaces()));
+    auto& shares = m_momentumShares;
+    shares.resize(at(m_mesh.numFaces()));
     Parallel::forRange(m_mesh.numFaces(), [&](int first, int last) {
         for (int f = first; f < last; ++f)
         {
@@ -961,6 +968,7 @@ void SimpleSolver<Dim>::solveMomentum()
             const double               flux     = fluxes[at(f)];
             const bool                 interior = f < m_mesh.numInteriorFaces();
             FaceSystem::Share<Dim>&    share    = shares[at(f)];
+            share                               = {};
 
             Vector carried = m_faceVelocity[at(f)];
             if (interior)
@@ -1109,13 +1117,15 @@ void SimpleSolver<Dim>::correctPressure()
     // Rhie-Chow fluxes of the predicted velocity. m_flux still holds the last iteration.
     std::vector<double> give(at(m_mesh.numFaces()), 0.0);  // dp/dF at a pressure inlet
     std::vector<double>    conductance(at(m_mesh.numFaces()), 0.0);
-    std::vector<FaceSystem::Share<1>> shares(at(m_mesh.numFaces()));
+    auto& shares = m_massShares;
+    shares.resize(at(m_mesh.numFaces()));
     Parallel::forRange(m_mesh.numFaces(), [&](int first, int last) {
         for (int f = first; f < last; ++f)
         {
             const Face&                face  = m_mesh.face(FaceId{f});
             const FaceGeometryIn<Dim>& g     = m_geometry[at(f)];
             FaceSystem::Share<1>&      share = shares[at(f)];
+            share                            = {};
             if (f < m_mesh.numInteriorFaces())
             {
                 const double response = (1.0 - g.weight) * m_response[at(toInt(face.owner))]

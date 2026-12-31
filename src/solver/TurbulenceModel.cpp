@@ -72,6 +72,7 @@ void TurbulenceModelIn<Dim>::initialize(const Mesh&                          mes
     for (int f = mesh.numInteriorFaces(); f < mesh.numFaces(); ++f)
         known[at(f)] = isInlet(m_faceType[at(f)]) || m_faceType[at(f)] == BoundaryType::WALL;
     m_gradientOf.emplace(mesh, known);
+    m_reach.clear();
     m_system   = FaceSystem(mesh.numCells(), faceLinks<Dim>(mesh));
     m_residual = 1.0;
     std::vector<FaceId> walls;
@@ -92,7 +93,24 @@ double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const doubl
         return !e.given.empty() && !std::isnan(e.given[at(toInt(c))]);
     };
 
-    std::vector<FaceSystem::Share<1>> shares(at(m_mesh->numFaces()));
+    if (e.linearUpwind && m_reach.empty())
+    {
+        m_reach.resize(at(m_mesh->numInteriorFaces()));
+        Parallel::forRange(m_mesh->numInteriorFaces(), [&](int first, int last) {
+            for (int f = first; f < last; ++f)
+            {
+                const Face& face = m_mesh->face(FaceId{f});
+                const auto  from = [&](CellId cell) -> Vector {
+                    const Vector offset = face.centre - m_mesh->cell(cell).centre;
+                    return m_gradientOf->safeShare(cell, offset) * offset;
+                };
+                m_reach[at(f)] = {from(face.owner), from(face.neighbour)};
+            }
+        });
+    }
+
+    auto& shares = m_shares;
+    shares.resize(at(m_mesh->numFaces()));
     Parallel::forRange(m_mesh->numFaces(), [&](int first, int last) {
         for (int f = first; f < last; ++f)
         {
@@ -100,6 +118,7 @@ double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const doubl
             const FaceGeometryIn<Dim>& g     = m_geometry[at(f)];
             const double               F     = flux[at(f)];
             FaceSystem::Share<1>&      share = shares[at(f)];
+            share                            = {};
             if (f < m_mesh->numInteriorFaces())
             {
                 const double w         = g.weight;
@@ -115,12 +134,8 @@ double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const doubl
                 const CellId up      = F >= 0.0 ? face.owner : face.neighbour;
                 double       carried = v[up];
                 if (e.linearUpwind)
-                {
-                    const Vector offset = face.centre - m_mesh->cell(up).centre;
-                    carried             = std::max(
-                        carried + m_gradientOf->safeShare(up, offset) * grad[up].dot(offset),
-                        e.lowest);
-                }
+                    carried = std::max(
+                        carried + grad[up].dot(m_reach[at(f)][F >= 0.0 ? 0 : 1]), e.lowest);
                 share.owner[0]     = diffusive - F * (carried - v[face.owner]);
                 share.neighbour[0] = -(diffusive - F * (carried - v[face.neighbour]));
                 share.ofOwner      = direct + std::max(-F, 0.0);

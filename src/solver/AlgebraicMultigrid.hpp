@@ -15,6 +15,9 @@
  * group becomes one unknown of the next level, and the interpolation back is smoothed once.
  * One V-cycle with a Gauss-Seidel sweep before and after is the preconditioner. The sweeps
  * treat blocks of rows of a fixed size on their own, to share them between threads.
+ *
+ * The levels are in single precision, which halves what has to come from memory. The conjugate gradients
+ * around them are in double precision, so the solution is as accurate as asked for.
  */
 class AlgebraicMultigrid
 {
@@ -66,21 +69,25 @@ public:
     [[nodiscard]] int numLevels() const;
 
 private:
+    using Single = Eigen::SparseMatrix<float, Eigen::RowMajor>;
     using Direct = Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>>;
 
     struct Level
     {
-        Matrix           matrix;
-        Eigen::VectorXd  diagonal;
-        Matrix           prolongation;  ///< From the next level; empty on the last.
-        Matrix           restriction;   ///< Its transpose.
+        Single           matrix;
+        Eigen::VectorXf  diagonal;
+        Single           prolongation;  ///< From the next level; empty on the last.
+        Single           restriction;   ///< Its transpose.
         std::vector<int> group;         ///< Unknown of the next level for each row.
         int              numGroups{0};
     };
 
     /// One V-cycle for A x = b, from x = 0.
-    void cycle(std::size_t level, const Eigen::VectorXd& rhs, Eigen::VectorXd& x) const;
+    void cycle(std::size_t level, const Eigen::VectorXf& rhs, Eigen::VectorXf& x) const;
+    /// The same on the first level for r in double precision, scaled by its norm `size`.
+    void precondition(const Eigen::VectorXd& r, double size, Eigen::VectorXd& z) const;
 
+    Matrix                  m_matrix;
     std::vector<Level>      m_levels;
     std::unique_ptr<Direct> m_coarsest;
 };

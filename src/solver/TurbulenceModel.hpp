@@ -9,6 +9,7 @@
 
 #include <Eigen/Dense>
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <optional>
 #include <span>
@@ -157,7 +158,11 @@ protected:
     std::vector<double>                        m_density;  ///< Per cell, relative, or empty.
     std::vector<double>                        m_wallStress;  ///< Per face, for wall functions.
     FaceSystem                                 m_system;
+    std::vector<FaceSystem::Share<1>> m_shares;  ///< Used by advance(), kept to not allocate it each time.
     std::optional<LeastSquaresGradientIn<Dim>> m_gradientOf;  ///< Known at walls and inlets.
+    /// From the cell on each side to the face, no further than its gradient can be trusted. Filled at
+    /// the first use of linear upwind.
+    std::vector<std::array<Vector, 2>> m_reach;
 };
 
 using TurbulenceModel = TurbulenceModelIn<2>;

@@ -12,6 +12,7 @@
 namespace
 {
 using Matrix = AlgebraicMultigrid::Matrix;
+using Single = Eigen::SparseMatrix<float, Eigen::RowMajor>;
 
 /// A matrix this small is solved directly.
 constexpr int COARSEST_SIZE = 200;
@@ -142,15 +143,15 @@ Matrix smoothedInterpolation(const Matrix& strong, const std::vector<int>& group
 }
 
 /// A Gauss-Seidel sweep from x = 0, within each block of rows.
-void sweepForward(const Matrix& a, const Eigen::VectorXd& d, const Eigen::VectorXd& rhs,
-                  Eigen::VectorXd& x)
+void sweepForward(const Single& a, const Eigen::VectorXf& d, const Eigen::VectorXf& rhs,
+                  Eigen::VectorXf& x)
 {
     x.resize(rhs.size());
     BlockAlgebra::forBlocks(static_cast<int>(rhs.size()), [&](int first, int last) {
         for (int i = first; i < last; ++i)
         {
-            double r = rhs[i];
-            for (Matrix::InnerIterator it(a, i); it && it.col() < i; ++it)
+            float r = rhs[i];
+            for (Single::InnerIterator it(a, i); it && it.col() < i; ++it)
                 if (it.col() >= first)
                     r -= it.value() * x[it.col()];
             x[i] = r / d[i];
@@ -160,15 +161,15 @@ void sweepForward(const Matrix& a, const Eigen::VectorXd& d, const Eigen::Vector
 
 /// The same in the opposite order, which keeps the preconditioner symmetric. Other blocks
 /// count with the values from before the sweep.
-void sweepBackward(const Matrix& a, const Eigen::VectorXd& d, const Eigen::VectorXd& rhs,
-                   Eigen::VectorXd& x)
+void sweepBackward(const Single& a, const Eigen::VectorXf& d, const Eigen::VectorXf& rhs,
+                   Eigen::VectorXf& x)
 {
-    const Eigen::VectorXd before = x;
+    const Eigen::VectorXf before = x;
     BlockAlgebra::forBlocks(static_cast<int>(rhs.size()), [&](int first, int last) {
         for (int i = last; i-- > first;)
         {
-            double r = rhs[i];
-            for (Matrix::InnerIterator it(a, i); it; ++it)
+            float r = rhs[i];
+            for (Single::InnerIterator it(a, i); it; ++it)
                 r -= it.value()
                      * (it.col() >= first && it.col() < last ? x[it.col()] : before[it.col()]);
             x[i] += r / d[i];
@@ -186,17 +187,20 @@ void AlgebraicMultigrid::compute(const Matrix& matrix)
     if (matrix.rows() != matrix.cols() || matrix.rows() == 0)
         throw std::invalid_argument("AlgebraicMultigrid: the matrix must be square");
 
-    const bool keep = !m_levels.empty() && m_levels.front().matrix.rows() == matrix.rows();
+    const bool keep = !m_levels.empty() && m_matrix.rows() == matrix.rows();
     if (!keep)
         m_levels.assign(1, Level{});
-    m_levels.front().matrix = matrix;
-    m_levels.front().matrix.makeCompressed();
+    m_matrix = matrix;
+    m_matrix.makeCompressed();
+    Matrix here = m_matrix;  // of the level at hand
     for (std::size_t l = 0;; ++l)
     {
-        m_levels[l].diagonal = positiveDiagonal(m_levels[l].matrix);
-        if (keep ? l + 1 == m_levels.size() : m_levels[l].matrix.rows() <= COARSEST_SIZE)
+        const Eigen::VectorXd diagonal = positiveDiagonal(here);
+        m_levels[l].matrix             = here.cast<float>();
+        m_levels[l].diagonal           = diagonal.cast<float>();
+        if (keep ? l + 1 == m_levels.size() : here.rows() <= COARSEST_SIZE)
             break;
-        const Matrix strong = strongPart(m_levels[l].matrix, m_levels[l].diagonal, l);
+        const Matrix strong = strongPart(here, diagonal, l);
         if (!keep)
         {
             auto [group, count] = makeGroups(strong);
@@ -206,13 +210,15 @@ void AlgebraicMultigrid::compute(const Matrix& matrix)
             m_levels[l].numGroups = count;
             m_levels.emplace_back();
         }
-        Level& fine       = m_levels[l];
-        fine.prolongation = smoothedInterpolation(strong, fine.group, fine.numGroups);
-        fine.restriction  = fine.prolongation.transpose();
-        const Matrix product     = fine.matrix * fine.prolongation;
-        m_levels[l + 1].matrix   = fine.restriction * product;
+        Level&       fine         = m_levels[l];
+        const Matrix prolongation = smoothedInterpolation(strong, fine.group, fine.numGroups);
+        const Matrix restriction  = prolongation.transpose();
+        const Matrix product      = here * prolongation;
+        here                      = restriction * product;
+        fine.prolongation         = prolongation.cast<float>();
+        fine.restriction          = restriction.cast<float>();
     }
-    m_coarsest = std::make_unique<Direct>(Eigen::SparseMatrix<double>(m_levels.back().matrix));
+    m_coarsest = std::make_unique<Direct>(Eigen::SparseMatrix<double>(here));
     if (m_coarsest->info() != Eigen::Success)
         throw std::invalid_argument("AlgebraicMultigrid: the matrix is singular");
 }
@@ -220,28 +226,28 @@ void AlgebraicMultigrid::compute(const Matrix& matrix)
 void AlgebraicMultigrid::update(const Matrix& matrix)
 {
     // With a single level that level is factorised, so there is nothing to keep.
-    if (m_levels.size() < 2 || matrix.rows() != matrix.cols()
-        || m_levels.front().matrix.rows() != matrix.rows())
+    if (m_levels.size() < 2 || matrix.rows() != matrix.cols() || m_matrix.rows() != matrix.rows())
     {
         compute(matrix);
         return;
     }
-    m_levels.front().matrix = matrix;
-    m_levels.front().matrix.makeCompressed();
-    m_levels.front().diagonal = positiveDiagonal(m_levels.front().matrix);
+    m_matrix = matrix;
+    m_matrix.makeCompressed();
+    m_levels.front().matrix   = m_matrix.cast<float>();
+    m_levels.front().diagonal = positiveDiagonal(m_matrix).cast<float>();
 }
 
-void AlgebraicMultigrid::cycle(std::size_t level, const Eigen::VectorXd& rhs,
-                               Eigen::VectorXd& x) const
+void AlgebraicMultigrid::cycle(std::size_t level, const Eigen::VectorXf& rhs,
+                               Eigen::VectorXf& x) const
 {
     const Level& here = m_levels[level];
     if (level + 1 == m_levels.size())
     {
-        x = m_coarsest->solve(rhs);
+        x = m_coarsest->solve(rhs.cast<double>()).cast<float>();
         return;
     }
     sweepForward(here.matrix, here.diagonal, rhs, x);
-    Eigen::VectorXd fine, coarse, step;
+    Eigen::VectorXf fine, coarse, step;
     BlockAlgebra::multiply(here.matrix, x, fine);
     fine = rhs - fine;
     BlockAlgebra::multiply(here.restriction, fine, coarse);
@@ -251,23 +257,40 @@ void AlgebraicMultigrid::cycle(std::size_t level, const Eigen::VectorXd& rhs,
     sweepBackward(here.matrix, here.diagonal, rhs, x);
 }
 
+void AlgebraicMultigrid::precondition(const Eigen::VectorXd& r, double size, Eigen::VectorXd& z) const
+{
+    const int       n = static_cast<int>(r.size());
+    Eigen::VectorXf rhs(n), x;
+    z.resize(n);
+    Parallel::forRange(n, [&](int first, int last) {
+        for (int i = first; i < last; ++i)
+            rhs[i] = static_cast<float>(r[i] / size);
+    });
+    cycle(0, rhs, x);
+    Parallel::forRange(n, [&](int first, int last) {
+        for (int i = first; i < last; ++i)
+            z[i] = size * static_cast<double>(x[i]);
+    });
+}
+
 std::optional<AlgebraicMultigrid::Result>
 AlgebraicMultigrid::solve(const Eigen::VectorXd& rhs, double reduction, int maxIterations) const
 {
     if (!m_coarsest)
         throw std::logic_error("AlgebraicMultigrid: compute() must come before solve()");
-    const Matrix& a = m_levels.front().matrix;
+    const Matrix& a = m_matrix;
     if (rhs.size() != a.rows())
         throw std::invalid_argument("AlgebraicMultigrid: the right-hand side has a wrong size");
 
     Result          result{Eigen::VectorXd::Zero(rhs.size()), 0};
     Eigen::VectorXd r      = rhs;
-    const double    target = reduction * rhs.norm();
-    if (r.norm() <= target)
+    const double    start  = rhs.norm();
+    const double    target = reduction * start;
+    if (start <= target)
         return result;
     const int       n = static_cast<int>(rhs.size());
     Eigen::VectorXd z, ap;
-    cycle(0, r, z);
+    precondition(r, start, z);
     Eigen::VectorXd p  = z;
     double          rz = BlockAlgebra::dot(r, z);
     for (int k = 1; k <= maxIterations; ++k)
@@ -291,7 +314,7 @@ AlgebraicMultigrid::solve(const Eigen::VectorXd& rhs, double reduction, int maxI
             result.iterations = k;
             return result;
         }
-        cycle(0, r, z);
+        precondition(r, size, z);
         const double next = BlockAlgebra::dot(r, z);
         const double beta = next / rz;
         Parallel::forRange(n, [&](int first, int last) {

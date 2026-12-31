@@ -49,5 +49,23 @@ template <std::size_t Sums, typename Body>
 [[nodiscard]] double dot(const Eigen::VectorXd& a, const Eigen::VectorXd& b);
 
 /** @brief out = A x. @param out Resized to the rows of A; must not be x. */
-void multiply(const Matrix& a, const Eigen::VectorXd& x, Eigen::VectorXd& out);
+template <typename Scalar>
+void multiply(const Eigen::SparseMatrix<Scalar, Eigen::RowMajor>& a,
+              const Eigen::Matrix<Scalar, Eigen::Dynamic, 1>&      x,
+              Eigen::Matrix<Scalar, Eigen::Dynamic, 1>&            out)
+{
+    out.resize(a.rows());
+    const auto*   start  = a.outerIndexPtr();
+    const auto*   column = a.innerIndexPtr();
+    const Scalar* value  = a.valuePtr();
+    Parallel::forRange(static_cast<int>(a.rows()), [&](int first, int last) {
+        for (int row = first; row < last; ++row)
+        {
+            Scalar sum{0};
+            for (auto k = start[row]; k < start[row + 1]; ++k)
+                sum += value[k] * x[column[k]];
+            out[row] = sum;
+        }
+    });
+}
 }  // namespace BlockAlgebra

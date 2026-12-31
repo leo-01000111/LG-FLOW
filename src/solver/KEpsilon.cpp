@@ -1,4 +1,5 @@
 #include "solver/KEpsilon.hpp"
+#include "utils/Parallel.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -139,18 +140,20 @@ template <int Dim>
 void KEpsilonIn<Dim>::updateEddy()
 {
     const double width = LAYER_MIX / std::atanh(0.98);
-    for (int c = 0; c < m_mesh->numCells(); ++c)
-    {
-        const double k    = (*m_k)[CellId{c}];
-        double       eddy = C_MU * k * k / (*m_epsilon)[CellId{c}];
-        if (!m_wallFunctions)
+    Parallel::forRange(m_mesh->numCells(), [&](int first, int last) {
+        for (int c = first; c < last; ++c)
         {
-            const double y     = m_distance[at(c)];
-            const double share = 0.5 * (1.0 + std::tanh((y * std::sqrt(k) / m_nu - LAYER) / width));
-            eddy               = share * eddy + (1.0 - share) * layerEddy(k, y, m_nu);
+            const double k    = (*m_k)[CellId{c}];
+            double       eddy = C_MU * k * k / (*m_epsilon)[CellId{c}];
+            if (!m_wallFunctions)
+            {
+                const double y     = m_distance[at(c)];
+                const double share = 0.5 * (1.0 + std::tanh((y * std::sqrt(k) / m_nu - LAYER) / width));
+                eddy               = share * eddy + (1.0 - share) * layerEddy(k, y, m_nu);
+            }
+            m_eddy[at(c)] = eddy;
         }
-        m_eddy[at(c)] = eddy;
-    }
+    });
     if (!m_wallFunctions)
         return;
     for (int f = m_mesh->numInteriorFaces(); f < m_mesh->numFaces(); ++f)
@@ -173,9 +176,11 @@ void KEpsilonIn<Dim>::solve(std::span<const double> flux, const CellField<Tensor
     auto&     epsilon = *m_epsilon;
 
     std::vector<double> production(at(N));
-    for (int c = 0; c < N; ++c)
-        production[at(c)] = std::min(m_eddy[at(c)] * this->strainSquared(c, gradient[CellId{c}]),
-                                     LIMIT * epsilon[CellId{c}]);
+    Parallel::forRange(N, [&](int first, int last) {
+        for (int c = first; c < last; ++c)
+            production[at(c)] = std::min(m_eddy[at(c)] * this->strainSquared(c, gradient[CellId{c}]),
+                                         LIMIT * epsilon[CellId{c}]);
+    });
 
     // ε where it does not come from its equation, and P there with wall functions.
     std::vector<double> given(at(N), std::numeric_limits<double>::quiet_NaN());
@@ -227,17 +232,19 @@ void KEpsilonIn<Dim>::solve(std::span<const double> flux, const CellField<Tensor
     const auto gradEpsilon = m_gradientOf->compute(epsilon, m_faceEpsilon);
     std::vector<double> diffusivityK(at(N)), sourceK(at(N)), dampingK(at(N));
     std::vector<double> diffusivityE(at(N)), sourceE(at(N)), dampingE(at(N));
-    for (int c = 0; c < N; ++c)
-    {
-        const double e    = epsilon[CellId{c}];
-        const double rate = e / k[CellId{c}];
-        diffusivityK[at(c)] = m_nu + m_eddy[at(c)] / SIGMA_K;
-        sourceK[at(c)]      = production[at(c)] - e;
-        dampingK[at(c)]     = rate;
-        diffusivityE[at(c)] = m_nu + m_eddy[at(c)] / SIGMA_EPS;
-        sourceE[at(c)]      = (C1 * production[at(c)] - C2 * e) * rate;
-        dampingE[at(c)]     = 2.0 * C2 * rate;
-    }
+    Parallel::forRange(N, [&](int first, int last) {
+        for (int c = first; c < last; ++c)
+        {
+            const double e    = epsilon[CellId{c}];
+            const double rate = e / k[CellId{c}];
+            diffusivityK[at(c)] = m_nu + m_eddy[at(c)] / SIGMA_K;
+            sourceK[at(c)]      = production[at(c)] - e;
+            dampingK[at(c)]     = rate;
+            diffusivityE[at(c)] = m_nu + m_eddy[at(c)] / SIGMA_EPS;
+            sourceE[at(c)]      = (C1 * production[at(c)] - C2 * e) * rate;
+            dampingE[at(c)]     = 2.0 * C2 * rate;
+        }
+    });
     const double changeE =
         this->advance({epsilon, gradEpsilon, m_faceEpsilon, diffusivityE, 0.0,
                        m_nu + m_inletEddy / SIGMA_EPS, sourceE, dampingE, false, m_smallestEpsilon,
