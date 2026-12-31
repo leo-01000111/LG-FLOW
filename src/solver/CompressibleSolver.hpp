@@ -13,13 +13,14 @@
 #include "utils/Config.hpp"
 
 #include <Eigen/Dense>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <vector>
 
 /**
- * @brief Steady flow of an ideal gas at any speed above about Mach 0.1, in 2D or around an axis.
+ * @brief Flow of an ideal gas at any speed above about Mach 0.1, steady or in time, in 2D or around an axis.
  *
  * Cell-centred finite volumes for mass, momentum and energy together (a density-based solver). Each
  * iteration is an implicit step in time with a time step of its own in every cell, and with the
@@ -37,6 +38,11 @@
  *
  * With `mesh.adapt` = true the mesh refines itself (see MeshAdaption).
  *
+ * `solver.time_scheme` = bdf2 follows the flow in time, in steps of `solver.dt` [s], with second-order
+ * backward differences (the first step is implicit Euler). Each of these steps is solved with the
+ * iterations above, `solver.max_inner` (50) at most (dual time stepping, Blazek sec. 6.3). With
+ * `solver.steady_start` = N it starts from the steady flow, for which it takes N steps at most.
+ *
  * Boundary conditions, all pressures absolute [Pa] and temperatures in [K]:
  * - PRESSURE_INLET: `.pressure` and `.temperature` (293.15) are those of the gas at rest; it comes in
  *   at right angles.
@@ -52,6 +58,8 @@ class CompressibleSolver
 public:
     /// Relative change of the turbulence in a step of a converged run.
     static constexpr double TURBULENCE_TOLERANCE = 1e-4;
+    /// In time, a step is solved once its imbalance fell by this factor.
+    static constexpr double STEP_REDUCTION = 1e-3;
 
     /** @brief True for `solver.compressible` = true.
      *  @throws std::invalid_argument if it is neither true nor false. */
@@ -71,12 +79,27 @@ public:
      */
     void initialize(const UnstructuredMesh& mesh);
 
-    /** @brief One step. @throws std::runtime_error if the solution is no longer finite. */
-    void iterate();
+    /** @brief Sets the flow at the centre of every cell, to start from. After initialize(). */
+    void setState(const std::function<Gas::State(const Eigen::Vector2d&)>& at);
 
-    /** @brief Imbalance of the mass in the cells before the last step over that in the first ones. */
+    /** @brief One iteration: a step of a steady run, or a part of a time step.
+     *  @throws std::runtime_error if the solution is no longer finite. */
+    void iterate();
+    /**
+     * @brief One time step of a time-accurate run.
+     * @return Iterations it took. isConverged() is false if they were not enough.
+     * @throws std::logic_error if the run is steady.
+     */
+    int advance();
+    /** @brief True for `solver.time_scheme` = bdf2. */
+    [[nodiscard]] bool isTransient() const { return m_timeStep > 0.0; }
+    /** @brief Time since the start [s]. */
+    [[nodiscard]] double time() const { return m_steps * m_timeStep; }
+
+    /** @brief Imbalance of the mass in the cells before the last step over that in the first ones. In
+     *         time: of mass, momentum and energy, over that at the start of the time step. */
     [[nodiscard]] double residual() const { return m_residual; }
-    /** @brief The residual is below `solver.tolerance` (1e-6). */
+    /** @brief The residual is below `solver.tolerance` (1e-6); in time, the present step is solved. */
     [[nodiscard]] bool isConverged() const
     {
         return isSettled() && !(m_adaption && m_adaption->isActive());
@@ -100,6 +123,8 @@ public:
     /** @brief Largest y+ of the cells at walls. With turbulence it should be about 1 or less. */
     [[nodiscard]] double largestYPlus() const;
 
+    /** @brief The gas can pass this side: an inlet or an outlet. */
+    [[nodiscard]] bool isOpen(const std::string& patch) const;
     /** @brief Mass that leaves through a side [kg/s], per metre of depth without an axis. */
     [[nodiscard]] double massFlowOut(const std::string& patch) const;
     /** @brief Force of the gas on every wall, as in SimpleSolver. The pressure counts from `.pressure`
@@ -121,6 +146,10 @@ private:
     void setUp(const UnstructuredMesh& mesh);
     /// Refines the mesh where the pressure changes much, and carries the flow over.
     void adapt();
+    /// Looks for the steady flow, for a run in time to start from.
+    void settle();
+    /// The present flow becomes that of the time step before.
+    void beginStep();
     /// The residuals are below their limits.
     [[nodiscard]] bool isSettled() const;
     void readBoundaries();
@@ -167,10 +196,18 @@ private:
 
     std::optional<MeshAdaption> m_adaption;
 
+    double m_timeStep{0.0};  ///< 0 in a steady run [s].
+    int    m_maxInner{50};
+    int    m_steadyStart{0};  ///< Most steady steps before the first time step.
+    int    m_steps{0};       ///< Completed time steps.
+    std::vector<std::vector<Gas::Conserved>> m_before;  ///< Of the last one or two time steps, last first.
+
     BlockSystem m_system;
     double      m_residual{1.0};
     double      m_turbulenceResidual{0.0};
     double      m_firstChange{0.0};
+    double      m_stepChange{0.0};  ///< Imbalance at the start of the time step.
+    double      m_imbalance{0.0};
     double      m_currentCfl{0.0};
     int         m_iteration{0};
 };

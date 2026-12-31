@@ -350,7 +350,7 @@ around. There is no swirl, and it does not work together with a rotor or a solid
 ### Compressible flow
 
 With `solver.compressible = true` the fluid is an ideal gas whose density follows the pressure and the
-temperature, in steady 2D flow or around an axis. It covers speeds from about Mach 0.1 to well past the
+temperature, in 2D or around an axis, steady or in time. It covers speeds from about Mach 0.1 to well past the
 speed of sound, with shocks. The solver is density-based: mass, momentum and energy are solved together,
 with HLLC fluxes and implicit steps.
 
@@ -368,6 +368,12 @@ the pressure only counts for gas that comes in faster than sound. Turbulence is 
 | `gas.prandtl` | `0.72` | Prandtl number |
 | `solver.cfl` | `100` | Courant number of the steps. About 30 with `linear_upwind`, up to 300 with `upwind` |
 | `solver.tolerance` | `1e-6` | Limit for the imbalance of the mass, relative to the first steps |
+| `solver.time_scheme` | `steady` | `bdf2` follows the flow in time, also with `SST`, but not on a mesh that refines itself |
+| `solver.dt`, `solver.max_inner` | `0.01`, `50` | Time step [s] and most iterations in one, `bdf2` only. The default step is far too long for most gas flows: sound crosses a metre in 0.003 s |
+| `solver.steady_start` | `0` | `bdf2` only: start from the steady flow, found in this many steps at most |
+
+In time `lgflow` also writes `forces_history.csv` and `flow_history.csv`, the mass flow through every inlet and
+outlet. An outlet holds its pressure, so sound that arrives there is reflected.
 
 #### A mesh that refines itself
 
@@ -1276,7 +1282,7 @@ LG-FLOW/
 | Unstructured-mesh solver and Gmsh reader | Implemented for laminar flow, steady or time-accurate, in `lgflow`; the desktop app runs it for cases with a shape. Drag at Re = 20 within 0.02 % of the DFG reference (`CylinderRe20`), vortex shedding at Re = 100 compared in `CylinderRe100` |
 | Heat: temperature, buoyancy, conduction in a solid shape | Implemented in the unstructured solver and the desktop app. Buoyancy compared with de Vahl Davis (1983) in `HeatedCavity`, with a conducting block with House et al. (1990) in `HeatedCavityBlock` |
 | Spalart-Allmaras and k-omega SST in the unstructured solver | Implemented for steady flow without heat, in `lgflow` and the desktop app. Skin friction of a flat plate within 1 % of the NASA reference (`FlatPlate`), lift and drag of a NACA 0012 within 2 % of the range of NASA's codes (`Naca0012`), lift and drag over a bump within 2 % (`Bump`) |
-| Compressible flow | Steady 2D and axisymmetric flow of an ideal gas, with k-omega SST and a mesh that refines itself. Shock in a nozzle within 1 % of theory (`NozzleShock`), skin friction of a flat plate within 2 % of the NASA reference (`CompressibleFlatPlate`) |
+| Compressible flow | 2D and axisymmetric flow of an ideal gas, steady or in time, with k-omega SST. In steady flow also a mesh that refines itself. A shock tube in time matches the exact solution within 1 % (unit test). Shock in a nozzle within 1 % of theory (`NozzleShock`), skin friction of a flat plate within 2 % of the NASA reference (`CompressibleFlatPlate`) |
 | Three dimensions | Laminar flow, heat and turbulence on tetrahedra, pyramids, prisms and hexahedra. Boxes and mesh files, in `lgflow` and the desktop app. Drag of a sphere within 1.6 % (`Sphere` runs a coarser mesh). Cube with a moving lid within 2.5 % of published values (`CubeCavity`), heated cube within 0.4 % (`HeatedCube`), friction in a turbulent square duct within 2 % with SA and 4 % with SST (`SquareDuct`), lift and drag of NASA's 3D bump within 3 % (`Bump3D` runs a coarser mesh) |
 | SYMMETRY boundary | Zero-gradient only (see the boundary table) |
 

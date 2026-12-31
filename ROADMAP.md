@@ -293,7 +293,8 @@ and a tutorial.
       cells on them. In 3D also a solid in the same box. **M**
 - [x] **Nozzle.** `#lab-5` Compressible flow, a mesh that refines itself. **L+**
 - [ ] **More for compressible flow.** `#compressible` Second order now settles with a shock and separated
-      flow, except on a mesh that refines itself. To do: time-accurate runs, 3D, heat through walls in the app. **L**
+      flow, except on a mesh that refines itself. Runs in time work, also with SST. To do: 3D, heat through walls in
+      the app, an outlet that lets sound out. **L**
 - [x] **Self-refining mesh for all flows.** `#adapt-everywhere` Also in the incompressible solver, with a
       choice of quantity, and new points on the curve of a wall. **M**
 

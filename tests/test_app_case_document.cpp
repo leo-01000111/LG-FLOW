@@ -781,6 +781,14 @@ TEST(CaseDocument, IsVisible_Gas_ShowsWhatTheCompressibleSolverReads)
     document.setValue("mesh.adapt_by", "temperature");
     EXPECT_TRUE(document.blockingProblems().empty());
 
+    EXPECT_FALSE(shown("solver.dt"));
+    document.setValue("solver.time_scheme", "bdf2");
+    EXPECT_TRUE(shown("solver.dt"));
+    EXPECT_FALSE(document.blockingProblems().empty());  // the mesh still refines itself
+    document.setValue("mesh.adapt", "false");
+    EXPECT_TRUE(document.blockingProblems().empty());  // turbulence works in time here
+    document.setValue("solver.time_scheme", "steady");
+
     document.setValue("bc.outlet.pressure", "0");
     EXPECT_FALSE(document.blockingProblems().empty());
     document.setValue("bc.outlet.pressure", "74666");

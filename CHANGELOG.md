@@ -11,6 +11,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.11.0.
 - Thin cells (`mesh.wall_cell`) on walls without thickness in 3D, on both sides and around their free edges, and
   on the walls of the box around them.
 - A solid from an STL file and thin walls or fans in the same box.
+- Compressible flow in time (`solver.time_scheme = bdf2`), laminar or with k-omega SST, in `lgflow` and in the app.
+  `solver.steady_start` begins with the steady flow.
 
 ### Changed
 

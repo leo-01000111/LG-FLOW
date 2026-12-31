@@ -87,33 +87,9 @@ void runUnstructured(const Config& config)
     writeWallHeat(outDir + "/heat.csv", heat->wallHeat());
 }
 
-/** @brief Runs a case of compressible flow, `solver.compressible` = true. */
-void runCompressible(const Config& config)
+/** @brief Writes the flow of a gas. @return Largest Mach number. */
+double writeGas(const CompressibleSolver& solver, const std::string& file)
 {
-    constexpr int      REPORT = 100;
-    Logger&            log    = Logger::get();
-    CompressibleSolver solver(config);
-    solver.initialize();
-
-    const std::string outDir = config.get<std::string>("output.dir", "output");
-    std::filesystem::create_directories(outDir);
-    std::ofstream history(outDir + "/history.csv");
-    if (!history)
-        throw std::runtime_error("cannot write to '" + outDir + "'");
-    history << "iter,mass_residual\n";
-    const int maxIter = config.get<int>("solver.max_iter", 1000);
-    while (solver.iteration() < maxIter && !solver.isConverged())
-    {
-        solver.iterate();
-        history << std::format("{},{:.8e}\n", solver.iteration(), solver.residual());
-        if (solver.iteration() % REPORT == 0)
-            log.info(std::format("step {}: residual {:.3e}", solver.iteration(), solver.residual()));
-    }
-    if (solver.isConverged())
-        log.info(std::format("Converged after {} steps", solver.iteration()));
-    else
-        log.warn(std::format("Stopped at solver.max_iter = {} before converging", maxIter));
-
     const UnstructuredMesh&            mesh = solver.mesh();
     UnstructuredField<double>          pressure(mesh, 0.0), temperature(mesh, 0.0);
     UnstructuredField<double>          mach(mesh, 0.0), density(mesh, 0.0);
@@ -130,9 +106,90 @@ void runCompressible(const Config& config)
         density[cell]           = solver.gas().density(state);
         fastest                 = std::max(fastest, mach[cell]);
     }
-    VTKWriter().write(outDir + "/result.vtk", mesh, pressure, velocity, &temperature,
+    VTKWriter().write(file, mesh, pressure, velocity, &temperature,
                       solver.turbulence() ? solver.turbulence()->energy() : nullptr,
                       {{"mach", mach}, {"density", density}});
+    return fastest;
+}
+
+/** @brief Follows the flow of a gas in time, `solver.max_iter` steps. Writes the forces and the mass
+ *         flows of every step, and the fields of every `output.vtk_interval`-th. */
+void runGasInTime(CompressibleSolver& solver, const Config& config, const std::string& outDir)
+{
+    constexpr int REPORT = 100;
+    const auto    open   = [&](const std::string& name, const std::string& header) {
+        std::ofstream file(outDir + "/" + name);
+        if (!file)
+            throw std::runtime_error("cannot write to '" + outDir + "'");
+        file << header << '\n';
+        return file;
+    };
+    const bool    axis    = config.get<std::string>("mesh.axis", "none") != "none";
+    std::ofstream history = open("history.csv", "step,time_s,iterations,residual");
+    std::ofstream forces  = open("forces_history.csv", axis ? "time_s,wall,fx_n,fy_n"
+                                                            : "time_s,wall,fx_n_per_m,fy_n_per_m");
+    std::ofstream flows   = open("flow_history.csv", axis ? "time_s,side,out_kg_per_s"
+                                                          : "time_s,side,out_kg_per_s_m");
+    const int     steps = config.get<int>("solver.max_iter", 1000);
+    const int     every = config.get<int>("output.vtk_interval", 100);
+    if (every <= 0)
+        throw std::invalid_argument("output.vtk_interval must be > 0");
+    int unfinished = 0;
+    for (int k = 1; k <= steps; ++k)
+    {
+        const int iterations = solver.advance();
+        unfinished += solver.isConverged() ? 0 : 1;
+        history << std::format("{},{:.8e},{},{:.3e}\n", k, solver.time(), iterations, solver.residual());
+        for (const WallForce& f : solver.wallForces())
+            forces << std::format("{:.8e},{},{:.8e},{:.8e}\n", solver.time(), f.wall, f.total().x(), f.total().y());
+        for (int p = 0; p < solver.mesh().numPatches(); ++p)
+            if (const std::string& side = solver.mesh().patchName(p); solver.isOpen(side))
+                flows << std::format("{:.8e},{},{:.8e}\n", solver.time(), side, solver.massFlowOut(side));
+        if (k % every == 0)
+            writeGas(solver, outDir + "/iter_" + std::to_string(k) + ".vtk");
+        if (k % REPORT == 0)
+            Logger::get().info(std::format("step {}: {:.6g} s, {} iterations", k, solver.time(), iterations));
+    }
+    if (unfinished > 0)
+        Logger::get().warn(std::format("{} of {} time steps stopped at solver.max_inner before converging. Try a "
+                                       "smaller solver.dt",
+                                       unfinished, steps));
+}
+
+/** @brief Runs a case of compressible flow, `solver.compressible` = true. */
+void runCompressible(const Config& config)
+{
+    constexpr int      REPORT = 100;
+    Logger&            log    = Logger::get();
+    CompressibleSolver solver(config);
+    solver.initialize();
+
+    const std::string outDir = config.get<std::string>("output.dir", "output");
+    std::filesystem::create_directories(outDir);
+    if (solver.isTransient())
+        runGasInTime(solver, config, outDir);
+    else
+    {
+        std::ofstream history(outDir + "/history.csv");
+        if (!history)
+            throw std::runtime_error("cannot write to '" + outDir + "'");
+        history << "iter,mass_residual\n";
+        const int maxIter = config.get<int>("solver.max_iter", 1000);
+        while (solver.iteration() < maxIter && !solver.isConverged())
+        {
+            solver.iterate();
+            history << std::format("{},{:.8e}\n", solver.iteration(), solver.residual());
+            if (solver.iteration() % REPORT == 0)
+                log.info(std::format("step {}: residual {:.3e}", solver.iteration(), solver.residual()));
+        }
+        if (solver.isConverged())
+            log.info(std::format("Converged after {} steps", solver.iteration()));
+        else
+            log.warn(std::format("Stopped at solver.max_iter = {} before converging", maxIter));
+    }
+
+    const UnstructuredMesh& mesh    = solver.mesh();
+    const double            fastest = writeGas(solver, outDir + "/result.vtk");
     log.info("VTK output written to " + outDir + "/result.vtk");
     log.info(std::format("Largest Mach number: {:.4g}", fastest));
 

@@ -65,6 +65,10 @@ void KOmegaSstIn<Dim>::initialize(const Mesh& mesh, std::span<const FaceGeometry
     m_k.emplace(mesh, k);
     m_omega.emplace(mesh, m_inletOmega);
     m_eddy.assign(at(mesh.numCells()), m_inletEddy);
+    m_inertia = 0.0;
+    m_earlierK.clear();
+    m_earlierOmega.clear();
+    m_before.clear();
 }
 
 template <int Dim>
@@ -93,6 +97,26 @@ void KOmegaSstIn<Dim>::setUnknowns(const std::vector<std::vector<double>>& value
         (*m_omega)[CellId{static_cast<int>(c)}] = values[1][c];
     }
     m_eddy = values[2];
+}
+
+template <int Dim>
+void KOmegaSstIn<Dim>::beginStep(double length)
+{
+    require(length > 0.0, "a time step must be > 0");
+    std::vector<std::vector<double>> now    = unknowns();
+    const bool                       second = !m_before.empty();
+    m_inertia = (second ? 1.5 : 1.0) / length;
+    m_earlierK.resize(m_eddy.size());
+    m_earlierOmega.resize(m_eddy.size());
+    for (std::size_t c = 0; c < m_eddy.size(); ++c)
+    {
+        const auto from = [&](std::size_t q) {
+            return (second ? 2.0 * now[q][c] - 0.5 * m_before[q][c] : now[q][c]) / length;
+        };
+        m_earlierK[c]     = from(0);
+        m_earlierOmega[c] = from(1);
+    }
+    m_before = std::move(now);
 }
 
 template <int Dim>
@@ -160,12 +184,12 @@ void KOmegaSstIn<Dim>::solve(std::span<const double> flux, const CellField<Tenso
     });
     const double changeK =
         this->advance({k, gradK, m_faceK, diffusivityK, m_nu, m_nu + SIGMA_K2 * m_inletEddy,
-                       sourceK, dampingK, false},
+                       sourceK, dampingK, false, 0.0, {}, m_inertia, m_earlierK},
                       flux);
     const double changeW =
         this->advance({omega, gradOmega, m_faceOmega, diffusivityW, m_nu,
                        m_nu + SIGMA_W2 * m_inletEddy, sourceW, dampingW, false,
-                       OMEGA_FLOOR * m_inletOmega},
+                       OMEGA_FLOOR * m_inletOmega, {}, m_inertia, m_earlierOmega},
                       flux);
     m_residual = std::max(changeK, changeW);
     Parallel::forRange(N, [&](int first, int last) {

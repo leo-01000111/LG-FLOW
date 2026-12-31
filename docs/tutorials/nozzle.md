@@ -6,7 +6,7 @@ through, however low the pressure behind it gets. With more pressure in front th
 
 This follows the fifth exercise of a university course on Ansys
 ([5](https://ccfd.github.io/courses/momp_lab05.html)). It needs LG-Flow 0.11.0 or later;
-the second-order part needs a version after that.
+the parts on second order and on time need a version after that.
 
 ## The case
 
@@ -89,12 +89,37 @@ x = 0.248 m instead of 0.280 m, so the air gets less fast in front of it. Meshes
 within 1 mm. A finer mesh does not correct first order here: the refined one still has the shock at 0.275 m.
 
 Two runs do not settle: second order with a shock on a mesh that refines itself, and 1 atm at the inlet, where
-the shock keeps moving to and fro just behind the throat. The solver only looks for steady flow, so nothing can be
-read from those.
+the shock keeps moving to and fro just behind the throat.
+
+## In time
+
+A steady run looks for a flow that does not change. It cannot tell whether the air would stay in it. For that, set
+under Solve, Time:
+
+| Setting | Value |
+|---|---|
+| Run | Time-accurate |
+| Time step | 2e-5 s |
+| Courant number | 30 |
+
+Use Linear upwind and 6 mm cells, and 1500 steps for 30 ms. This takes several minutes. In `case.cfg` you can add
+`solver.steady_start = 5000`, and the run begins with the steady flow.
+
+At 1.1 atm the air does not stay in the steady flow. Small disturbances grow, and after about 20 ms the shock swings
+to and fro. The mass flow at the outlet then changes by about 12 % (rms) around 5.1 kg/s, roughly 200 times a
+second. At 1 atm it is about 8 % around 4.6 kg/s, 180 times a second, which is why that steady run never settles. At
+0.9 atm the flow hardly moves.
+
+Half the time step and a mesh of 4.5 mm give the same growth. With first order the flow at 1.1 atm stays still,
+because the smearing damps the disturbances.
+
+Shocks in nozzles are known to swing like this in experiments. How strongly they do so here also depends on the
+outlet: it holds its pressure, so sound that reaches it goes back into the nozzle. Without a measurement of this
+nozzle the numbers are no more than an estimate.
 
 ## What this leaves out
 
 - There is no measurement of this nozzle to compare with. A shock in a slender nozzle without friction
   stands within 1 % of the length from where one-dimensional theory puts it (`NozzleShock` in the README).
 - The energy of the turbulence is not counted in the pressure.
-- Only steady flow, in 2D or around an axis.
+- It is a flow around an axis, so the shock cannot tilt or turn.

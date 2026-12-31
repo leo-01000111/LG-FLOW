@@ -211,6 +211,7 @@ void SolverWorker::run(const RunRequest& request)
             std::optional<ShapeRaster>                 raster;
             std::shared_ptr<const std::vector<QLineF>> edges;
             int                                        adaptions = -1;
+            const bool                                 transient = solver.isTransient();
             runLoop(
                 *this, request, solver, step, log,
                 [&](FlowSnapshot& snapshot) {
@@ -240,10 +241,13 @@ void SolverWorker::run(const RunRequest& request)
                         snapshot.yPlus = solver.largestYPlus();
                 },
                 [&] {
-                    solver.iterate();
+                    if (transient)
+                        solver.advance();
+                    else
+                        solver.iterate();
                     return std::array{solver.residual(), solver.residual(), 0.0};
                 },
-                [&] { return solver.isConverged(); });
+                [&] { return !transient && solver.isConverged(); });
             return;
         }
         if (UnstructuredNavierStokesSolver::isNeeded(request.config))

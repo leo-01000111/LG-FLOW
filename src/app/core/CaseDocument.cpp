@@ -845,8 +845,8 @@ bool CaseDocument::isVisible(const Setting& setting) const
     {
         if (setting.key == "solver.rho" || setting.key == "solver.nu" || setting.key == "=mu"
             || setting.key == "=peclet" || setting.key == "solver.alpha_u"
-            || setting.key == "solver.alpha_p" || setting.key == "solver.time_scheme"
-            || setting.key == "solver.tolerance_continuity" || setting.key.endsWith(".profile"))
+            || setting.key == "solver.alpha_p" || setting.key == "solver.tolerance_continuity"
+            || setting.key.endsWith(".profile"))
             return false;
         if (setting.key.startsWith("bc.") && setting.key.endsWith(".temperature"))
         {
@@ -1034,8 +1034,8 @@ QString CaseDocument::problem(const Setting& setting) const
     {
         if (hasHeat())
             return "Turbulence does not work together with heat yet.";
-        if (value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) == 0)
-            return "Turbulence only works in a steady run.";
+        if (!isCompressible() && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) == 0)
+            return "Turbulence only works in a steady run, except in a gas.";
     }
     if (setting.key == "mesh.axis" && isAxisymmetric())
     {
@@ -1645,10 +1645,8 @@ bool CaseDocument::adapts() const
 
 bool CaseDocument::canAdapt() const
 {
-    if (isCompressible())
-        return true;
     const bool solid = hasHeat() && hasShape() && value("bc.shape.thermal") == "solid";
-    return !is3D() && !hasRotor() && !solid
+    return !is3D() && (isCompressible() || (!hasRotor() && !solid))
            && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) != 0;
 }
 

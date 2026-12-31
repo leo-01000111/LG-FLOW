@@ -301,6 +301,15 @@ TEST(SolverWorker, Run_Gas_SendsMachNumberDensityAndMassFlow)
     ASSERT_EQ(last.inflow.size(), 2u);
     EXPECT_NEAR(std::abs(last.inflow[0].second),
                 0.1 * rho * mach * std::sqrt(1.4 * 287.05 * t), 0.05);
+
+    // In time it takes the steps asked for, and does not stop when one of them is solved.
+    c.set<std::string>("solver.time_scheme", "bdf2");
+    c.set("solver.dt", 1e-5);
+    request.maxIterations = 5;
+    const Result inTime   = runOnThread(request);
+    ASSERT_TRUE(inTime.finished);
+    EXPECT_EQ(inTime.outcome, RunOutcome::STEP_LIMIT);
+    EXPECT_EQ(inTime.snapshots.back()->step, 5);
 }
 
 TEST(SolverWorker, Run_MeshThatRefinesItself_SendsTheNewMesh)

@@ -17,8 +17,8 @@
 #include <vector>
 
 /**
- * @brief A turbulence model that gives an eddy viscosity, for steady flow on an unstructured
- *        mesh. This class has what the models share: the wall distance and the solve of one
+ * @brief A turbulence model that gives an eddy viscosity, for flow on an unstructured mesh, steady
+ *        unless the model has beginStep(). This class has what the models share: the wall distance and the solve of one
  *        transport equation. In 2 or 3 dimensions.
  */
 template <int Dim>
@@ -78,6 +78,14 @@ public:
      */
     void setDensity(std::vector<double> relative) { m_density = std::move(relative); }
 
+    /**
+     * @brief Begins a step of a time-accurate run: the present values become those of the step before.
+     *        Second-order backward differences, the first step implicit Euler.
+     * @param length Of the step [s], the same every time.
+     * @throws std::logic_error for a model that only works in steady flow.
+     */
+    virtual void beginStep(double length);
+
     /** @brief Eddy viscosity of a cell [m²/s]. */
     [[nodiscard]] virtual double inCell(CellId cell) const = 0;
     /** @brief True if solve() needs the stress on the walls. */
@@ -119,6 +127,9 @@ protected:
         double                   lowest{0.0};
         /// q in cells where it does not follow from the equation, else NaN. q must have it already.
         std::span<const double>  given{};
+        /// In a time-accurate run ∂q/∂t = inertia q − earlier, with `earlier` per cell.
+        double                   inertia{0.0};
+        std::span<const double>  earlier{};
     };
 
     /** @brief 2 S:S of a cell [1/s²], with the strain around the axis if there is one. */

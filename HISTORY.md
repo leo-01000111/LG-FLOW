@@ -2082,3 +2082,24 @@ Rules:
     order takes 426 steps at 0.9 atm, before 870.
   - Shock on the axis at 0.247 to 0.248 m on meshes of 3.5 to 6 mm in second order, 0.280 m in first.
   - `NozzleShock.SeparatedFlow_SecondOrder_Settles` is new.
+
+## 2026-12-31 (Europe/Warsaw) - Compressible flow in time
+- Author: Claude Code
+- Status: committed
+- Summary:
+  - `CompressibleSolver::advance()` takes a time step with second-order backward differences and solves it with the
+    iterations of the steady solver (dual time stepping). `solver.time_scheme = bdf2`, `solver.dt`,
+    `solver.max_inner`, `solver.steady_start`.
+  - `TurbulenceModel::beginStep()` gives k-omega SST its change in time. The other models refuse.
+  - `lgflow` writes `forces_history.csv` and `flow_history.csv`. The app offers the run in time for a gas.
+- Notes:
+  - A time step counts as solved when the imbalance of mass, momentum and energy fell a thousandfold.
+  - `cases/nozzle` at 1.1 atm in second order: the steady flow is unstable in time. The shock ends up swinging at about
+    205 Hz, 12 % rms in the mass flow at the outlet; at 1 atm about 180 Hz and 8 %. The growth from the steady flow is
+    the same with 1e-5 and 2e-5 s, and on 6 and 4.5 mm cells. First order stays still. The outlet reflects sound, which
+    may keep it going.
+- Validation:
+  - Sod's shock tube, 400 cells: 30313 Pa and 293.3 m/s between the waves as in the exact solution, the shock in the
+    right place within a cell or two.
+  - A warm spot carried along: order 1.8 in time. k and omega in fluid at rest decay as in theory within 1 %.
+  - `NozzleShock`, `CompressibleFlatPlate` and `FlatPlate` pass.

@@ -179,6 +179,11 @@ double TurbulenceModelIn<Dim>::advance(const Transport& e, std::span<const doubl
         residual[c] += volume * density(c) * e.source[at(c)];
         double& diagonal = m_system.diagonal(c);
         diagonal         = (diagonal + volume * density(c) * e.damping[at(c)]) / m_alpha;
+        if (!e.earlier.empty())
+        {
+            residual[c] -= volume * density(c) * (e.inertia * v[CellId{c}] - e.earlier[at(c)]);
+            diagonal += volume * density(c) * e.inertia;
+        }
     }
 
     const Eigen::VectorXd change =
@@ -201,6 +206,12 @@ template <int Dim>
 void TurbulenceModelIn<Dim>::setInlet(std::vector<double>, std::vector<double>)
 {
     Logger::get().warn("The turbulence of the inlet profile is only used by the k-epsilon model");
+}
+
+template <int Dim>
+void TurbulenceModelIn<Dim>::beginStep(double)
+{
+    throw std::logic_error("TurbulenceModel: this model only works in steady flow");
 }
 
 template <int Dim>

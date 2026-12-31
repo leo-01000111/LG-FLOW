@@ -283,3 +283,132 @@ TEST(CompressibleSolver, Iterate_MeshThatAdapts_IsFineAtTheShockOnly)
     EXPECT_NEAR(solver.massFlowOut("left") + solver.massFlowOut("right") + solver.massFlowOut("top"), 0.0,
                 1e-3 * std::abs(solver.massFlowOut("left")));
 }
+
+TEST(CompressibleSolver, Advance_ShockTube_FollowsTheExactSolution)
+{
+    // Sod (1978), scaled to 1 bar and 1 kg/m3 on the left. The exact solution, Toro (2009), sec. 4.3.3:
+    // 30313 Pa and 293.3 m/s between the waves, and 0.42632 and 0.26557 kg/m3 at the two sides of the
+    // contact. The shock runs at 554.1 m/s.
+    constexpr int CELLS = 400;
+    const double  end   = 0.2 / std::sqrt(1e5), gas = 287.05;
+    Config        c;
+    c.set("gas.viscosity", 0.0);
+    c.set("solver.time_scheme", std::string("bdf2"));
+    c.set("solver.dt", end / 400.0);
+    for (const char* side : {"left", "top", "bottom"})
+        c.set(std::string("bc.") + side + ".type", std::string("WALL"));
+    c.set("bc.right.type", std::string("OUTLET"));
+    c.set("bc.right.pressure", 1e4);
+    CompressibleSolver solver(c);
+    solver.initialize(between(CELLS, 3, 1.0, [](double) { return 0.0; }, [](double) { return 0.01; }));
+    solver.setState([&](const Eigen::Vector2d& x) {
+        return x.x() < 0.5 ? Gas::State{1e5, {0.0, 0.0}, 1e5 / gas} : Gas::State{1e4, {0.0, 0.0}, 1e4 / (0.125 * gas)};
+    });
+    int most = 0;
+    for (int k = 0; k < 400; ++k)
+    {
+        most = std::max(most, solver.advance());
+        ASSERT_TRUE(solver.isConverged());
+    }
+    EXPECT_NEAR(solver.time(), end, 1e-9);
+
+    const auto density = [&](double x) {
+        return solver.gas().density(solver.state(CellId{static_cast<int>(x * CELLS)}));
+    };
+    double shock = 0.0;
+    for (int k = 0; k < CELLS; ++k)
+        if (solver.state(CellId{k}).pressure > 2e4)
+            shock = (k + 1.0) / CELLS;
+    const Gas::State& middle = solver.state(CellId{static_cast<int>(0.6 * CELLS)});
+    std::printf("shock tube: %d iterations at most, shock at %.4f, %.0f Pa, %.1f m/s, %.4f and %.4f kg/m3\n",
+                most, shock, middle.pressure, middle.velocity.x(), density(0.6), density(0.77));
+    EXPECT_NEAR(shock, 0.5 + 554.1 * end, 0.005);
+    EXPECT_NEAR(middle.pressure, 30313.0, 0.01 * 30313.0);
+    EXPECT_NEAR(middle.velocity.x(), 293.3, 0.01 * 293.3);
+    EXPECT_NEAR(density(0.6), 0.42632, 0.01 * 0.42632);
+    EXPECT_NEAR(density(0.77), 0.26557, 0.01 * 0.26557);
+}
+
+TEST(CompressibleSolver, Advance_SmallerTimeSteps_AreSecondOrder)
+{
+    // A warm spot that the gas carries along. The difference between two time steps falls fourfold.
+    const auto run = [](int steps) {
+        Config c;
+        c.set("gas.viscosity", 0.0);
+        c.set("solver.time_scheme", std::string("bdf2"));
+        c.set("solver.dt", 2e-3 / steps);
+        c.set("solver.max_inner", 200);
+        c.set("bc.left.type", std::string("INLET"));
+        c.set("bc.left.value_x", 100.0);
+        c.set("bc.left.pressure", 1e5);
+        c.set("bc.left.temperature", 300.0);
+        c.set("bc.right.type", std::string("OUTLET"));
+        c.set("bc.right.pressure", 1e5);
+        c.set("bc.top.type", std::string("SYMMETRY"));
+        c.set("bc.bottom.type", std::string("SYMMETRY"));
+        CompressibleSolver solver(c);
+        solver.initialize(between(80, 3, 1.0, [](double) { return 0.0; }, [](double) { return 0.01; }));
+        solver.setState([](const Eigen::Vector2d& x) {
+            return Gas::State{1e5, {100.0, 0.0}, 300.0 + 30.0 * std::exp(-std::pow((x.x() - 0.4) / 0.1, 2))};
+        });
+        int total = 0;
+        for (int k = 0; k < steps; ++k)
+            total += solver.advance();
+        std::vector<double> temperature;
+        for (int k = 0; k < 80; ++k)
+            temperature.push_back(solver.state(CellId{k}).temperature);
+        std::printf("warm spot: %d steps, %.1f iterations each, %.2f K at most\n", steps,
+                    static_cast<double>(total) / steps, *std::ranges::max_element(temperature));
+        return temperature;
+    };
+    const std::vector<double> coarse = run(20), middle = run(40), fine = run(80);
+    double                    first = 0.0, second = 0.0;
+    for (std::size_t k = 0; k < fine.size(); ++k)
+    {
+        first += std::abs(coarse[k] - middle[k]);
+        second += std::abs(middle[k] - fine[k]);
+    }
+    std::printf("warm spot: order %.2f\n", std::log2(first / second));
+    EXPECT_GT(std::log2(first / second), 1.6);
+}
+
+TEST(CompressibleSolver, Advance_FromTheSteadyFlow_StaysThere)
+{
+    // A slow channel with friction, turned on in time after the steady flow was found.
+    Config c;
+    c.set("gas.viscosity", 1.8e-3);
+    c.set("solver.tolerance", 1e-7);
+    c.set("solver.time_scheme", std::string("bdf2"));
+    c.set("solver.dt", 1e-5);
+    c.set("solver.steady_start", 2000);
+    c.set("bc.left.type", std::string("PRESSURE_INLET"));
+    c.set("bc.left.pressure", 104500.0);
+    c.set("bc.right.type", std::string("OUTLET"));
+    c.set("bc.right.pressure", 100000.0);
+    c.set("bc.top.type", std::string("WALL"));
+    c.set("bc.bottom.type", std::string("WALL"));
+    CompressibleSolver solver(c);
+    solver.initialize(between(20, 10, 0.01, [](double) { return 0.0; }, [](double) { return 1e-3; }));
+    solver.advance();
+    const double first = solver.massFlowOut("right");
+    for (int k = 0; k < 20; ++k)
+        solver.advance();
+    EXPECT_NEAR(solver.time(), 21e-5, 1e-12);
+    EXPECT_GT(first, 0.0);
+    EXPECT_NEAR(solver.massFlowOut("right"), first, 1e-4 * first);
+    EXPECT_NEAR(solver.massFlowOut("left"), -first, 1e-3 * first);
+}
+
+TEST(CompressibleSolver, Construct_BadTimeSettings_Throws)
+{
+    Config c;
+    c.set("solver.time_scheme", std::string("rk4"));
+    EXPECT_THROW(CompressibleSolver{c}, std::invalid_argument);
+    c.set("solver.time_scheme", std::string("bdf2"));
+    EXPECT_TRUE(CompressibleSolver{c}.isTransient());
+    c.set("solver.dt", 0.0);
+    EXPECT_THROW(CompressibleSolver{c}, std::invalid_argument);
+    c.set("solver.dt", 1e-5);
+    c.set("mesh.adapt", std::string("true"));
+    EXPECT_THROW(CompressibleSolver{c}, std::invalid_argument);
+}

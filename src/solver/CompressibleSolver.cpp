@@ -93,6 +93,18 @@ CompressibleSolver::CompressibleSolver(const Config& config)
             "solver.turbulence must be none or SST in compressible flow");
     require(model == TurbulenceKind::LAMINAR || m_gas.viscosity > 0.0,
             "turbulence needs gas.viscosity > 0");
+    const std::string time = toUpper(config.get<std::string>("solver.time_scheme", std::string("steady")));
+    require(time == "STEADY" || time == "BDF2", "solver.time_scheme must be steady or bdf2");
+    if (time == "BDF2")
+    {
+        m_timeStep = config.get<double>("solver.dt", 0.01);
+        m_maxInner = config.get<int>("solver.max_inner", m_maxInner);
+        m_steadyStart = config.get<int>("solver.steady_start", 0);
+        require(m_timeStep > 0.0, "solver.dt must be > 0");
+        require(m_maxInner > 0, "solver.max_inner must be > 0");
+        require(m_steadyStart >= 0, "solver.steady_start must be >= 0");
+        require(!m_adaption, "mesh.adapt only works in a steady run");
+    }
     Parallel::setThreads(config.get<int>("solver.threads", 0));
 }
 
@@ -104,6 +116,8 @@ void CompressibleSolver::initialize(const UnstructuredMesh& mesh)
         m_adaption->start(mesh);
     m_turbulenceResidual = 0.0;
     m_iteration   = 0;
+    m_steps       = 0;
+    m_before.clear();
     setUp(mesh);
     m_residual    = 1.0;
     m_firstChange = 0.0;
@@ -133,7 +147,7 @@ void CompressibleSolver::setUp(const UnstructuredMesh& mesh)
     std::vector<bool> velocityKnown(at(m_mesh.numFaces()), false), scalarKnown = velocityKnown;
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
     {
-        scalarKnown[at(f)]   = isOpen(m_side[at(f)].type);
+        scalarKnown[at(f)]   = ::isOpen(m_side[at(f)].type);
         velocityKnown[at(f)] = scalarKnown[at(f)] || isStickyWall(f);
     }
     m_velocityGradient.emplace(m_mesh, velocityKnown);
@@ -188,7 +202,7 @@ void CompressibleSolver::readBoundaries()
         side.hasTemperature    = m_config.has(key + ".temperature");
         side.given.temperature = m_config.get<double>(key + ".temperature", ROOM_TEMPERATURE);
         require(side.given.temperature > 0.0, key + ".temperature must be > 0");
-        if (isOpen(side.type))
+        if (::isOpen(side.type))
         {
             side.given.pressure = m_config.get<double>(key + ".pressure", 0.0);
             require(side.given.pressure > 0.0,
@@ -210,7 +224,7 @@ void CompressibleSolver::readBoundaries()
     for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
     {
         require(m_mesh.face(FaceId{f}).patchId >= 0, "a side of the mesh has no name");
-        open = open || isOpen(m_side[at(f)].type);
+        open = open || ::isOpen(m_side[at(f)].type);
     }
     require(open, "the case needs an inlet or an outlet");
 }
@@ -323,7 +337,7 @@ Gas::State CompressibleSolver::onBoundary(int face, const Gas::State& inside) co
 Gas::Conserved CompressibleSolver::boundaryFlux(int face, const Gas::State& inside) const
 {
     const Gas::State s = onBoundary(face, inside);
-    if (isOpen(m_side[at(face)].type))
+    if (::isOpen(m_side[at(face)].type))
         return m_gas.flux(s, normal(face));
     Gas::Conserved f = Gas::Conserved::Zero();
     f.segment<2>(1)  = s.pressure * normal(face);
@@ -524,7 +538,11 @@ Gas::Conserved CompressibleSolver::viscousFlux(int f) const
 
 bool CompressibleSolver::isSettled() const
 {
-    return m_iteration > 0 && m_residual < m_tolerance && m_turbulenceResidual < TURBULENCE_TOLERANCE;
+    // Once hardly anything changes in time, the imbalance cannot fall much further within a step.
+    const bool solved = isTransient()
+                            ? m_residual < STEP_REDUCTION || m_imbalance <= m_tolerance * m_firstChange
+                            : m_residual < m_tolerance;
+    return m_iteration > 0 && solved && m_turbulenceResidual < TURBULENCE_TOLERANCE;
 }
 
 void CompressibleSolver::adapt()
@@ -567,9 +585,61 @@ void CompressibleSolver::adapt()
     m_currentCfl = std::min(FIRST_CFL, m_cfl);
 }
 
+void CompressibleSolver::setState(const std::function<Gas::State(const Eigen::Vector2d&)>& start)
+{
+    require(!m_state.empty(), "initialize() must be called before setState()");
+    for (std::size_t c = 0; c < m_state.size(); ++c)
+        m_state[c] = start(m_mesh.cell(CellId{static_cast<int>(c)}).centre);
+    m_before.clear();
+}
+
+void CompressibleSolver::beginStep()
+{
+    std::vector<Gas::Conserved> now(m_state.size());
+    std::ranges::transform(m_state, now.begin(), [this](const Gas::State& s) { return m_gas.conserved(s); });
+    m_before.insert(m_before.begin(), std::move(now));
+    if (m_before.size() > 2)
+        m_before.pop_back();
+    if (m_turbulence)
+        m_turbulence->beginStep(m_timeStep);
+    m_stepChange = 0.0;
+    m_iteration  = 0;
+}
+
+void CompressibleSolver::settle()
+{
+    const double step = std::exchange(m_timeStep, 0.0);
+    while (m_iteration < m_steadyStart && !isSettled())
+        iterate();
+    const std::string steps = std::to_string(m_iteration) + " steady steps";
+    if (isSettled())
+        Logger::get().info("The run in time starts from the steady flow, found in " + steps);
+    else
+        Logger::get().warn("The flow had not settled after " + steps + "; the run in time starts from there");
+    m_timeStep    = step;
+    m_firstChange = 0.0;  // counts from the first time step now
+}
+
+int CompressibleSolver::advance()
+{
+    require(!m_state.empty(), "initialize() must be called before advance()");
+    if (!isTransient())
+        throw std::logic_error("CompressibleSolver::advance: the run is steady");
+    if (m_steps == 0 && m_steadyStart > 0)
+        settle();
+    beginStep();
+    do
+        iterate();
+    while (!isConverged() && m_iteration < m_maxInner);
+    ++m_steps;
+    return m_iteration;
+}
+
 void CompressibleSolver::iterate()
 {
     require(!m_state.empty(), "initialize() must be called before iterate()");
+    if (isTransient() && m_before.empty())
+        beginStep();
     if (m_adaption && m_adaption->isTime(m_iteration, isSettled()))
         adapt();
     computeGradients();
@@ -665,7 +735,7 @@ void CompressibleSolver::iterate()
         }
         m_system.diagonal(p) += diffusion[at(f)] * one;
     }
-    double imbalance = 0.0;
+    double imbalance = 0.0, inTime = 0.0;
     for (std::size_t c = 0; c < cells; ++c)
     {
         const int id = static_cast<int>(c);
@@ -687,6 +757,18 @@ void CompressibleSolver::iterate()
         }
         m_system.diagonal(id) += inverseStep[c] / m_currentCfl * one;
         imbalance += change[c][0] * change[c][0];
+        if (!isTransient())
+            continue;
+        // Three time levels (Ferziger & Peric, ch. 6), or implicit Euler in the first step.
+        const bool           second  = m_before.size() > 1;
+        const double         inertia = (second ? 1.5 : 1.0) * m_mesh.cell(CellId{id}).volume / m_timeStep;
+        const Gas::Conserved earlier =
+            second ? Gas::Conserved((2.0 * m_before[0][c] - 0.5 * m_before[1][c]) / 1.5) : m_before[0][c];
+        change[c] -= inertia * (m_gas.conserved(m_state[c]) - earlier);
+        m_system.diagonal(id) += inertia * one;
+        const double sound = m_gas.soundSpeed(m_state[c]);
+        inTime += change[c][0] * change[c][0] + change[c].segment<2>(1).squaredNorm() / (sound * sound)
+                  + std::pow(change[c][3] / (sound * sound), 2);
     }
 
     const std::vector<Gas::Conserved> step = m_system.solve(change, LINEAR_REDUCTION, LINEAR_STEPS);
@@ -722,6 +804,14 @@ void CompressibleSolver::iterate()
                                : std::min(m_cfl, CFL_GROWTH * m_currentCfl);
 
     ++m_iteration;
+    if (isTransient())
+    {
+        m_imbalance   = std::sqrt(inTime);
+        m_stepChange  = std::max(m_stepChange, m_imbalance);
+        m_firstChange = std::max(m_firstChange, m_imbalance);
+        m_residual    = m_stepChange > 0.0 ? m_imbalance / m_stepChange : 0.0;
+        return;
+    }
     imbalance = std::sqrt(imbalance);
     if (m_iteration <= REFERENCE_STEPS)
         m_firstChange = std::max(m_firstChange, imbalance);
@@ -754,6 +844,12 @@ double CompressibleSolver::largestYPlus() const
                                   / m_gas.viscosity);
     }
     return most;
+}
+
+bool CompressibleSolver::isOpen(const std::string& patch) const
+{
+    const std::vector<FaceId>& faces = m_mesh.patchFaces(patch);
+    return !faces.empty() && ::isOpen(m_side[at(toInt(faces.front()))].type);
 }
 
 double CompressibleSolver::massFlowOut(const std::string& patch) const

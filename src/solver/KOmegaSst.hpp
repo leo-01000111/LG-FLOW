@@ -37,6 +37,7 @@ public:
     [[nodiscard]] std::vector<std::vector<double>> unknowns() const override;
     /** @throws std::invalid_argument if a value per cell is missing. */
     void setUnknowns(const std::vector<std::vector<double>>& values) override;
+    void beginStep(double length) override;
 
 private:
     /// omega on walls, which follows the viscosity next to them.
@@ -57,6 +58,10 @@ private:
     std::vector<double>                      m_faceK, m_faceOmega;  ///< On walls and at inlets.
     std::optional<CellField<double>> m_k, m_omega;
     std::vector<double>                      m_eddy;
+    /// Of a time-accurate run: 1/s, and what the steps before give to the change of k and omega in time.
+    double                                   m_inertia{0.0};
+    std::vector<double>                      m_earlierK, m_earlierOmega;
+    std::vector<std::vector<double>>         m_before;  ///< unknowns() at the begin of the last step.
 };
 
 using KOmegaSst = KOmegaSstIn<2>;
