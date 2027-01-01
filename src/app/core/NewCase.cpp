@@ -15,6 +15,9 @@ namespace
 constexpr double CELLS_ALONG_2D = 100.0;  ///< On the longest side; enough for a first look.
 constexpr double CELLS_ALONG_3D = 40.0;
 constexpr int    FEWEST_CELLS   = 8;
+constexpr double ATMOSPHERE     = 101325.0;  ///< [Pa]
+constexpr double BLOWN          = 1.2;    ///< Total pressure at the left over that outside: about Mach 0.5.
+constexpr double SPEED_OF_SOUND = 343.0;  ///< [m/s]
 
 struct Matter
 {
@@ -35,7 +38,7 @@ QString NewCase::problem() const
 {
     if (fileName().isEmpty())
         return "Give the case a name.";
-    if (turbulent && changing)
+    if (turbulent && changing && fluid != Fluid::FAST_AIR)
         return "Turbulent flow has to be steady for now.";
     if (shape == Shape::FILE)
         return QFileInfo(file).isFile() ? QString() : QString("Choose the file of the shape.");
@@ -43,6 +46,13 @@ QString NewCase::problem() const
     if (!isSize(width) || !isSize(height) || (shape == Shape::BOX && !isSize(depth)))
         return "Sizes must be numbers above 0.";
     return {};
+}
+
+QString NewCase::note() const
+{
+    return fluid == Fluid::FAST_AIR ? "For air above about 100 m/s, also faster than sound. Pressures are absolute: "
+                                      "the air around us has 101325 Pa."
+                                    : QString();
 }
 
 QString NewCase::fileName() const
@@ -87,22 +97,40 @@ QString NewCase::text() const
             out << "mesh.Nz = " << cells(depth) << '\n';
     }
 
+    const bool gas = fluid == Fluid::FAST_AIR;
+    if (gas)
+    {
+        out << "\n# Air that can be squeezed. All pressures are absolute.\nsolver.compressible = true\n\n";
+        if (shape == Shape::RECTANGLE || box)
+        {
+            out << "# At an inlet the pressure and the temperature are those of the air before it starts to move.\n"
+                << "bc.left.type = PRESSURE_INLET\nbc.left.pressure = " << number(BLOWN * ATMOSPHERE)
+                << "\nbc.left.temperature = 293.15\nbc.right.type = OUTLET\nbc.right.pressure = "
+                << number(ATMOSPHERE) << "\nbc.bottom.type = WALL\nbc.top.type = WALL\n";
+            if (box)
+                out << "bc.back.type = WALL\nbc.front.type = WALL\n";
+            out << '\n';
+        }
+    }
     const Matter matter = matterOf(fluid);
-    out << "\n# " << (fluid == Fluid::WATER ? "Water" : "Air") << " at 20 degrees Celsius\n"
+    if (!gas)
+        out << "\n# " << (fluid == Fluid::WATER ? "Water" : "Air") << " at 20 degrees Celsius\n"
         << "solver.rho = " << number(matter.density) << "\nsolver.nu  = " << number(matter.viscosity)
         << "\n\n";
-    if (shape == Shape::RECTANGLE)
+    if (shape == Shape::RECTANGLE && !gas)
     {
         for (const char* side : {"left", "right", "bottom", "top"})
             out << "bc." << side << ".type = WALL\n";
         out << '\n';
     }
     if (turbulent)
-        out << "solver.turbulence = SA\n";
+        out << "solver.turbulence = " << (gas ? "SST" : "SA") << '\n';
     if (changing)
         out << "solver.time_scheme = bdf2\n";
+    if (changing && gas)  // sound crosses about one cell in a step
+        out << "solver.dt = " << QString::number(cell / SPEED_OF_SOUND, 'g', 1) << '\n';
     // Second order where it is safe. Each kind of mesh has its own.
-    const bool squares = !box && shape != Shape::FILE;
+    const bool squares = !box && !gas && shape != Shape::FILE;
     out << "solver.convection_scheme = "
         << (turbulent ? "upwind" : squares ? "van_leer" : "linear_upwind") << '\n'
         << "solver.max_iter = 2000\n"

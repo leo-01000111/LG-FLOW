@@ -283,8 +283,8 @@ once, see `HISTORY.md`. These are the larger ones, in order.
       a lecturer sees it. **S**
 - [x] **Keep the frames of a run in time.** `#app-frames` Played or moved through under the picture once the run has
       ended, and exported for ParaView. **L**
-- [ ] **Gas in New case.** `#new-gas-case` The dialog cannot start a case with a gas, and a beginner is not told when
-      a result with a shock has not settled. **M**
+- [x] **Gas in New case.** `#new-gas-case` Fast air is one of the fluids, and the app says when a result has not settled
+      and what to try. **M**
 - [ ] **Fine cells at a shock in 3D.** `#shock-cells-3d` Only a refined Gmsh file does it today. Also a report on the
       quality of 3D meshes. **M**
 - [ ] **Say when a key is misspelt.** `#unknown-keys` Keys that no part of the program reads are passed over in

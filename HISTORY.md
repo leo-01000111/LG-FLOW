@@ -2325,3 +2325,17 @@ Rules:
   - The `.series` list has not been opened in ParaView; it follows the format in its documentation.
 - Validation:
   - `cylinder/case_re100.cfg`, 1600 steps: 799 frames. One takes about 30 ms to show in a window of 1500 x 900.
+
+## 2027-01-02 (Europe/Warsaw) - Fast air in New case, advice for runs that do not settle
+- Author: Claude Code
+- Status: committed, closes `#new-gas-case`
+- Summary:
+  - `NewCase` has the fluid FAST_AIR: a gas, with k-omega SST if turbulent, and allowed to be turbulent and in time. A
+    rectangle or a box gets a pressure inlet of 1.2 atm (about Mach 0.5), an outlet of 1 atm and walls. In time, the step
+    is about what sound needs to cross a cell.
+  - `adviceForUnsettled()` judges the last 200 residuals of a steady run that used up its steps, and the sum of the mass
+    flows of a gas. The window shows its text above the picture.
+- Notes:
+  - A drawn shape has no named sides yet when the case is made, so its pressures are still to be set by hand.
+- Validation:
+  - The steady cases it writes settle with `lgflow`: rectangle in 417 steps (laminar) and 299 (SST), box in 268 and 115.

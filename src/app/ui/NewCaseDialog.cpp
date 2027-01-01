@@ -141,6 +141,7 @@ NewCaseDialog::NewCaseDialog(const QString& folder, QWidget* parent) : QDialog(p
     add("About this big", where)->setObjectName("newSizeLabel");
 
     add("Fluid", choice({{"Air", [this] { m_wanted.fluid = NewCase::Fluid::AIR; }},
+                         {"Fast air", [this] { m_wanted.fluid = NewCase::Fluid::FAST_AIR; }},
                          {"Water", [this] { m_wanted.fluid = NewCase::Fluid::WATER; }}}));
     add("Flow", choice({{"Laminar", [this] { m_wanted.turbulent = false; }},
                         {"Turbulent", [this] { m_wanted.turbulent = true; }}}));
@@ -201,7 +202,7 @@ void NewCaseDialog::refresh()
     m_place->setText(QFontMetrics(m_place->font()).elidedText(place, Qt::ElideMiddle, 300));
     m_place->setToolTip(place);
     const QString problem = m_wanted.problem();
-    m_note->setText(problem);
+    m_note->setText(problem.isEmpty() ? m_wanted.note() : problem);
     m_create->setEnabled(problem.isEmpty());
 }
 

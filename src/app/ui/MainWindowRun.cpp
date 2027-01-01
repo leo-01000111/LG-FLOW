@@ -1,6 +1,7 @@
 // Runs of the solver, what they leave behind and the lines of the console.
 #include "core/ConsoleCommand.hpp"
 #include "core/ResultExport.hpp"
+#include "core/RunAdvice.hpp"
 #include "core/RunReport.hpp"
 #include "ui/BottomPane.hpp"
 #include "ui/CentrePane.hpp"
@@ -215,6 +216,12 @@ void MainWindow::onFinished(int run, RunOutcome outcome, int step, const QString
         break;
     case RunOutcome::STEP_LIMIT:
         m_state = STEP_LIMIT;
+        if (m_snapshot)
+            if (const QString advice = adviceForUnsettled(
+                    m_pending.residuals, *m_snapshot,
+                    m_document.value("solver.convection_scheme").compare("upwind", Qt::CaseInsensitive) == 0);
+                !advice.isEmpty())
+                showError(advice);
         break;
     case RunOutcome::STOPPED:
         m_state = "Stopped";

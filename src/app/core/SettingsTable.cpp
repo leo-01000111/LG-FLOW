@@ -229,7 +229,7 @@ std::vector<Setting> buildSettings()
         choice("solver.compressible", "fluid", "Properties", "Density is", "false",
                {{"false", "Constant"}, {"true", "That of a gas"}},
                "Constant is right for liquids, and for air below about 100 m/s. A gas can be "
-               "squeezed, which it needs for the speed of sound and shocks. All pressures are then "
+               "squeezed, which it needs for shocks and supersonic flow (Mach 1 and more). All pressures are then "
                "absolute, so the air around us has 101325 Pa."),
         positive("gas.constant", "fluid", "Gas", "Gas constant", "J/(kg·K)", "287.05",
                  "Of this gas: 8314 over its molar mass in g/mol. Air has 287."),

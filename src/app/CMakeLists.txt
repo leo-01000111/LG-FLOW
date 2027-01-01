@@ -16,6 +16,8 @@ add_library(lgflow_app_core STATIC
     core/RunReport.hpp
     core/Release.cpp
     core/Release.hpp
+    core/RunAdvice.cpp
+    core/RunAdvice.hpp
     core/RunRecord.hpp
     core/EditHistory.cpp
     core/EditHistory.hpp

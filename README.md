@@ -1177,7 +1177,10 @@ residual plot.
   Clicking a side in the view shows its settings; a second click takes the side behind it.
 - **New case** (Ctrl+N): name, shape, fluid, and the app writes a case file in a folder of its own.
   Choose to draw the shape and the sketch editor opens. The app says which sides still need a
-  condition, and does not run a case in which nothing moves the fluid.
+  condition, and does not run a case in which nothing moves the fluid. Fast air, for about 100 m/s and more, is a gas
+  that can be squeezed; a rectangle or a box of it starts with an inlet and an outlet and runs at once.
+- **Runs that do not settle:** a steady run that used up its steps says whether it still gets better, goes up and down
+  or stands still, and what to try. With a gas it also says when more flows in than out.
 - **Sketches:** the shape of a 2D case can be drawn with lines, arcs, constraints and sizes (see `mesh.file` above).
 - **Section:** a line that can be dragged through the flow, with the profile along it.
   Where they apply, the Ghia et al. (1982) points or the plane Poiseuille profile are

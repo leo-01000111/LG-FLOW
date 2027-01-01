@@ -46,6 +46,32 @@ TEST(NewCase, Create_Rectangle_NeedsOnlySomethingThatMovesTheFlow)
     EXPECT_TRUE(document.isDriven());
 }
 
+TEST(NewCase, Create_FastAir_CanRunAtOnce)
+{
+    const QTemporaryDir folder;
+    for (const NewCase::Shape shape : {NewCase::Shape::RECTANGLE, NewCase::Shape::BOX})
+        for (const bool turbulent : {false, true})
+        {
+            NewCase wanted;
+            wanted.shape     = shape;
+            wanted.fluid     = NewCase::Fluid::FAST_AIR;
+            wanted.turbulent = turbulent;
+            wanted.changing  = turbulent;
+            EXPECT_TRUE(wanted.problem().isEmpty());
+            EXPECT_FALSE(wanted.note().isEmpty());
+            CaseDocument document;
+            document.load(wanted.create(folder.path()));
+            EXPECT_TRUE(document.isCompressible());
+            EXPECT_TRUE(document.blockingProblems().empty());
+            EXPECT_TRUE(document.isDriven());
+            EXPECT_EQ(document.value("solver.turbulence"), turbulent ? "SST" : "laminar");
+            if (wanted.changing)
+            {
+                EXPECT_LT(document.timeStep(), 1e-4);
+            }
+        }
+}
+
 TEST(NewCase, Problem_BadInput_SaysWhatIsWrong)
 {
     NewCase wanted;

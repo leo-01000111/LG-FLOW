@@ -87,6 +87,7 @@ if(TARGET lgflow_app_core)
         test_app_case_sketch.cpp
         test_app_new_case.cpp
         test_app_plane_mesh.cpp
+        test_app_run_advice.cpp
         test_app_run_report.cpp
         test_app_section.cpp
         test_app_volume_surface.cpp

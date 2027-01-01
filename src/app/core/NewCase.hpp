@@ -16,6 +16,7 @@ struct NewCase
     enum class Fluid
     {
         AIR,
+        FAST_AIR,  ///< A gas that can be squeezed, for about 100 m/s and more.
         WATER
     };
 
@@ -32,7 +33,13 @@ struct NewCase
     /** @brief What is wrong with it, for the user; empty if nothing is. */
     [[nodiscard]] QString problem() const;
 
-    /** @brief The case file. Sides have no condition yet, except those of the rectangle: walls. */
+    /** @brief What to know about the choices made; empty if nothing. */
+    [[nodiscard]] QString note() const;
+
+    /**
+     * @brief The case file. Sides have no condition yet, except those of the rectangle: walls. Fast air is blown
+     *        through the rectangle and the box from left to right, as pressures of 0 would be of no use.
+     */
     [[nodiscard]] QString text() const;
 
     /** @brief A name for its files, without what file systems do not allow. */
