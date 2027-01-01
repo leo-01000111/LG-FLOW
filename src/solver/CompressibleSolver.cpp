@@ -20,7 +20,8 @@ constexpr int    REFERENCE_STEPS = 5;    ///< The residual counts from its large
 constexpr double LINEAR_REDUCTION = 0.05;
 constexpr int    LINEAR_STEPS     = 40;
 constexpr double LARGEST_CHANGE   = 0.2;  ///< Of density and energy of a cell in one step.
-constexpr double LIMITER_START    = 10.0;  ///< K of Venkatakrishnan. With 5 the cells at a shock flicker.
+constexpr double LIMITER_SMOOTH   = 30.0;  ///< K of Venkatakrishnan away from shocks. With 10 separated flow flickers.
+constexpr double LIMITER_SHOCK    = 5.0;   ///< The same at a full shock. With 20 the cells next to it flicker.
 /// Solves of the turbulence model per step. With fewer than 5 it lags behind the flow, and a shock with
 /// separated flow behind it swings to and fro.
 constexpr int    TURBULENCE_STEPS = 5;
@@ -549,7 +550,8 @@ void CompressibleSolverIn<Dim>::computeGradients()
                 if (!edge)
                     shock = std::max(shock, m_shock[at(toInt(other))]);
             }
-            const double small  = std::pow(LIMITER_START * reach / m_size, 3);
+            const double start  = LIMITER_SMOOTH + (LIMITER_SHOCK - LIMITER_SMOOTH) * shock;
+            const double small  = std::pow(start * reach / m_size, 3);
             Values       limit  = Values::Ones();
             for (FaceId f : cell.faces)
             {

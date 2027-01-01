@@ -20,6 +20,7 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.12.0.
 
 - Compressible flow with second order (`linear_upwind`) is first order through a shock, but not along it. Runs with a
   shock in front of a blunt body settle now, whatever the shape of the cells, and most on a mesh that refines itself.
+  The limiter is looser away from shocks and tighter at them, so separated flow behind a shock settles on more meshes.
 
 ### Fixed
 

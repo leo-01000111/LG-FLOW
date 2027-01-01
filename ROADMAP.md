@@ -273,10 +273,8 @@ are not planned.
 Eighteen reviewers went through 0.12.0 on 2026-12-31 (grade 6.7, nothing critical). The urgent findings were fixed at
 once, see `HISTORY.md`. These are the larger ones, in order.
 
-- [ ] **A limiter constant for every mesh.** `#limiter-constant` First of all: it keeps the fixes of the audit from
-      being merged. With K = 10 (`LIMITER_START`) the separated nozzle does not settle on the mesh that CI makes on
-      Linux, and `NozzleShock` fails there. K = 20 settles every nozzle tried but not every sphere. Numbers in
-      `HISTORY.md`, "The limiter constant is not settled". **S**
+- [x] **A limiter constant for every mesh.** `#limiter-constant` K is 30 away from shocks and falls to 5 at them. 31 of
+      32 separated nozzles, 8 of 8 spheres and 30 of 30 cylinders settle; with 10 everywhere it was 23 nozzles. **S**
 - [ ] **Continue a run.** `#restart` Save the state of a run now and then and go on from it, in `lgflow` and with a
       Continue button in the app. A long 3D run starts from zero today. **L**
 - [ ] **Compressible flow on all cores.** `#gas-threads` Assembly and ILU run on one core: 8 threads give 1.25 times

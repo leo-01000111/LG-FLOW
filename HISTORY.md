@@ -2231,3 +2231,32 @@ Rules:
     nozzle it was right or nearly so. That is why both settled with one constant.
   - Not tried: K = 20 on the Linux mesh with the fixed size, and values between 14 and 20. A constant alone may not
     be enough. Loosening the limit of the test would only hide it.
+
+## 2027-01-01 (Europe/Warsaw) - A limiter that knows where the shocks are
+- Author: Claude Code
+- Status: committed, closes `#limiter-constant`
+- Summary:
+  - K in the limiter of Venkatakrishnan (1995) is 30 away from shocks (`LIMITER_SMOOTH`) and falls to 5 at a full shock
+    (`LIMITER_SHOCK`), in proportion to the shock sensor of a cell and its neighbours. It was 10 everywhere.
+- Notes:
+  - The two cases wanted opposite things. A tight limiter flickers in the separated flow of the nozzle, which is smooth; a
+    loose one flickers in the cells next to the shock of the sphere.
+- Measurements (runs that reach 1e-5; nozzle at 1.1 atm with cells of 4.5 to 7 mm, sphere and cylinder at Mach 2):
+
+  | K away / at a shock | Nozzle, 16 meshes | Sphere, 8 | Cylinder, 30 | Nozzle, 16 other meshes |
+  |---|---|---|---|---|
+  | 10 / 10 | 12 | 8 | 30 | 11 |
+  | 20 / 20 | 15 | 6 | 29 | 16 |
+  | 20 / 10 | 13 | 8 | 30 | |
+  | 30 / 10 | 15 | 7 | 30 | |
+  | 30 / 5 | 15 | 8 | 30 | 16 |
+  | 50 / 5 | 14 | 7 | 30 | |
+  | 25 / 5 | | | | 16 |
+  | 40 / 5 | | | | 16 |
+
+  The last column was run after the choice, on meshes that had no part in it. A sharper switch between the two values
+  (three times the sensor) was worse for the nozzle, 10 and 11 of 16 with 30 at the smooth end.
+- Still open:
+  - The nozzle with cells of 7 mm stays at 2.6e-3 with 30 / 5. Of the pairs above only 10 / 10 and 50 / 5 settle it.
+  - Cylinder with second order above Mach 2, the same with K = 10, 20 and 30 / 5: no convergence in 500 steps at Mach 3,
+    and the run stops with an error at Mach 5 and 8. `upwind` settles there.
