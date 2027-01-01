@@ -2260,3 +2260,7 @@ Rules:
   - The nozzle with cells of 7 mm stays at 2.6e-3 with 30 / 5. Of the pairs above only 10 / 10 and 50 / 5 settle it.
   - Cylinder with second order above Mach 2, the same with K = 10, 20 and 30 / 5: no convergence in 500 steps at Mach 3,
     and the run stops with an error at Mach 5 and 8. `upwind` settles there.
+
+## 2027-01-01 (Europe/Warsaw) - Release 0.12.1
+- Summary:
+  - Version 0.12.1: the fixes from the audit, and compressible flow with shocks that settles on more meshes.
