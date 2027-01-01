@@ -1188,8 +1188,12 @@ residual plot.
   the same `key = value` lines as the case file.
 - **Forces** on every wall, split into friction and pressure.
 - **Runs** of the session, which can be shown again and compared on the section plot.
-- **Export results** writes `result.vtu`, `history.csv` and `forces.csv` to a chosen folder. Nothing is
-  written during a run, so use `lgflow` for snapshots.
+- **Runs in time** can be played again under the picture, or moved through with a slider; the forces and the section
+  plot follow. The colours keep one range for the whole run. A run keeps 512 MB of frames at most: when they no longer
+  fit, every second one goes. Export frames writes them as numbered files with a `frames.vtu.series` (`frames.vtk.series`
+  in 3D), which ParaView opens as one animation.
+- **Export results** writes `result.vtu`, `history.csv` and `forces.csv` of the time shown to a chosen folder. Nothing
+  is written during a run, so use `lgflow` for snapshots of a steady one.
 - **Write a report** saves one HTML page with the pictures, residuals, forces and the case file.
   A browser can print it to PDF.
 

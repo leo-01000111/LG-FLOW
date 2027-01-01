@@ -1,11 +1,13 @@
 #pragma once
 
+#include "core/FrameStore.hpp"
 #include "core/SolverWorker.hpp"
 
 #include <QString>
 #include <QStringList>
 
 #include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -23,6 +25,7 @@ struct RunRecord
     QString     error;      ///< Difference from reference data, empty when none applies.
     QString     state;      ///< "Converged", "Stopped" and so on.
     SnapshotPtr snapshot;   ///< Last fields; null when the run failed at once.
+    std::shared_ptr<const FrameStore> frames;  ///< Of a run in time; null without them.
     std::string runText;    ///< Case text it was computed from.
     std::vector<std::array<double, 3>> residuals;  ///< Every step.
     bool        exported{false};  ///< Written to a folder since it ended.

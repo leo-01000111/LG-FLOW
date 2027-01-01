@@ -7,6 +7,7 @@
 #include <QHeaderView>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QScopeGuard>
 #include <QTabBar>
 #include <QSignalBlocker>
 #include <QTreeWidget>
@@ -151,6 +152,9 @@ std::vector<QStringList> BottomPane::forcesTable() const
 
 void BottomPane::setForces(const FlowSnapshot* snapshot)
 {
+    // The columns fit their text again once at the end, not after every cell.
+    m_forces->header()->setSectionResizeMode(QHeaderView::Fixed);
+    const auto fit = qScopeGuard([this] { m_forces->header()->setSectionResizeMode(QHeaderView::ResizeToContents); });
     // Rows are kept while the run goes on, so that a selection stays.
     std::vector<ForceRow> rows;
     const bool volume = snapshot && snapshot->volume;

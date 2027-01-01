@@ -284,29 +284,7 @@ std::pair<double, double> FlowView::colourRange() const
         return fixed->second;
     if (!m_grid)
         return {0.0, 1.0};
-    auto [lo, hi] = m_grid->range(m_field);
-    if (m_field == FieldKind::SPEED)
-        lo = 0.0;
-    if (isSigned(m_field))
-    {
-        hi = std::max(std::abs(lo), std::abs(hi));
-        lo = -hi;
-    }
-    if (m_field == FieldKind::VORTICITY)
-    {
-        // Where a moving wall meets one at rest the vorticity has no limit; a scale
-        // of the flow itself keeps the rest visible.
-        const double typical = 8.0 * m_grid->range(FieldKind::SPEED).second
-                               / std::min(m_lx, m_ly);
-        if (typical > 0.0 && typical < hi)
-        {
-            hi = typical;
-            lo = -typical;
-        }
-    }
-    if (hi - lo < 1e-12)
-        hi = lo + 1.0;
-    return {lo, hi};
+    return ::colourRange(*m_grid, m_field);
 }
 
 void FlowView::renderImage(const QSize& pixels, const QRectF& part)

@@ -329,6 +329,8 @@ QWidget* MainWindow::buildWork()
     m_work->addWidget(m_middle);
     connect(m_centre, &CentrePane::sketchRequested, this, &MainWindow::editSketch);
     connect(m_centre, &CentrePane::meshRequested, this, &MainWindow::makeMesh);
+    connect(m_centre, &CentrePane::frameChosen, this, &MainWindow::showFrame);
+    connect(m_centre, &CentrePane::framesExportRequested, this, &MainWindow::chooseFramesExport);
     connect(m_centre, &CentrePane::rangeRequested, this, [this] { selectObject("colours"); });
     connect(m_centre, &CentrePane::fieldShown, this, [this](FieldKind field) {
         m_document.showField(field);
@@ -557,6 +559,7 @@ bool MainWindow::openCase(const QString& path)
     m_dock->residuals()->clear();
     m_dock->say("Case " + QFileInfo(clean).fileName() + " opened from "
                 + QDir::toNativeSeparators(QFileInfo(clean).absolutePath()));
+    m_centre->setFrames(nullptr);
     m_centre->setSnapshot(nullptr);
     m_dock->setForces(nullptr);
     if (std::ranges::none_of(m_cases, [&](const auto& c) { return c.second == clean; }))

@@ -5,6 +5,10 @@
 #include "io/VTKWriter.hpp"
 
 #include <QDir>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
 
 #include <filesystem>
 #include <fstream>
@@ -39,15 +43,10 @@ std::filesystem::path heatFile(const QString& folder)
 {
     return QDir(folder).filePath("heat.csv").toStdWString();
 }
-}  // namespace
 
-void exportResults(const QString& folder, const FlowSnapshot& snapshot,
-                   const std::vector<std::array<double, 3>>& residuals, const QString& format)
+/// Writes the fields of a result. @param path Of the file, without .vtk (3D) or .vtu (2D).
+void writeFields(VTKWriter& writer, const QString& path, const FlowSnapshot& snapshot)
 {
-    VTKWriter writer(VTKWriter::parseFormat(format.toStdString()));
-    if (!QDir().mkpath(folder))
-        throw std::runtime_error("Cannot create the folder '" + folder.toStdString() + "'");
-
     if (snapshot.volume)
     {
         const VolumeResult& result = *snapshot.volume;
@@ -75,12 +74,8 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
                     field[CellId{c}] = values->at(static_cast<std::size_t>(c));
                 more.emplace(name, std::move(field));
             }
-        writer.write(QDir(folder).filePath("result.vtk").toLocal8Bit().toStdString(), mesh,
+        writer.write((path + ".vtk").toLocal8Bit().toStdString(), mesh,
                      pressure, velocity, heated ? &temperature : nullptr, nullptr, more);
-        writeHistory(folder, residuals);
-        writeWallForces(forcesFile(folder), result.forces);
-        if (!snapshot.heat.empty())
-            writeWallHeat(heatFile(folder), snapshot.heat, 3);
         return;
     }
 
@@ -108,11 +103,58 @@ void exportResults(const QString& folder, const FlowSnapshot& snapshot,
                 field[c] = values->at(static_cast<std::size_t>(c));
             more.emplace(name, std::move(field));
         }
-    writer.write(QDir(folder).filePath("result.vtu").toLocal8Bit().toStdString(), mesh, pressure,
+    writer.write((path + ".vtu").toLocal8Bit().toStdString(), mesh, pressure,
                  velocity, snapshot.t.empty() ? nullptr : &temperature, more);
+}
+}  // namespace
 
+void exportResults(const QString& folder, const FlowSnapshot& snapshot,
+                   const std::vector<std::array<double, 3>>& residuals, const QString& format)
+{
+    VTKWriter writer(VTKWriter::parseFormat(format.toStdString()));
+    if (!QDir().mkpath(folder))
+        throw std::runtime_error("Cannot create the folder '" + folder.toStdString() + "'");
+
+    writeFields(writer, QDir(folder).filePath("result"), snapshot);
     writeHistory(folder, residuals);
-    writeWallForces(forcesFile(folder), snapshot.forces);
+    if (snapshot.volume)
+        writeWallForces(forcesFile(folder), snapshot.volume->forces);
+    else
+        writeWallForces(forcesFile(folder), snapshot.forces);
     if (!snapshot.heat.empty())
-        writeWallHeat(heatFile(folder), snapshot.heat, snapshot.massFlow && snapshot.axisDistance ? 3 : 2);
+        writeWallHeat(heatFile(folder), snapshot.heat,
+                      snapshot.volume || (snapshot.massFlow && snapshot.axisDistance) ? 3 : 2);
+}
+
+QString seriesFile(const FlowSnapshot& snapshot)
+{
+    return snapshot.volume ? "frames.vtk.series" : "frames.vtu.series";
+}
+
+bool exportFrames(const QString& folder, const FrameStore& frames, const QString& format,
+                  const std::function<bool(int)>& goOn)
+{
+    VTKWriter writer(VTKWriter::parseFormat(format.toStdString()));
+    if (frames.size() == 0)
+        throw std::runtime_error("The run has no frames");
+    if (!QDir().mkpath(folder))
+        throw std::runtime_error("Cannot create the folder '" + folder.toStdString() + "'");
+    QJsonArray files;
+    QString    series;
+    for (int k = 0; k < frames.size(); ++k)
+    {
+        if (!goOn(k))
+            return false;
+        const SnapshotPtr frame = frames.at(k);
+        const QString     name  = QString("frame_%1").arg(k, 5, 10, QChar('0'));
+        writeFields(writer, QDir(folder).filePath(name), *frame);
+        files.append(QJsonObject{{"name", name + (frame->volume ? ".vtk" : ".vtu")}, {"time", frames.time(k)}});
+        series = seriesFile(*frame);
+    }
+    QSaveFile        out(QDir(folder).filePath(series));
+    const QByteArray text =
+        QJsonDocument(QJsonObject{{"file-series-version", "1.0"}, {"files", files}}).toJson();
+    if (!out.open(QIODevice::WriteOnly) || out.write(text) != text.size() || !out.commit())
+        throw std::runtime_error("Cannot write '" + series.toStdString() + "'");
+    return true;
 }

@@ -143,6 +143,10 @@ public:
 
     /** @brief Writes result.vtu, history.csv and forces.csv of the shown result. @return True on success. */
     bool exportTo(const QString& folder);
+    /** @brief Writes the frames of the shown run, which was in time. @return True on success. */
+    bool exportFramesTo(const QString& folder);
+    /** @brief Shows a frame of the shown run. @param index From 0. */
+    void showFrame(int index);
 
     /** @brief Writes the shown run as one HTML page. @return True on success. */
     bool reportTo(const QString& path);
@@ -232,6 +236,7 @@ private:
     /** @brief Enables undo and redo for what they would act on. */
     void updateUndo();
     void chooseExport();
+    void chooseFramesExport();
     void chooseReport();
     void recordRun(bool failed);
     [[nodiscard]] const RunRecord* findRun(int number) const;
@@ -296,6 +301,7 @@ private:
     int          m_stepLimit{0};
     int          m_snapshotSteps{0};
     SnapshotPtr  m_snapshot;
+    std::shared_ptr<FrameStore> m_frames;  ///< Of the active run.
     /// Where the last run can go on.
     struct Restart
     {
@@ -303,6 +309,7 @@ private:
         QString       path;  ///< Of its case.
         std::vector<std::array<double, 3>> residuals;  ///< Of every step up to it.
         qint64        milliseconds{0};
+        FrameStore    frames;
     };
     Restart      m_restart;
     qint64       m_earlier{0};        ///< Time the active run took before it was continued [ms].

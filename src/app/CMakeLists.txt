@@ -20,6 +20,8 @@ add_library(lgflow_app_core STATIC
     core/EditHistory.cpp
     core/EditHistory.hpp
     core/FlowGrid.cpp
+    core/FrameStore.cpp
+    core/FrameStore.hpp
     core/PlaneMesh.cpp
     core/Guide.hpp
     core/PlaneMesh.hpp
@@ -74,6 +76,8 @@ add_library(lgflow_app_ui STATIC
     ui/Widgets.cpp
     ui/Widgets.hpp
     ui/FlowView.cpp
+    ui/FrameBar.cpp
+    ui/FrameBar.hpp
     ui/FlowView.hpp
     ui/MainWindow.cpp
     ui/MainWindow.hpp

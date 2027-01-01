@@ -1,6 +1,7 @@
 #include "ui/CentrePane.hpp"
 
 #include "ui/FlowView.hpp"
+#include "ui/FrameBar.hpp"
 #include "ui/SectionPlot.hpp"
 #include "ui/Style.hpp"
 #include "ui/VolumeView.hpp"
@@ -92,6 +93,10 @@ CentrePane::CentrePane(QWidget* parent) : QWidget(parent)
     layout->addWidget(m_note);
     layout->addWidget(m_flow, 1);
     layout->addWidget(m_volume, 1);
+    m_frameBar = makeOwned<FrameBar>();
+    connect(m_frameBar, &FrameBar::frameChosen, this, &CentrePane::frameChosen);
+    connect(m_frameBar, &FrameBar::exportRequested, this, &CentrePane::framesExportRequested);
+    layout->addWidget(m_frameBar);
 
     QVBoxLayout* plotLayout = nullptr;
     m_sectionPane = Widgets::column("view", &plotLayout);
@@ -191,8 +196,29 @@ void CentrePane::buildColourMenu()
 void CentrePane::setColourRanges(const ColourRanges& ranges)
 {
     m_ranges = ranges;
+    spreadRanges();
+}
+
+void CentrePane::spreadRanges()
+{
+    ColourRanges ranges = m_ranges;
+    if (m_frames && !ranges.contains(m_field))
+    {
+        if (!m_frameRanges.contains(m_field))
+            m_frameRanges[m_field] = m_frames->colourRange(m_field);
+        ranges[m_field] = m_frameRanges[m_field];
+    }
     m_flow->setColourRanges(ranges);
     m_volume->setColourRanges(ranges);
+}
+
+void CentrePane::setFrames(std::shared_ptr<const FrameStore> frames)
+{
+    m_frameBar->setFrames(frames);
+    m_frames = m_frameBar->hasFrames() ? std::move(frames) : nullptr;
+    m_frameRanges.clear();
+    spreadRanges();
+    apply();
 }
 
 std::pair<double, double> CentrePane::colourRange() const
@@ -225,6 +251,7 @@ void CentrePane::buildShowMenu()
 void CentrePane::setField(FieldKind field)
 {
     m_field = field;
+    spreadRanges();
     m_flow->setField(field);
     m_volume->setField(field);
     emit fieldShown(field);
@@ -280,6 +307,10 @@ void CentrePane::apply()
         flat->setVisible(!volume);
     m_worst->setVisible(!volume && m_plane);
     m_note->setVisible(m_stale && flow);
+    const bool film = flow && m_frames && (m_stage == Stage::SOLVE || m_stage == Stage::RESULTS);
+    if (!film)
+        m_frameBar->setPlaying(false);
+    m_frameBar->setVisible(film);
     nameMenus();
 }
 

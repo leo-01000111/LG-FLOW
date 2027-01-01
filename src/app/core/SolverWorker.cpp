@@ -66,11 +66,19 @@ void runLoop(SolverWorker& worker, const RunRequest& request, Solver& solver, in
     }
     StreamFunction stream;
     const double nu = request.config.get<double>("solver.nu", 0.01);
+    bool         inTime = false;
+    if constexpr (requires { solver.isTransient(); })
+        inTime = solver.isTransient();
+    int every = std::max(1, request.snapshotSteps);  // steps between snapshots of a run in time
     std::vector<std::array<double, 3>> residuals;
     const auto send = [&] {
         auto snapshot = std::make_shared<FlowSnapshot>();
         snapshot->run                = request.run;
         snapshot->step               = step;
+        snapshot->frameSteps         = every;
+        if constexpr (requires { solver.time(); })
+            if (inTime)
+                snapshot->time = solver.time();
         if constexpr (requires { solver.velocityResidual(); })
         {
             snapshot->velocityResidual   = solver.velocityResidual();
@@ -108,6 +116,16 @@ void runLoop(SolverWorker& worker, const RunRequest& request, Solver& solver, in
         sinceSnapshot.start();
     };
     sendTimed();
+    // In time the snapshots are the frames of a film, so they come every so many steps. That number doubles while
+    // they come too fast, and a slow step sends one in between.
+    const auto frameIsDue = [&] {
+        if (step % every != 0)
+            return sinceSnapshot.elapsed() >= 4 * interval;
+        if (sinceSnapshot.elapsed() >= interval * 2 / 3)
+            return true;
+        every *= 2;
+        return false;
+    };
 
     RunOutcome outcome = RunOutcome::STEP_LIMIT;
     while (step < last)
@@ -126,6 +144,7 @@ void runLoop(SolverWorker& worker, const RunRequest& request, Solver& solver, in
             break;
         }
         const bool due = request.snapshotSteps > 0 ? step % request.snapshotSteps == 0
+                         : inTime                  ? frameIsDue()
                                                    : sinceSnapshot.elapsed() >= interval;
         if (due && step < last)
             sendTimed();

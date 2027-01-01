@@ -773,6 +773,46 @@ TEST(AppWindow, UnsavedRuns_FinishedRun_CountsUntilItIsExported)
     EXPECT_TRUE(window->unsavedRuns(0).isEmpty());
 }
 
+TEST(AppWindow, FrameBar_RunInTime_ShowsPlaysAndContinuesTheFrames)
+{
+    const auto window = openWindow();
+    runSteps(*window, 3);
+    auto* slider = window->findChild<QSlider*>("frame");
+    ASSERT_NE(slider, nullptr);
+    EXPECT_FALSE(slider->isVisible());  // a steady run
+
+    ASSERT_TRUE(window->openCase(casesRoot() + "/cylinder/case_re100.cfg"));
+    window->showEvery(1);
+    runSteps(*window, 6);
+    ASSERT_TRUE(slider->isVisible());
+    ASSERT_EQ(slider->maximum(), 5);
+    EXPECT_EQ(slider->value(), 5);
+    auto* time = window->findChild<QLabel*>("frameTime");
+    EXPECT_EQ(time->text(), "30.00 ms of 30.00 ms");
+    slider->setValue(1);
+    EXPECT_EQ(time->text(), "10.00 ms of 30.00 ms");
+
+    QTemporaryDir dir;
+    EXPECT_TRUE(window->exportFramesTo(dir.path()));
+    EXPECT_TRUE(QFile::exists(dir.filePath("frame_00005.vtu")));
+    EXPECT_TRUE(QFile::exists(dir.filePath("frames.vtu.series")));
+
+    auto* play = window->findChild<QPushButton*>("playFrames");
+    play->click();
+    EXPECT_TRUE(QTest::qWaitFor([&] { return slider->value() > 2; }, 10000));
+    window->setStage(Stage::GEOMETRY);
+    EXPECT_FALSE(play->isChecked());
+    EXPECT_FALSE(slider->isVisible());
+
+    QSignalSpy ended(window.get(), &MainWindow::runEnded);
+    window->limitSteps(2);
+    window->continueRun();
+    EXPECT_FALSE(slider->isVisible());
+    ASSERT_TRUE(ended.count() > 0 || ended.wait(RUN_TIMEOUT_MS));
+    EXPECT_TRUE(slider->isVisible());
+    EXPECT_EQ(slider->maximum(), 7);  // with those from before
+}
+
 TEST(AppWindow, Export_AfterARun_WritesReadableFiles)
 {
     const auto window = openWindow();

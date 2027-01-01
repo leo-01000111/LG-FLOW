@@ -514,3 +514,75 @@ QPointF ViewTransform::toPhysical(const QPointF& pixel) const
 {
     return {(pixel.x() - m_rect.left()) / m_scale, m_ly - (pixel.y() - m_rect.top()) / m_scale};
 }
+
+std::pair<double, double> colourRange(const FlowGrid& grid, FieldKind field)
+{
+    auto [lo, hi] = grid.range(field);
+    if (field == FieldKind::SPEED)
+        lo = 0.0;
+    if (field == FieldKind::U || field == FieldKind::V || field == FieldKind::VORTICITY)  // pale is zero
+    {
+        hi = std::max(std::abs(lo), std::abs(hi));
+        lo = -hi;
+    }
+    if (field == FieldKind::VORTICITY)
+    {
+        // Where a moving wall meets one at rest the vorticity has no limit; a scale
+        // of the flow itself keeps the rest visible.
+        const double typical = 8.0 * grid.range(FieldKind::SPEED).second / std::min(grid.lx(), grid.ly());
+        if (typical > 0.0 && typical < hi)
+        {
+            hi = typical;
+            lo = -typical;
+        }
+    }
+    if (hi - lo < 1e-12)
+        hi = lo + 1.0;
+    return {lo, hi};
+}
+
+std::pair<double, double> colourRange(const FlowSnapshot& snapshot, FieldKind field)
+{
+    if (!snapshot.volume)
+        return colourRange(snapshot.grid ? *snapshot.grid : FlowGrid(snapshot), field);
+    const VolumeResult& result = *snapshot.volume;
+    const auto          value  = [&](std::size_t c) {
+        const auto of = [c](const std::vector<double>& values) { return values.empty() ? 0.0 : values[c]; };
+        switch (field)
+        {
+        case FieldKind::U:
+            return result.velocity[0][c];
+        case FieldKind::V:
+            return result.velocity[1][c];
+        case FieldKind::W:
+            return result.velocity[2][c];
+        case FieldKind::PRESSURE:
+            return result.pressure[c];
+        case FieldKind::TEMPERATURE:
+            return of(result.temperature);
+        case FieldKind::EDDY_VISCOSITY:
+            return of(result.eddy);
+        case FieldKind::MACH:
+            return of(result.mach);
+        case FieldKind::DENSITY:
+            return of(result.density);
+        default:
+            return std::hypot(result.velocity[0][c], result.velocity[1][c], result.velocity[2][c]);
+        }
+    };
+    double lo = 0.0, hi = 0.0;
+    for (std::size_t c = 0; c < result.pressure.size(); ++c)
+    {
+        const double v = value(c);
+        lo             = c == 0 ? v : std::min(lo, v);
+        hi             = c == 0 ? v : std::max(hi, v);
+    }
+    if (field == FieldKind::U || field == FieldKind::V || field == FieldKind::W)
+    {
+        hi = std::max(std::abs(lo), std::abs(hi));
+        lo = -hi;
+    }
+    if (hi - lo < 1e-12)
+        hi = lo + 1.0;
+    return {lo, hi};
+}

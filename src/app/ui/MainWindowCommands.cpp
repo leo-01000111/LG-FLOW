@@ -1,6 +1,7 @@
 // Changes of settings with undo, and the search box.
 #include "ui/BottomPane.hpp"
 #include "ui/CentrePane.hpp"
+#include "ui/FrameBar.hpp"
 #include "ui/CommandPalette.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/SettingsForm.hpp"
@@ -128,6 +129,14 @@ std::vector<SearchEntry> MainWindow::searchEntries()
     command("Save the case", [this] { saveCase(); }, "write file");
     command("Save the case as…", [this] { saveAs(); }, "write file");
     command("Export results…", [this] { chooseExport(); }, "vtu vtk paraview history csv write");
+    if (m_centre->frameBar()->hasFrames())
+    {
+        command("Play the run", [this] {
+            setStage(Stage::RESULTS);
+            m_centre->frameBar()->setPlaying(true);
+        }, "frames film animation time video");
+        command("Export frames…", [this] { chooseFramesExport(); }, "vtu vtk paraview film animation time series");
+    }
     command("Write a report…", [this] { chooseReport(); }, "html pdf print page document");
     command("Open a case file…", [this] { openFile(); });
     for (const Stage stage : STAGES)

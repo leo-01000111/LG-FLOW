@@ -53,6 +53,8 @@ struct FlowSnapshot
 {
     int                 run{0};   ///< Identifies the run that produced it.
     int                 step{0};  ///< SIMPLE steps taken.
+    std::optional<double> time;   ///< Since the start of a run in time [s]; empty for a steady one.
+    int                 frameSteps{1};  ///< Snapshots come every so many steps of a run in time, apart from the last.
     double              velocityResidual{1.0};
     double              continuityResidual{1.0};
     int                 nx{0};
@@ -217,6 +219,12 @@ private:
     std::vector<double> m_density;
     std::vector<WallPiece> m_walls;
 };
+
+/** @brief Values at the ends of the colour bar for a 2D result, if none are set by hand. */
+[[nodiscard]] std::pair<double, double> colourRange(const FlowGrid& grid, FieldKind field);
+
+/** @brief The same for a 2D or 3D result. */
+[[nodiscard]] std::pair<double, double> colourRange(const FlowSnapshot& snapshot, FieldKind field);
 
 /**
  * @brief Friction on the sides that are walls, for a run on uniform cells.

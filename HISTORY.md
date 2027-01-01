@@ -2307,3 +2307,21 @@ Rules:
   - Time with 8 threads, before and after: box of 96 000 cells, 120 steps, 276 and 128 s; `sphere/case_mach2.cfg`
     until it settles, 12.5 and 4.6 s (188 and 189 steps); `nozzle`, 400 steps, 34 and 21 s.
   - The force on the sphere changes by 1e-5 of itself. NozzleShock, BluntSphere and CompressibleFlatPlate pass.
+
+## 2027-01-02 (Europe/Warsaw) - Frames of a run in time in the app
+- Author: Claude Code
+- Status: committed, closes `#app-frames`
+- Summary:
+  - `FrameStore` keeps the snapshots of a run in time in single precision, 512 MB at most. When they no longer fit, those
+    at every second multiple of the spacing go. A continued run goes on from the frames it had.
+  - `SolverWorker` sends the snapshots of a run in time at multiples of a number of steps, which doubles while they come
+    faster than the window can show them. They carry their time.
+  - `FrameBar` under the picture plays them at 25 a second or moves through them. The colours cover all frames but the
+    first tenth, which has the very high pressure of a flow set going at once.
+  - `exportFrames()` writes numbered files and a `.series` list with their times.
+  - The forces table fits its columns once per update: 30 ms less per frame.
+- Notes:
+  - Frames can be seen once the run has ended, not during it.
+  - The `.series` list has not been opened in ParaView; it follows the format in its documentation.
+- Validation:
+  - `cylinder/case_re100.cfg`, 1600 steps: 799 frames. One takes about 30 ms to show in a window of 1500 x 900.

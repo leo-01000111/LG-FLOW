@@ -10,7 +10,7 @@
  *              [--colours cool|warm] [--size WxH] [--preferences | --new]
  *              [--field speed|u|v|pressure|vorticity] [--keys] [--press name]...
  *              [--search text]
- *              [--tab name] [--command line]... [--compare run]
+ *              [--frame number] [--tab name] [--command line]... [--compare run]
  *              [--section-share fraction] [--record folder --from step]
  *
  * --record writes every step of the run from --from on, in both colour sets, as
@@ -38,6 +38,7 @@
 #include <QPainter>
 #include <QProcess>
 #include <QPushButton>
+#include <QSlider>
 #include <QTabWidget>
 #include <QTreeWidget>
 
@@ -183,6 +184,12 @@ int screenshot(const QCommandLineParser& options)
         QCoreApplication::processEvents();
     }
 
+    if (auto* slider = window.findChild<QSlider*>("frame"); slider && options.isSet("frame"))
+    {
+        slider->setValue(options.value("frame").toInt());
+        QCoreApplication::processEvents();
+    }
+
     QPixmap image = window.grab();
     if (options.isSet("preferences") || options.isSet("new"))
     {
@@ -239,6 +246,7 @@ int main(int argc, char* argv[])
     options.addOption({"keys", "With --screenshot: show the case-file keys."});
     options.addOption({"tab", "With --screenshot: residual, console, forces, runs or problems.", "name"});
     options.addOption({"command", "With --screenshot: type a console line after the run.", "line"});
+    options.addOption({"frame", "With --screenshot: show a frame of a run in time, from 0.", "number"});
     options.addOption({"report", "With --screenshot: also write the report of the run.", "html"});
     options.addOption({"compare", "With --screenshot: overlay a run.", "number"});
     options.addOption({"search", "With --screenshot: show the search box.", "text"});

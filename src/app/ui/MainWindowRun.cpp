@@ -4,6 +4,7 @@
 #include "core/RunReport.hpp"
 #include "ui/BottomPane.hpp"
 #include "ui/CentrePane.hpp"
+#include "ui/FrameBar.hpp"
 #include "ui/MainWindow.hpp"
 #include "ui/SketchPane.hpp"
 #include "ui/ResidualPlot.hpp"
@@ -17,6 +18,7 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QMessageBox>
+#include <QProgressDialog>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -96,6 +98,7 @@ void MainWindow::launch(bool resume)
     else
         m_restart = {};
     m_earlier = resume ? m_restart.milliseconds : 0;
+    m_frames  = std::make_shared<FrameStore>(m_restart.frames);
 
     m_pending          = {};
     m_pending.caseName = caseTitle();
@@ -126,6 +129,7 @@ void MainWindow::launch(bool resume)
     if (resume)
         m_dock->residuals()->append(m_pending.residuals);
     m_centre->setWaiting(true);
+    m_centre->setFrames(nullptr);
     m_centre->setSnapshot(nullptr);
     m_centre->setGeometryPreview(request.lx, request.ly, request.nx, request.ny);
     m_dock->say((resume ? "Run continued, Re " : "Run started, Re ") + m_document.value("=re"));
@@ -174,6 +178,7 @@ void MainWindow::onSnapshot(SnapshotPtr snapshot)
         return;
     m_snapshot = std::move(snapshot);
     m_step     = m_snapshot->step;
+    m_frames->add(*m_snapshot);
     m_centre->setWaiting(false);
     m_pending.residuals.insert(m_pending.residuals.end(), m_snapshot->newResiduals.begin(),
                                m_snapshot->newResiduals.end());
@@ -189,7 +194,8 @@ void MainWindow::onSnapshot(SnapshotPtr snapshot)
 void MainWindow::onState(int run, CheckpointPtr state)
 {
     if (run == m_run)
-        m_restart = {std::move(state), m_document.path(), m_pending.residuals, m_earlier + m_clock.elapsed()};
+        m_restart = {std::move(state), m_document.path(), m_pending.residuals, m_earlier + m_clock.elapsed(),
+                     *m_frames};
 }
 
 void MainWindow::onFinished(int run, RunOutcome outcome, int step, const QString& message)
@@ -233,6 +239,17 @@ void MainWindow::recordRun(bool failed)
     record.milliseconds = m_milliseconds;
     record.state     = m_state;
     record.snapshot  = m_snapshot;
+    if (m_frames && m_frames->size() > 1)
+    {
+        // Those of older runs go first where the memory is not enough for all.
+        std::size_t bytes = m_frames->bytes();
+        for (auto run = m_runs.rbegin(); run != m_runs.rend(); ++run)
+            if (run->frames && (bytes += run->frames->bytes()) > FrameStore::BUDGET)
+                run->frames.reset();
+        record.frames = m_frames;
+    }
+    m_frames.reset();
+    m_centre->setFrames(record.frames);
     if (m_snapshot)
     {
         record.residual = m_snapshot->velocityResidual;
@@ -291,6 +308,22 @@ void MainWindow::showRun(int number)
     m_state   = current ? record->state : QString("Showing run %1").arg(number);
     m_dock->residuals()->clear();
     m_dock->residuals()->append(record->residuals);
+    m_centre->setFrames(record->frames);
+    m_centre->setSnapshot(m_snapshot);
+    m_dock->setForces(m_snapshot.get());
+    updateStatus();
+}
+
+void MainWindow::showFrame(int index)
+{
+    const RunRecord* record = findRun(m_shownRun);
+    if (isRunning() || !record || !record->frames || index < 0 || index >= record->frames->size())
+        return;
+    const FrameStore& frames = *record->frames;
+    // The run itself has its end in full precision.
+    const bool end = record->snapshot && record->snapshot->step == frames.step(index);
+    m_snapshot     = end ? record->snapshot : frames.at(index);
+    m_step         = m_snapshot->step;
     m_centre->setSnapshot(m_snapshot);
     m_dock->setForces(m_snapshot.get());
     updateStatus();
@@ -363,6 +396,68 @@ void MainWindow::chooseExport()
                != QMessageBox::Yes)
         return;
     exportTo(folder);
+}
+
+bool MainWindow::exportFramesTo(const QString& folder)
+{
+    const RunRecord* shown = isRunning() ? nullptr : findRun(m_shownRun);
+    if (!shown || !shown->frames)
+    {
+        showError("There are no frames to export. Only a finished run in time has them.");
+        return false;
+    }
+    const std::shared_ptr<const FrameStore> frames = shown->frames;
+    m_centre->frameBar()->setPlaying(false);
+    QProgressDialog progress("Writing the frames…", "Cancel", 0, frames->size(), this);
+    progress.setWindowTitle("Export frames");
+    progress.setWindowModality(Qt::WindowModal);
+    try
+    {
+        if (!exportFrames(folder, *frames, m_document.value("output.vtk_format"), [&](int index) {
+                progress.setValue(index);
+                return !progress.wasCanceled();
+            }))
+        {
+            m_dock->say("Export of the frames cancelled. Those already written are still there.");
+            return false;
+        }
+    }
+    catch (const std::exception& e)
+    {
+        showError("The frames were not written. Choose a folder you can write to, and check "
+                  "the VTK format. " + QString::fromStdString(e.what()));
+        return false;
+    }
+    progress.setValue(frames->size());
+    m_dock->say(QString("Exported %1 frames to %2. Open %3 in ParaView to play them.")
+                    .arg(QString::number(frames->size()), QDir::toNativeSeparators(folder),
+                         seriesFile(*m_snapshot)));
+    return true;
+}
+
+void MainWindow::chooseFramesExport()
+{
+    seal();
+    const RunRecord* shown = isRunning() ? nullptr : findRun(m_shownRun);
+    if (!shown || !shown->frames)
+    {
+        (void)exportFramesTo({});  // says why
+        return;
+    }
+    QFileDialog dialog(this, "Export frames",
+                       QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation));
+    dialog.setFileMode(QFileDialog::Directory);
+    dialog.setOption(QFileDialog::DontUseNativeDialog, !m_persistent);
+    if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().isEmpty())
+        return;
+    const QString folder = dialog.selectedFiles().first();
+    if (!QDir(folder).entryList({"frame_*.vtu", "frame_*.vtk"}, QDir::Files).isEmpty()
+        && QMessageBox::warning(this, "Replace files?",
+                                QDir::toNativeSeparators(folder) + " already holds frames. Replace them?",
+                                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel)
+               != QMessageBox::Yes)
+        return;
+    exportFramesTo(folder);
 }
 
 bool MainWindow::reportTo(const QString& path)

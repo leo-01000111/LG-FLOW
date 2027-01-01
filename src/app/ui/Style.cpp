@@ -440,6 +440,19 @@ void Style::paintIcon(QPainter& painter, const QString& name, const QRectF& squa
         line(4.2, 8, 6.2, 8);
         line(9.8, 8, 11.8, 8);
     }
+    else if (name == "play")
+    {
+        path.moveTo(4.5, 2.5);
+        path.lineTo(13, 8);
+        path.lineTo(4.5, 13.5);
+        path.closeSubpath();
+        painter.fillPath(path, currentTheme.ink);
+    }
+    else if (name == "play:on")  // shows a pause
+    {
+        painter.fillRect(QRectF(3.8, 2.8, 2.8, 10.4), currentTheme.ink);
+        painter.fillRect(QRectF(9.4, 2.8, 2.8, 10.4), currentTheme.ink);
+    }
     else if (name == "relaxation")
     {
         // An oscillation dying out.

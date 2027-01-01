@@ -357,6 +357,9 @@ TEST(SolverWorker, Run_Gas_SendsMachNumberDensityAndMassFlow)
     ASSERT_TRUE(inTime.finished);
     EXPECT_EQ(inTime.outcome, RunOutcome::STEP_LIMIT);
     EXPECT_EQ(inTime.snapshots.back()->step, 5);
+    ASSERT_TRUE(inTime.snapshots.back()->time);
+    EXPECT_NEAR(*inTime.snapshots.back()->time, 5e-5, 1e-12);
+    EXPECT_FALSE(last.time);
 }
 
 TEST(SolverWorker, Run_MeshThatRefinesItself_SendsTheNewMesh)

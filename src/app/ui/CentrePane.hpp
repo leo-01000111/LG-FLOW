@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/FieldNames.hpp"
+#include "core/FrameStore.hpp"
 #include "core/Section.hpp"
 #include "core/SolverWorker.hpp"
 #include "core/Stage.hpp"
@@ -10,10 +11,12 @@
 #include <QWidget>
 
 #include <array>
+#include <memory>
 #include <utility>
 #include <vector>
 
 class FlowView;
+class FrameBar;
 class QAction;
 class QLabel;
 class QMenu;
@@ -32,6 +35,11 @@ public:
 
     /** @brief Shows a result in both views; nullptr returns to the preview. */
     void setSnapshot(const SnapshotPtr& snapshot);
+
+    /** @brief Offers the frames of a run in time to be played, in colours that suit all. @param frames May be null. */
+    void setFrames(std::shared_ptr<const FrameStore> frames);
+    /** @brief The bar that plays them. */
+    [[nodiscard]] FrameBar* frameBar() const { return m_frameBar; }
 
     /** @brief Overlays another result on the section plot; nullptr removes it. */
     void setCompare(const SnapshotPtr& snapshot, const QString& name);
@@ -129,6 +137,10 @@ signals:
     void fieldShown(FieldKind field);
     /** @brief The user wants to set the colour range. */
     void rangeRequested();
+    /** @brief Another frame is to be shown. @param index From 0. */
+    void frameChosen(int index);
+    /** @brief The user wants the frames as files. */
+    void framesExportRequested();
     /** @brief The user wants the present settings computed. */
     void runRequested();
     void sideClicked(const QString& side);
@@ -161,6 +173,8 @@ private:
     [[nodiscard]] const Layers& layers() const { return m_layers[indexOf(m_stage)]; }
     void offer(QAction* field, bool available);
     void setField(FieldKind field);
+    /** @brief Gives the views the ranges set by hand, and that of all frames for the field on show. */
+    void spreadRanges();
     /** @brief Gives both views what the stage shows, and the 3D or the 2D one the room. */
     void apply();
     /** @brief Writes on the buttons what their menus are set to. */
@@ -180,6 +194,9 @@ private:
     FlowView*    m_flow{nullptr};
     VolumeView*  m_volume{nullptr};
     SectionPlot* m_section{nullptr};
+    FrameBar*    m_frameBar{nullptr};
+    std::shared_ptr<const FrameStore> m_frames;
+    ColourRanges m_frameRanges;  ///< Worked out so far.
     QWidget*     m_sectionPane{nullptr};
     QWidget*     m_sectionBar{nullptr};
     QPushButton* m_colourButton{nullptr};
