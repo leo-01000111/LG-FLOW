@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/BoundaryCondition.hpp"
+#include "io/Checkpoint.hpp"
 #include "mesh/MeshTraits.hpp"
 #include "solver/FaceGeometry.hpp"
 #include "solver/FaceSystem.hpp"
@@ -97,6 +98,12 @@ public:
 
     /** @brief Keeps the temperature as the last completed time step. */
     void storeOldState();
+
+    /** @brief Adds the temperatures to the state of a run. */
+    void save(Checkpoint& checkpoint) const;
+    /** @brief Takes them back. @param withOld Also those of the time steps before.
+     *  @throws std::runtime_error if they do not suit the mesh. */
+    void resume(const Checkpoint& checkpoint, bool withOld);
 
     /** @brief Buoyant acceleration in a cell [m/s²]. */
     [[nodiscard]] Vector buoyancy(CellId cell) const;

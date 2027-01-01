@@ -35,7 +35,20 @@ bool MainWindow::isRunning() const { return m_cancel != nullptr; }
 
 void MainWindow::limitSteps(int steps) { m_stepLimit = steps; }
 
-void MainWindow::startRun()
+void MainWindow::startRun() { launch(false); }
+
+void MainWindow::continueRun()
+{
+    if (canContinue())
+        launch(true);
+}
+
+bool MainWindow::canContinue() const
+{
+    return !isRunning() && m_restart.state && m_restart.path == m_document.path();
+}
+
+void MainWindow::launch(bool resume)
 {
     if (isRunning() || m_document.path().isEmpty())
         return;
@@ -78,6 +91,11 @@ void MainWindow::startRun()
     request.boundaries    = m_document.boundaries();
     request.rayleigh      = m_document.hasHeat() ? m_document.value("=ra").toDouble() : 0.0;
     request.cancel        = m_cancel;
+    if (resume)
+        request.start = m_restart.state;
+    else
+        m_restart = {};
+    m_earlier = resume ? m_restart.milliseconds : 0;
 
     m_pending          = {};
     m_pending.caseName = caseTitle();
@@ -94,6 +112,8 @@ void MainWindow::startRun()
         if (c.value.compare(scheme, Qt::CaseInsensitive) == 0)
             m_pending.scheme = c.label;
     m_pending.runText = m_document.fingerprint();
+    if (resume)
+        m_pending.residuals = m_restart.residuals;
 
     m_runText = m_pending.runText;
     m_snapshot.reset();
@@ -103,10 +123,12 @@ void MainWindow::startRun()
     m_centre->hideError();
     setStage(Stage::SOLVE);
     m_dock->residuals()->clear();
+    if (resume)
+        m_dock->residuals()->append(m_pending.residuals);
     m_centre->setWaiting(true);
     m_centre->setSnapshot(nullptr);
     m_centre->setGeometryPreview(request.lx, request.ly, request.nx, request.ny);
-    m_dock->say("Run started, Re " + m_document.value("=re"));
+    m_dock->say((resume ? "Run continued, Re " : "Run started, Re ") + m_document.value("=re"));
     updateStatus();
 
     SolverWorker* worker = m_worker;
@@ -164,6 +186,12 @@ void MainWindow::onSnapshot(SnapshotPtr snapshot)
     emit stepShown(m_step);
 }
 
+void MainWindow::onState(int run, CheckpointPtr state)
+{
+    if (run == m_run)
+        m_restart = {std::move(state), m_document.path(), m_pending.residuals, m_earlier + m_clock.elapsed()};
+}
+
 void MainWindow::onFinished(int run, RunOutcome outcome, int step, const QString& message)
 {
     if (run != m_run)
@@ -201,7 +229,7 @@ void MainWindow::recordRun(bool failed)
     m_pending        = {};
     record.number    = ++m_runNumber;
     record.steps     = m_step;
-    m_milliseconds   = m_clock.elapsed();
+    m_milliseconds   = m_earlier + m_clock.elapsed();
     record.milliseconds = m_milliseconds;
     record.state     = m_state;
     record.snapshot  = m_snapshot;
@@ -427,6 +455,13 @@ void MainWindow::command(const QString& line)
             m_dock->warn("Fix the problems first. They are listed under Problems.");
         else
             startRun();
+        break;
+    case Kind::CONTINUE:
+        m_dock->echo("continue");
+        if (canContinue() && m_document.blockingProblems().empty())
+            continueRun();
+        else
+            m_dock->warn("There is no run to go on with, or the case has problems.");
         break;
     case Kind::STOP:
         m_dock->echo("stop");

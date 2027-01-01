@@ -111,6 +111,8 @@ set(FLOWCORE_SOURCES
     src/solver/HeatTransfer.cpp
     src/solver/UnstructuredNavierStokesSolver.cpp
     src/io/VTKWriter.cpp
+    src/io/Checkpoint.cpp
+    src/io/RunFiles.cpp
     src/io/CaseCatalog.cpp
     src/utils/Interrupt.cpp
     src/utils/Logger.cpp

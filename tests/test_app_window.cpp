@@ -88,6 +88,27 @@ TEST(AppWindow, RunButton_ClickTwice_StartsAndStops)
     EXPECT_EQ(run->text(), "Run");
 }
 
+TEST(AppWindow, ContinueRun_AfterTheStepLimit_TakesAsManyStepsAgain)
+{
+    const auto window = openWindow();
+    EXPECT_FALSE(window->canContinue());
+    runSteps(*window, 5);
+    ASSERT_TRUE(window->canContinue());
+    auto* button = window->findChild<QPushButton*>("continue");
+    ASSERT_NE(button, nullptr);
+    EXPECT_TRUE(button->isVisible());
+    QSignalSpy steps(window.get(), &MainWindow::stepShown), ended(window.get(), &MainWindow::runEnded);
+    button->click();
+    EXPECT_FALSE(button->isVisible());
+    ASSERT_TRUE(ended.count() > 0 || ended.wait(RUN_TIMEOUT_MS));
+    EXPECT_EQ(steps.first().first().toInt(), 5);
+    EXPECT_EQ(steps.last().first().toInt(), 10);
+    EXPECT_TRUE(window->canContinue());
+
+    runSteps(*window, 3);  // a new run starts from the beginning
+    EXPECT_EQ(steps.last().first().toInt(), 3);
+}
+
 TEST(AppWindow, Shortcuts_F5AndShiftF5_StartAndStop)
 {
     const auto window = openWindow();

@@ -151,11 +151,29 @@ Files written to `output.dir` (default `output`):
 | `iter_<N>.vtu` | VTK snapshot every `output.vtk_interval` iterations |
 | `result.vtu` | Final fields, written by `lgflow` after the run |
 | `forces.csv` | Force on each wall and their sum, written by `lgflow` after the run |
+| `restart.lgf` | State of the run, for `lgflow --continue` |
 
 The `.vtu` files are XML (UnstructuredGrid), one vertex per cell centre, with cell
 data `pressure` and `velocity`, for use in ParaView. `output.vtk_format = binary`
 stores the values as base64 in full precision. At 128 x 128 this gives 1.4 MB
 instead of 2.1 MB.
+
+### Continuing a run
+
+```
+lgflow --continue cases/cube_cavity/case.cfg
+```
+
+goes on with a run that was stopped or had too few steps. `lgflow` saves the state in `restart.lgf` in `output.dir` every
+10 minutes and at the end of a run, also after Ctrl+C. The result is that of a run without a break, apart from rounding
+in the last digits.
+
+- `solver.max_iter` counts from the start of the run. A run that had done all of its steps takes as many again.
+- `history.csv` and the other tables go on where the state was saved.
+- Settings may change in between: a smaller tolerance, second order after first, or `bdf2` from a steady flow, which then
+  starts at time 0. The mesh must stay the same. A turbulence model other than before starts anew.
+- A run on a mesh that refines itself (`mesh.adapt`) cannot be continued.
+- A new run without `--continue` removes the state of the one before.
 
 ### Wall forces
 
@@ -262,6 +280,7 @@ Case files are plain text and stay readable:
 | `output.dir` | `output` | Directory for `history.csv` and `.vtu` files |
 | `output.vtk_interval` | `100` | Write `iter_<N>.vtu` every N iterations (must be > 0) |
 | `output.vtk_format` | `ascii` | `ascii` or `binary` (case-insensitive) |
+| `output.restart_minutes` | `10` | Minutes between two saves of `restart.lgf`; `0` writes none |
 
 ### Boundary conditions
 
@@ -1173,7 +1192,8 @@ residual plot.
 - **Write a report** saves one HTML page with the pictures, residuals, forces and the case file.
   A browser can print it to PDF.
 
-F5 starts a run and Shift+F5 stops it. Ctrl+S saves the case, and Ctrl+Shift+S saves it as another
+F5 starts a run, Shift+F5 stops it, and F6 or Continue goes on with the last one, also with other settings on the same
+mesh. The app keeps that state until it closes. Ctrl+S saves the case, and Ctrl+Shift+S saves it as another
 one; the cases that come with the program are never written over. Ctrl+B hides the settings, Ctrl+J the residual, forces and
 runs, and F11 all but the picture. A case file can be dropped on the window. On Windows the
 toolbar doubles as the title bar; elsewhere the window manager draws its own. Preferences has a light and a dark appearance and

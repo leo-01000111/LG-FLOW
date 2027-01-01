@@ -38,6 +38,8 @@ public:
     /** @throws std::invalid_argument if a value per cell is missing. */
     void setUnknowns(const std::vector<std::vector<double>>& values) override;
     void beginStep(double length) override;
+    [[nodiscard]] std::vector<std::vector<double>> earlierUnknowns() const override { return m_before; }
+    void setEarlierUnknowns(std::vector<std::vector<double>> values) override { m_before = std::move(values); }
 
 private:
     /// omega on walls, which follows the viscosity next to them.

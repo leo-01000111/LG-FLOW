@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/BoundaryCondition.hpp"
+#include "io/Checkpoint.hpp"
 #include "mesh/MeshTraits.hpp"
 #include "solver/FaceGeometry.hpp"
 #include "solver/FaceSystem.hpp"
@@ -100,6 +101,10 @@ public:
     [[nodiscard]] virtual std::vector<std::vector<double>> unknowns() const { return {}; }
     /** @brief Goes on from unknowns(), on the mesh that initialize() got. */
     virtual void setUnknowns(const std::vector<std::vector<double>>&) {}
+    /** @brief unknowns() at the begin of the last time step; empty in a steady run. */
+    [[nodiscard]] virtual std::vector<std::vector<double>> earlierUnknowns() const { return {}; }
+    /** @brief Takes earlierUnknowns() back, so that the next beginStep() is of second order. */
+    virtual void setEarlierUnknowns(std::vector<std::vector<double>>) {}
     /** @brief Eddy viscosity at a face [m²/s]. 0 on walls, apart from wall functions. */
     [[nodiscard]] double atFace(int face) const;
     /** @brief Molecular viscosity of the fluid [m²/s]. */
@@ -177,3 +182,14 @@ protected:
 };
 
 using TurbulenceModel = TurbulenceModelIn<2>;
+
+/** @brief Adds what a model solves for to the state of a run. @param model May be null. */
+template <int Dim>
+void saveTurbulence(Checkpoint& checkpoint, const Config& config, const TurbulenceModelIn<Dim>* model);
+
+/**
+ * @brief Takes it back. The values of another model do not suit, so this one then starts anew, with a warning.
+ * @param withOld Also those of the time step before.
+ */
+template <int Dim>
+void resumeTurbulence(const Checkpoint& checkpoint, const Config& config, TurbulenceModelIn<Dim>* model, bool withOld);

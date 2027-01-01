@@ -1,6 +1,7 @@
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 
 #include "io/GmshReader.hpp"
+#include "io/RunFiles.hpp"
 #include "mesh/CaseMesh.hpp"
 #include "mesh/CellOrder.hpp"
 #include "mesh/Sheet.hpp"
@@ -265,6 +266,8 @@ void SimpleSolver<Dim>::initialize(const Mesh& mesh,
             m_adaption->start(mesh);
     m_iteration     = 0;
     m_timeStep      = 0;
+    m_startTime     = 0.0;
+    m_resumed       = false;
     m_velResidual   = 1.0;
     m_contResidual  = 1.0;
     m_contReference = 0.0;
@@ -502,6 +505,125 @@ void SimpleSolver<Dim>::setTemperature(const CellField<double>& temperature)
     if (!m_heat)
         throw std::logic_error("UnstructuredNavierStokesSolver::setTemperature: no heat");
     m_heat->setTemperature(temperature);
+}
+
+template <int Dim>
+Checkpoint SimpleSolver<Dim>::save() const
+{
+    checkInitialized("save");
+    if (!canContinue())
+        throw std::logic_error("UnstructuredNavierStokesSolver::save: the mesh refines itself");
+    Checkpoint    c(Dim == 2 ? "flow 2D" : "flow 3D");
+    const int     cells = m_mesh.numCells();
+    const auto    add   = [&](const std::string& name, const CellField<Vector>& field) {
+        c.set(name, flattened<Dim>(cells, [&](int k) { return field[CellId{k}]; }));
+    };
+    saveMesh<Dim>(c, m_mesh);
+    std::vector<double> pressure(at(cells));
+    for (int k = 0; k < cells; ++k)
+        pressure[at(k)] = (*m_pressure)[CellId{k}];
+    c.set("pressure", std::move(pressure));
+    add("velocity", *m_velocity);
+    c.set("flux", m_flux);
+    c.set("transient", isTransient() ? 1.0 : 0.0);
+    c.set("iteration", m_iteration);
+    c.set("residual.velocity", m_velResidual);
+    c.set("residual.mass", m_contResidual);
+    c.set("residual.mass.reference", m_contReference);
+    c.set("residual.fans", m_fanResidual);
+    if (isTransient())
+    {
+        c.set("step", m_timeStep);
+        c.set("step.length", m_dt);
+        c.set("time", time());
+        c.set("time.start", m_startTime);
+        for (std::size_t k = 0; k < m_oldVelocity.size(); ++k)
+        {
+            add("velocity.before." + std::to_string(k), m_oldVelocity[k]);
+            c.set("flux.before." + std::to_string(k), m_oldFluxExcess[k]);
+        }
+    }
+    if (!m_fans.empty())
+    {
+        std::vector<double> jumps;
+        for (const Fan& fan : m_fans)
+            jumps.push_back(fan.jump);
+        c.set("fans", std::move(jumps));
+    }
+    if (m_heat)
+        m_heat->save(c);
+    saveTurbulence<Dim>(c, m_config, m_turbulence.get());
+    return c;
+}
+
+template <int Dim>
+void SimpleSolver<Dim>::resume(const Checkpoint& c)
+{
+    checkInitialized("resume");
+    if (!canContinue())
+        throw std::runtime_error("a run on a mesh that refines itself (mesh.adapt) cannot be continued");
+    if (c.kind() != (Dim == 2 ? "flow 2D" : "flow 3D"))
+        throw std::runtime_error("the stopped run was of another kind, so it cannot go on. Start it again");
+    requireSameMesh<Dim>(c, m_mesh);
+    const int  cells = m_mesh.numCells();
+    const auto take  = [&](const std::string& name, CellField<Vector>& field) {
+        const std::vector<double>& values = c.list(name, at(cells * Dim));
+        for (int k = 0; k < cells; ++k)
+            field[CellId{k}] = unflattened<Vector>(values, k);
+    };
+    const std::vector<double>& pressure = c.list("pressure", at(cells));
+    for (int k = 0; k < cells; ++k)
+        (*m_pressure)[CellId{k}] = pressure[at(k)];
+    take("velocity", *m_velocity);
+    m_flux = c.list("flux", at(m_mesh.numFaces()));
+    // The case may give another velocity at an inlet by now.
+    for (int f = m_mesh.numInteriorFaces(); f < m_mesh.numFaces(); ++f)
+        if (isInlet(m_faceType[at(f)]) || m_faceType[at(f)] == BoundaryType::WALL)
+            m_flux[at(f)] = m_faceVelocity[at(f)].dot(m_geometry[at(f)].area);
+
+    const bool sameScheme = (c.number("transient") > 0.5) == isTransient();
+    const bool sameStep   = sameScheme && isTransient()
+                          && std::abs(c.number("step.length") - m_dt) <= 1e-12 * m_dt;
+    m_iteration    = sameScheme ? c.count("iteration") : 0;
+    m_timeStep     = 0;
+    m_startTime    = 0.0;
+    m_velResidual  = sameScheme ? c.number("residual.velocity") : 1.0;
+    m_contResidual = sameScheme ? c.number("residual.mass") : 1.0;
+    m_contReference = c.number("residual.mass.reference");
+    m_fanResidual  = c.number("residual.fans");
+    m_oldVelocity.clear();
+    m_oldFluxExcess.clear();
+    if (sameScheme && isTransient())
+    {
+        m_timeStep  = c.count("step");
+        m_startTime = sameStep ? c.number("time.start") : c.number("time") - m_timeStep * m_dt;
+    }
+    for (int k = 0; sameStep && c.has("velocity.before." + std::to_string(k)); ++k)
+    {
+        m_oldVelocity.emplace_back(m_mesh, Vector::Zero());
+        take("velocity.before." + std::to_string(k), m_oldVelocity.back());
+        m_oldFluxExcess.push_back(c.list("flux.before." + std::to_string(k), at(m_mesh.numInteriorFaces())));
+    }
+    if (!m_fans.empty() && c.has("fans"))
+    {
+        const std::vector<double>& jumps = c.list("fans", m_fans.size());
+        for (std::size_t k = 0; k < m_fans.size(); ++k)
+            if (m_fans[k].curve)  // the case gives the others
+                m_fans[k].jump = jumps[k];
+        setJumps();
+    }
+    if (m_heat && c.has("temperature"))
+        m_heat->resume(c, sameStep);
+    else if (m_heat)
+        Logger::get().warn("The stopped run had no heat, so the temperature starts anew");
+    resumeTurbulence<Dim>(c, m_config, m_turbulence.get(), sameStep);
+
+    *m_gradU = m_velocityGradient->compute(*m_velocity, m_faceVelocity);
+    updateBoundaryValues();
+    updatePressureGradient();
+    m_resumed = true;
+    Logger::get().info("The run goes on from " + (isTransient() ? "time step " : std::string("iteration "))
+                       + std::to_string(steps()));
 }
 
 template <int Dim>
@@ -1338,20 +1460,27 @@ void SimpleSolver<Dim>::run(int maxIter)
     require(maxIter >= 0, "run: maxIter must be >= 0");
 
     std::filesystem::create_directories(m_outputDir);
-    std::ofstream history(m_outputDir + "/history.csv");
-    if (!history)
-        throw std::runtime_error("UnstructuredNavierStokesSolver::run: cannot write to '"
-                                 + m_outputDir + "'");
-    history << "iter,vel_residual,cont_residual" << (m_heat ? ",temp_residual" : "") << '\n' << std::scientific << std::setprecision(8);
+    Autosave autosave(m_config);
+    if (!m_resumed)
+        autosave.clear();
+    const int     done = m_resumed ? steps() : 0;
+    const int     last = m_resumed ? lastStep(done, maxIter) : maxIter;
+    std::ofstream history =
+        openTable(m_outputDir + "/history.csv",
+                  std::string("iter,vel_residual,cont_residual") + (m_heat ? ",temp_residual" : ""),
+                  m_resumed ? std::optional(done + 0.5) : std::nullopt);
+    history << std::scientific << std::setprecision(8);
 
     const bool    steady = m_timeScheme == TimeScheme::STEADY;
     std::ofstream forces;
     if (!steady)
     {
-        forces.open(m_outputDir + "/forces_history.csv");
-        forces << (Dim == 2 ? "time_s,wall,fx_n_per_m,fy_n_per_m\n" : "time_s,wall,fx_n,fy_n,fz_n\n") << std::scientific << std::setprecision(8);
+        forces = openTable(m_outputDir + "/forces_history.csv",
+                           Dim == 2 ? "time_s,wall,fx_n_per_m,fy_n_per_m" : "time_s,wall,fx_n,fy_n,fz_n",
+                           m_resumed ? std::optional(time() + 0.5 * m_dt) : std::nullopt);
+        forces << std::scientific << std::setprecision(8);
     }
-    for (int k = 1; k <= maxIter; ++k)
+    for (int k = done + 1; k <= last; ++k)
     {
         if (steady)
             iterate();
@@ -1377,19 +1506,23 @@ void SimpleSolver<Dim>::run(int maxIter)
                               m_heat ? &m_heat->temperature() : nullptr,
                               m_turbulence ? m_turbulence->energy() : nullptr);
         }
+        autosave.step(*this, history, forces);
         if (steady && isConverged())
         {
             Logger::get().info("Converged at iteration " + std::to_string(k));
+            autosave.finish(*this);
             return;
         }
         if (Interrupt::requested())
         {
             Logger::get().warn("Stopped with Ctrl+C after step " + std::to_string(k));
+            autosave.finish(*this);
             return;
         }
     }
+    autosave.finish(*this);
     if (steady && maxIter > 0)
-        Logger::get().warn("run() reached maxIter=" + std::to_string(maxIter)
+        Logger::get().warn("run() reached maxIter=" + std::to_string(last)
                            + " without convergence");
 }
 
@@ -1447,7 +1580,7 @@ bool SimpleSolver<Dim>::isTransient() const
 }
 
 template <int Dim>
-double SimpleSolver<Dim>::time() const { return m_timeStep * m_dt; }
+double SimpleSolver<Dim>::time() const { return m_startTime + m_timeStep * m_dt; }
 
 template <int Dim>
 auto SimpleSolver<Dim>::pressure() const -> const CellField<double>&

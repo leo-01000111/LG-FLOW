@@ -26,6 +26,7 @@ ConsoleRequest parseConsoleLine(const QString& line, const CaseDocument& documen
     using Kind = ConsoleRequest::Kind;
     const QString text = line.trimmed();
     const std::pair<const char*, Kind> commands[] = {{"run", Kind::RUN},
+                                                     {"continue", Kind::CONTINUE},
                                                      {"stop", Kind::STOP},
                                                      {"undo", Kind::UNDO},
                                                      {"redo", Kind::REDO},
@@ -73,6 +74,7 @@ QString consoleHelp()
     return "key = value   change a setting, for example solver.nu = 0.002\n"
            "key           show its value\n"
            "run, stop     start or stop the solver\n"
+           "continue      go on with the last run\n"
            "undo, redo    take back or repeat a change\n"
            "help          this list";
 }

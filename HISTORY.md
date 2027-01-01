@@ -2264,3 +2264,23 @@ Rules:
 ## 2027-01-01 (Europe/Warsaw) - Release 0.12.1
 - Summary:
   - Version 0.12.1: the fixes from the audit, and compressible flow with shocks that settles on more meshes.
+
+## 2027-01-01 (Europe/Warsaw) - Continue a run
+- Author: Claude Code
+- Status: committed, closes `#restart`
+- Summary:
+  - `Checkpoint` holds the state of a run as named lists, and writes and reads `restart.lgf`. Every solver has `save()`,
+    `resume()`, `steps()` and `canContinue()`.
+  - `lgflow --continue` and, in the app, Continue (F6, search and console).
+  - `RunFiles`: `Autosave` (`output.restart_minutes`), `openTable()` for tables that go on, and `lastStep()`.
+- Notes:
+  - The state has the earlier time levels, the face fluxes, the waves at open outlets and the references of the residuals,
+    so that nothing starts anew. The groups of the multigrid solver are not in it, which shows in the last digits.
+  - The mesh is made again from the case. The centres of its cells are in the file, to refuse another mesh.
+  - With another `solver.dt` the first step is implicit Euler, as the backward differences need equal steps.
+  - Tables are flushed before each save. Otherwise a kill left `history.csv` behind the state.
+  - Not done: runs with `mesh.adapt`, whose mesh the case does not give, and a state of the app that outlives it.
+- Validation:
+  - `lgflow` killed and continued, against a run without a break: `sphere/case_mach2.cfg` after 150 steps and
+    `cylinder/case_re100.cfg` after 60 time steps give the same digits in `forces.csv`; `delta_wing` after 40 iterations
+    differs by less than 1e-5.

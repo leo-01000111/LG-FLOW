@@ -238,5 +238,47 @@ double TurbulenceModelIn<Dim>::wallDistance(CellId cell) const
     return m_distance[at(toInt(cell))];
 }
 
+template <int Dim>
+void saveTurbulence(Checkpoint& checkpoint, const Config& config, const TurbulenceModelIn<Dim>* model)
+{
+    if (!model)
+        return;
+    checkpoint.set("turbulence.model", static_cast<double>(turbulenceKind(config)));
+    const auto add = [&](const std::string& name, const std::vector<std::vector<double>>& lists) {
+        for (std::size_t q = 0; q < lists.size(); ++q)
+            checkpoint.set(name + std::to_string(q), lists[q]);
+    };
+    add("turbulence.", model->unknowns());
+    add("turbulence.before.", model->earlierUnknowns());
+}
+
+template <int Dim>
+void resumeTurbulence(const Checkpoint& checkpoint, const Config& config, TurbulenceModelIn<Dim>* model, bool withOld)
+{
+    if (!model)
+        return;
+    if (!checkpoint.has("turbulence.model")
+        || checkpoint.count("turbulence.model") != static_cast<int>(turbulenceKind(config)))
+    {
+        Logger::get().warn("The stopped run had another turbulence model, so the turbulence starts anew");
+        return;
+    }
+    const std::size_t cells = model->unknowns().front().size();
+    const auto        take  = [&](const std::string& name) {
+        std::vector<std::vector<double>> lists;
+        for (int q = 0; checkpoint.has(name + std::to_string(q)); ++q)
+            lists.push_back(checkpoint.list(name + std::to_string(q), cells));
+        return lists;
+    };
+    model->setUnknowns(take("turbulence."));
+    if (withOld)
+        model->setEarlierUnknowns(take("turbulence.before."));
+}
+
+template void saveTurbulence<2>(Checkpoint&, const Config&, const TurbulenceModelIn<2>*);
+template void saveTurbulence<3>(Checkpoint&, const Config&, const TurbulenceModelIn<3>*);
+template void resumeTurbulence<2>(const Checkpoint&, const Config&, TurbulenceModelIn<2>*, bool);
+template void resumeTurbulence<3>(const Checkpoint&, const Config&, TurbulenceModelIn<3>*, bool);
+
 template class TurbulenceModelIn<2>;
 template class TurbulenceModelIn<3>;

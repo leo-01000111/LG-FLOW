@@ -59,6 +59,11 @@ public:
     /** @brief Starts the solver unless the case has problems or a run is active. */
     void startRun();
 
+    /** @brief Goes on with the last run, with the present settings. Does nothing unless canContinue(). */
+    void continueRun();
+    /** @brief The last run was of the open case and left a state to go on from. */
+    [[nodiscard]] bool canContinue() const;
+
     /** @brief Asks the solver to stop between steps. */
     void stopRun();
 
@@ -237,6 +242,9 @@ private:
     void choosePreferences();
     void updateStatus();
     void onSnapshot(SnapshotPtr snapshot);
+    void onState(int run, CheckpointPtr state);
+    /// Starts the solver, from m_restart or anew.
+    void launch(bool resume);
     void onFinished(int run, RunOutcome outcome, int step, const QString& message);
     void showError(const QString& message);
     void openFile();
@@ -288,6 +296,16 @@ private:
     int          m_stepLimit{0};
     int          m_snapshotSteps{0};
     SnapshotPtr  m_snapshot;
+    /// Where the last run can go on.
+    struct Restart
+    {
+        CheckpointPtr state;
+        QString       path;  ///< Of its case.
+        std::vector<std::array<double, 3>> residuals;  ///< Of every step up to it.
+        qint64        milliseconds{0};
+    };
+    Restart      m_restart;
+    qint64       m_earlier{0};        ///< Time the active run took before it was continued [ms].
     std::string  m_runText;  ///< Case text of the shown result.
     QString      m_state{"Ready"};
     int          m_step{0};
@@ -312,6 +330,7 @@ private:
     QPushButton*  m_caseButton{nullptr};
     QMenu*        m_caseMenu{nullptr};
     QPushButton*  m_runButton{nullptr};
+    QPushButton*  m_continueButton{nullptr};
     QPushButton*  m_undoButton{nullptr};
     QPushButton*  m_redoButton{nullptr};
     CommandPalette* m_search{nullptr};

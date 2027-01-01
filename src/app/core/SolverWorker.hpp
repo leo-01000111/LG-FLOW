@@ -2,6 +2,7 @@
 
 #include "core/FlowGrid.hpp"
 #include "core/PlaneMesh.hpp"
+#include "io/Checkpoint.hpp"
 #include "utils/Config.hpp"
 
 #include <QMetaType>
@@ -10,6 +11,9 @@
 
 #include <atomic>
 #include <memory>
+
+/** @brief State of a run handed across threads; never modified after it is sent. */
+using CheckpointPtr = std::shared_ptr<const Checkpoint>;
 
 /** @brief Everything one run needs, copied to the solver thread. */
 struct RunRequest
@@ -28,6 +32,7 @@ struct RunRequest
     double      viscosity{0.0};  ///< Kinematic viscosity of a gas, for the Reynolds number [m²/s].
     BoundarySet boundaries{};
     double      rayleigh{0.0};  ///< Shown with the results; 0 without heat.
+    CheckpointPtr start;  ///< State to go on from; null for a new run. See lastStep() for the end.
     std::shared_ptr<std::atomic_bool> cancel;  ///< Set by the UI to stop between steps.
 };
 
@@ -82,6 +87,9 @@ signals:
     /** @brief State after initialize, then at most ~20 times a second, and at the end. */
     void snapshotReady(SnapshotPtr snapshot);
 
+    /** @brief The state at the end of a run, before finished(). Not sent if the run cannot be continued. */
+    void stateReady(int run, CheckpointPtr state);
+
     /**
      * @brief Sent once per run, after the last snapshot.
      * @param run     RunRequest::run.
@@ -94,4 +102,5 @@ signals:
 
 Q_DECLARE_METATYPE(SnapshotPtr)
 Q_DECLARE_METATYPE(PlaneMeshPtr)
+Q_DECLARE_METATYPE(CheckpointPtr)
 Q_DECLARE_METATYPE(RunOutcome)

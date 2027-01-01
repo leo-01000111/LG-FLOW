@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/BoundaryCondition.hpp"
+#include "io/Checkpoint.hpp"
 #include "mesh/MeshAdaption.hpp"
 #include "mesh/MeshTraits.hpp"
 #include "solver/BlockSystem.hpp"
@@ -99,6 +100,19 @@ public:
     /** @brief Sets the flow at the centre of every cell, to start from. After initialize(). */
     void setState(const std::function<State(const Vector&)>& at);
 
+    /** @brief The run can be stopped and continued: not on a mesh that refines itself. */
+    [[nodiscard]] bool canContinue() const { return !m_adaption; }
+    /** @brief The state of the run, for resume(). @throws std::logic_error if canContinue() is false. */
+    [[nodiscard]] Checkpoint save() const;
+    /**
+     * @brief Goes on from a saved state, as SimpleSolver::resume() does. After initialize(), on the same mesh.
+     *        With another order of the scheme the CFL number grows from its start again.
+     * @throws std::runtime_error if the state is not one of this solver and mesh.
+     */
+    void resume(const Checkpoint& checkpoint);
+    /** @brief Completed iterations of a steady run, or time steps. */
+    [[nodiscard]] int steps() const { return isTransient() ? m_steps : m_iteration; }
+
     /** @brief One iteration: a step of a steady run, or a part of a time step.
      *  @throws std::runtime_error if the solution is no longer finite. */
     void iterate();
@@ -111,7 +125,7 @@ public:
     /** @brief True for `solver.time_scheme` = bdf2. */
     [[nodiscard]] bool isTransient() const { return m_timeStep > 0.0; }
     /** @brief Time since the start [s]. */
-    [[nodiscard]] double time() const { return m_steps * m_timeStep; }
+    [[nodiscard]] double time() const { return m_startTime + m_steps * m_timeStep; }
 
     /** @brief Imbalance of the mass in the cells before the last step over that in the first ones. In
      *         time: of mass, momentum and energy, over that at the start of the time step. */
@@ -235,6 +249,7 @@ private:
     int    m_maxInner{50};
     int    m_steadyStart{0};  ///< Most steady steps before the first time step.
     int    m_steps{0};       ///< Completed time steps.
+    double m_startTime{0.0};  ///< Time at step 0 [s]. Not 0 if `solver.dt` changed in a resumed run.
     /// The wave p - rho c u that comes in through an outlet, and rho c, both of the time step before.
     struct Wave
     {

@@ -131,6 +131,7 @@ MainWindow::MainWindow(const QString& casesRoot, bool persistent, QWidget* paren
     m_worker->moveToThread(&m_thread);
     connect(&m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
     connect(m_worker, &SolverWorker::snapshotReady, this, &MainWindow::onSnapshot);
+    connect(m_worker, &SolverWorker::stateReady, this, &MainWindow::onState);
     connect(m_worker, &SolverWorker::finished, this, &MainWindow::onFinished);
     connect(m_worker, &SolverWorker::meshReady, this, &MainWindow::onMesh);
     m_thread.start();
@@ -211,6 +212,11 @@ QWidget* MainWindow::buildTopBar()
     connect(preferences, &QPushButton::clicked, this, &MainWindow::choosePreferences);
     layout->addWidget(preferences);
     layout->addSpacing(2);
+    m_continueButton = button("Continue", "Go on with the last run (F6)");
+    connect(m_continueButton, &QPushButton::clicked, this, &MainWindow::continueRun);
+    m_continueButton->setObjectName("continue");
+    m_continueButton->hide();
+    layout->addWidget(m_continueButton);
     m_runButton = button("Run", "Run (F5)");
     m_runButton->setProperty("kind", "main");
     connect(m_runButton, &QPushButton::clicked, this,
@@ -406,6 +412,7 @@ void MainWindow::buildShortcuts()
     };
     add(QKeySequence(Qt::Key_F5), [this] { startRun(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_Return), [this] { startRun(); });
+    add(QKeySequence(Qt::Key_F6), [this] { continueRun(); });
     add(QKeySequence(Qt::SHIFT | Qt::Key_F5), [this] { stopRun(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_Period), [this] { stopRun(); });
     add(QKeySequence(Qt::CTRL | Qt::Key_O), [this] { openFile(); });
@@ -674,6 +681,8 @@ void MainWindow::updateStatus()
 
     const bool stale = !running && m_snapshot && !m_runText.empty()
                        && m_document.fingerprint() != m_runText;
+    // A settled run with the same settings has nothing left to do.
+    m_continueButton->setVisible(canContinue() && problems == 0 && (stale || m_state != "Converged"));
     QString state = m_state;
     if (!running && problems > 0)
         state = QString("%1 problem%2 to fix").arg(problems).arg(problems > 1 ? "s" : "");
@@ -686,7 +695,7 @@ void MainWindow::updateStatus()
     m_residualLabel->setText(m_snapshot && m_snapshot->step > 0
                                  ? QString("Residual %1").arg(residual, 0, 'e', 1)
                                  : QString("Residual –"));
-    const qint64 seconds = (running ? m_clock.elapsed() : m_milliseconds) / 1000;
+    const qint64 seconds = (running ? m_earlier + m_clock.elapsed() : m_milliseconds) / 1000;
     m_timeLabel->setVisible(m_snapshot && m_snapshot->step > 0);
     m_timeLabel->setText(seconds < 3600
                              ? QString("Time %1:%2").arg(seconds / 60)

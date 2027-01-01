@@ -131,6 +131,26 @@ TEST(SolverWorker, Run_Cancelled_StopsBetweenSteps)
     EXPECT_LT(result.step, 100000000);
 }
 
+TEST(SolverWorker, Run_FromTheStateOfAnotherRun_EndsLikeAWholeOne)
+{
+    CheckpointPtr state;
+    SolverWorker  first;
+    QObject::connect(&first, &SolverWorker::stateReady, &first, [&](int, CheckpointPtr s) { state = std::move(s); });
+    first.run(smallCavity(4));
+    ASSERT_NE(state, nullptr);
+    RunRequest rest = smallCavity(10);
+    rest.start      = state;
+    const Result whole = runOnThread(smallCavity(10)), both = runOnThread(rest);
+    ASSERT_TRUE(both.finished);
+    EXPECT_EQ(both.step, 10);
+    EXPECT_EQ(both.snapshots.front()->step, 4);
+    const std::vector<double>& a = whole.snapshots.back()->u;
+    const std::vector<double>& b = both.snapshots.back()->u;
+    ASSERT_EQ(a.size(), b.size());
+    for (std::size_t c = 0; c < a.size(); ++c)
+        EXPECT_NEAR(a[c], b[c], 1e-10);
+}
+
 TEST(SolverWorker, Run_InvalidParameter_ReportsTheSolverError)
 {
     RunRequest request = smallCavity(10);

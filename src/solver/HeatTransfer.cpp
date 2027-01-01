@@ -351,6 +351,57 @@ void HeatTransferIn<Dim>::solve(std::span<const double> flux, std::optional<doub
 }
 
 template <int Dim>
+void HeatTransferIn<Dim>::save(Checkpoint& checkpoint) const
+{
+    const auto add = [&](const std::string& name, const Region& region) {
+        const auto values = [](const CellField<double>& field) {
+            std::vector<double> list(at(field.size()));
+            for (int c = 0; c < field.size(); ++c)
+                list[at(c)] = field[CellId{c}];
+            return list;
+        };
+        checkpoint.set(name, values(*region.temperature));
+        for (std::size_t k = 0; k < region.old.size(); ++k)
+            checkpoint.set(name + ".before." + std::to_string(k), values(region.old[k]));
+        if (!m_shared.empty())
+            checkpoint.set(name + ".faces", region.faceTemperature);
+    };
+    add("temperature", m_fluid);
+    if (m_solid)
+        add("solid", *m_solid);
+}
+
+template <int Dim>
+void HeatTransferIn<Dim>::resume(const Checkpoint& checkpoint, bool withOld)
+{
+    const auto take = [&](const std::string& name, Region& region) {
+        const auto fill = [&](const std::string& list, CellField<double>& field) {
+            const std::vector<double>& values = checkpoint.list(list, at(field.size()));
+            for (int c = 0; c < field.size(); ++c)
+                field[CellId{c}] = values[at(c)];
+        };
+        fill(name, *region.temperature);
+        region.old.clear();
+        for (int k = 0; withOld && checkpoint.has(name + ".before." + std::to_string(k)); ++k)
+        {
+            region.old.push_back(*region.temperature);
+            fill(name + ".before." + std::to_string(k), region.old.back());
+        }
+        if (!m_shared.empty() && checkpoint.has(name + ".faces"))
+        {
+            const std::vector<double>& faces = checkpoint.list(name + ".faces", region.faceTemperature.size());
+            for (std::size_t f = 0; f < faces.size(); ++f)
+                if (region.condition[f] == Condition::SHARED)  // the case gives the others
+                    region.faceTemperature[f] = faces[f];
+        }
+        *region.gradient = region.gradientOf->compute(*region.temperature, region.faceTemperature);
+    };
+    take("temperature", m_fluid);
+    if (m_solid)
+        take("solid", *m_solid);
+}
+
+template <int Dim>
 void HeatTransferIn<Dim>::storeOldState()
 {
     for (Region* r : {&m_fluid, m_solid ? &*m_solid : nullptr})

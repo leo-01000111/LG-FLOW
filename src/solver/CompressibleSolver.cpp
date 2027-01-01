@@ -7,6 +7,7 @@
 #include "utils/Parallel.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <numbers>
@@ -147,6 +148,7 @@ void CompressibleSolverIn<Dim>::initialize(const Mesh& mesh)
     m_collapsedFor = 0;
     m_iteration   = 0;
     m_steps       = 0;
+    m_startTime   = 0.0;
     m_before.clear();
     m_wave.clear();
     Vector low = Vector::Constant(1e300), high = -low;
@@ -740,6 +742,108 @@ void CompressibleSolverIn<Dim>::setState(const std::function<State(const Vector&
         m_state[c] = start(m_mesh.cell(CellId{static_cast<int>(c)}).centre);
     m_before.clear();
     m_wave.clear();
+}
+
+template <int Dim>
+Checkpoint CompressibleSolverIn<Dim>::save() const
+{
+    if (m_state.empty() || !canContinue())
+        throw std::logic_error("CompressibleSolver::save: not initialized, or the mesh refines itself");
+    Checkpoint c(Dim == 2 ? "gas 2D" : "gas 3D");
+    const int  cells = m_mesh.numCells();
+    saveMesh<Dim>(c, m_mesh);
+    c.set("state", flattened<Dim + 2>(cells, [&](int k) { return valuesOf(m_state[at(k)]); }));
+    c.set("transient", isTransient() ? 1.0 : 0.0);
+    c.set("order", m_secondOrder ? 2.0 : 1.0);
+    c.set("iteration", m_iteration);
+    c.set("cfl", m_currentCfl);
+    c.set("residual", m_residual);
+    c.set("residual.turbulence", m_turbulenceResidual);
+    c.set("residual.reference", m_firstChange);
+    if (isTransient())
+    {
+        c.set("step", m_steps);
+        c.set("step.length", m_timeStep);
+        c.set("time", time());
+        c.set("time.start", m_startTime);
+        for (std::size_t k = 0; k < m_before.size(); ++k)
+            c.set("before." + std::to_string(k),
+                  flattened<Dim + 2>(cells, [&](int n) { return m_before[k][at(n)]; }));
+        if (!m_wave.empty())
+            c.set("waves", flattened<3>(static_cast<int>(m_wave.size()), [&](int f) {
+                      const Wave& w = m_wave[at(f)];
+                      return std::array{w.incoming, w.impedance, w.sound};
+                  }));
+    }
+    saveTurbulence<Dim>(c, m_config, m_turbulence.get());
+    return c;
+}
+
+template <int Dim>
+void CompressibleSolverIn<Dim>::resume(const Checkpoint& c)
+{
+    require(!m_state.empty(), "initialize() must be called before resume()");
+    if (!canContinue())
+        throw std::runtime_error("a run on a mesh that refines itself (mesh.adapt) cannot be continued");
+    if (c.kind() != (Dim == 2 ? "gas 2D" : "gas 3D"))
+        throw std::runtime_error("the stopped run was of another kind, so it cannot go on. Start it again");
+    requireSameMesh<Dim>(c, m_mesh);
+    const int                  cells  = m_mesh.numCells();
+    const std::vector<double>& values = c.list("state", at(cells * (Dim + 2)));
+    for (int k = 0; k < cells; ++k)
+    {
+        const Values v = unflattened<Values>(values, k);
+        m_state[at(k)] = State{v[0], v.template segment<Dim>(1), v[Dim + 1]};
+    }
+    const bool sameScheme = (c.number("transient") > 0.5) == isTransient();
+    const bool sameStep   = sameScheme && isTransient()
+                          && std::abs(c.number("step.length") - m_timeStep) <= 1e-12 * m_timeStep;
+    m_iteration          = sameScheme ? c.count("iteration") : 0;
+    m_residual           = sameScheme ? c.number("residual") : 1.0;
+    m_turbulenceResidual = c.number("residual.turbulence");
+    m_firstChange        = sameScheme ? c.number("residual.reference") : 0.0;
+    if (sameScheme && (c.number("order") > 1.5) == m_secondOrder)
+        m_currentCfl = std::min(c.number("cfl"), m_cfl);
+    m_steps     = 0;
+    m_startTime = 0.0;
+    m_before.clear();
+    m_wave.clear();
+    if (sameScheme && isTransient())
+    {
+        m_steps     = c.count("step");
+        m_startTime = sameStep ? c.number("time.start") : c.number("time") - m_steps * m_timeStep;
+    }
+    for (int k = 0; sameStep && c.has("before." + std::to_string(k)); ++k)
+    {
+        const std::vector<double>& before = c.list("before." + std::to_string(k), at(cells * (Dim + 2)));
+        m_before.emplace_back(at(cells));
+        for (int n = 0; n < cells; ++n)
+            m_before.back()[at(n)] = unflattened<Conserved>(before, n);
+    }
+    resumeTurbulence<Dim>(c, m_config, m_turbulence.get(), sameStep);
+    computeGradients();
+    if (isTransient() && m_steps > 0)
+    {
+        bool complete = c.has("waves");
+        if (complete)
+        {
+            const std::vector<double>& waves = c.list("waves", 3 * m_side.size());
+            m_wave.resize(m_side.size());
+            for (std::size_t f = 0; f < m_wave.size(); ++f)
+            {
+                m_wave[f] = {waves[3 * f], waves[3 * f + 1], waves[3 * f + 2]};
+                complete  = complete && (!m_side[f].letsSoundOut || m_wave[f].sound > 0.0);
+            }
+        }
+        // The case may let sound out at other sides by now.
+        if (!complete)
+        {
+            m_wave.clear();
+            storeWaves();
+        }
+    }
+    Logger::get().info("The run goes on from " + (isTransient() ? "time step " : std::string("step "))
+                       + std::to_string(steps()));
 }
 
 template <int Dim>

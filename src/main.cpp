@@ -1,3 +1,5 @@
+#include "io/Checkpoint.hpp"
+#include "io/RunFiles.hpp"
 #include "io/VTKWriter.hpp"
 #include "solver/CompressibleSolver.hpp"
 #include "solver/NavierStokesSolver.hpp"
@@ -11,6 +13,7 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -68,11 +71,21 @@ void reportFlow(const UnstructuredNavierStokesSolver& solver, const Config& conf
                                        -*torque * config.get<double>("rotor.speed")));
 }
 
+/** @brief Takes the state of the stopped run from `output.dir`. */
+template <typename Solver>
+void goOn(Solver& solver, const Config& config)
+{
+    solver.resume(Checkpoint::read(std::filesystem::path(config.get<std::string>("output.dir", "output"))
+                                   / RESTART_FILE));
+}
+
 /** @brief Runs a case with a mesh file, a shape in the domain or heat. */
-void runUnstructured(const Config& config)
+void runUnstructured(const Config& config, bool resume)
 {
     UnstructuredNavierStokesSolver solver(config);
     solver.initialize();
+    if (resume)
+        goOn(solver, config);
     solver.run(config.get<int>("solver.max_iter", 1000));
 
     const std::string   outDir = config.get<std::string>("output.dir", "output");
@@ -127,15 +140,15 @@ double writeGas(const CompressibleSolverIn<Dim>& solver, const std::string& file
 /** @brief Follows the flow of a gas in time, `solver.max_iter` steps. Writes the forces and the mass
  *         flows of every step, and the fields of every `output.vtk_interval`-th. */
 template <int Dim>
-void runGasInTime(CompressibleSolverIn<Dim>& solver, const Config& config, const std::string& outDir)
+void runGasInTime(CompressibleSolverIn<Dim>& solver, const Config& config, const std::string& outDir, bool resume,
+                  Autosave& autosave)
 {
     constexpr int REPORT = 100;
+    const int     done   = solver.steps();
     const auto    open   = [&](const std::string& name, const std::string& header) {
-        std::ofstream file(outDir + "/" + name);
-        if (!file)
-            throw std::runtime_error("cannot write to '" + outDir + "'");
-        file << header << '\n';
-        return file;
+        // Half a step more, as the first number is rounded.
+        const double now = name == "history.csv" ? done + 0.5 : solver.time() + 0.5 * config.get<double>("solver.dt", 0.01);
+        return openTable(outDir + "/" + name, header, resume ? std::optional(now) : std::nullopt);
     };
     const bool    whole   = Dim == 3 || config.get<std::string>("mesh.axis", "none") != "none";
     std::ofstream history = open("history.csv", "step,time_s,iterations,residual");
@@ -144,12 +157,13 @@ void runGasInTime(CompressibleSolverIn<Dim>& solver, const Config& config, const
                                                           : "time_s,wall,fx_n_per_m,fy_n_per_m");
     std::ofstream flows   = open("flow_history.csv", whole ? "time_s,side,out_kg_per_s"
                                                           : "time_s,side,out_kg_per_s_m");
-    const int     steps = config.get<int>("solver.max_iter", 1000);
+    const int     limit = config.get<int>("solver.max_iter", 1000);
+    const int     steps = resume ? lastStep(done, limit) : limit;
     const int     every = config.get<int>("output.vtk_interval", 100);
     if (every <= 0)
         throw std::invalid_argument("output.vtk_interval must be > 0");
     int unfinished = 0;
-    int k = 1;
+    int k = done + 1;
     for (; k <= steps && !Interrupt::requested(); ++k)
     {
         const int iterations = solver.advance();
@@ -169,13 +183,14 @@ void runGasInTime(CompressibleSolverIn<Dim>& solver, const Config& config, const
             writeGas(solver, outDir + "/iter_" + std::to_string(k) + ".vtk");
         if (k % REPORT == 0)
             Logger::get().info(std::format("step {}: {:.6g} s, {} iterations", k, solver.time(), iterations));
+        autosave.step(solver, history, forces, flows);
     }
     if (Interrupt::requested())
         Logger::get().warn(std::format("Stopped with Ctrl+C after step {}", k - 1));
     if (unfinished > 0)
         Logger::get().warn(std::format("{} of {} time steps stopped at solver.max_inner before converging. Try a "
                                        "smaller solver.dt",
-                                       unfinished, k - 1));
+                                       unfinished, k - 1 - done));
 }
 
 /** @brief Replaces unfinished.vtk by the flow so far. A kill during the writing leaves the last one. */
@@ -189,27 +204,31 @@ void writeUnfinished(const CompressibleSolverIn<Dim>& solver, const std::filesys
 
 /** @brief Runs a case of compressible flow, `solver.compressible` = true. */
 template <int Dim>
-void runCompressible(const Config& config)
+void runCompressible(const Config& config, bool resume)
 {
     constexpr int             REPORT = 100;
     Logger&                   log    = Logger::get();
     CompressibleSolverIn<Dim> solver(config);
     solver.initialize();
+    if (resume)
+        goOn(solver, config);
 
     const std::string outDir = config.get<std::string>("output.dir", "output");
     std::filesystem::create_directories(outDir);
+    Autosave autosave(config);
+    if (!resume)
+        autosave.clear();
     // The result of an earlier run must not pass for one of this run if it fails.
     std::filesystem::remove(outDir + "/result.vtk");
     std::filesystem::remove(outDir + "/unfinished.vtk");
     if (solver.isTransient())
-        runGasInTime(solver, config, outDir);
+        runGasInTime(solver, config, outDir, resume, autosave);
     else
     {
-        std::ofstream history(outDir + "/history.csv");
-        if (!history)
-            throw std::runtime_error("cannot write to '" + outDir + "'");
-        history << "iter,mass_residual\n";
-        const int maxIter = config.get<int>("solver.max_iter", 1000);
+        const int     limit   = config.get<int>("solver.max_iter", 1000);
+        const int     maxIter = resume ? lastStep(solver.steps(), limit) : limit;
+        std::ofstream history = openTable(outDir + "/history.csv", "iter,mass_residual",
+                                          resume ? std::optional(solver.steps() + 0.5) : std::nullopt);
         const int every   = config.get<int>("output.vtk_interval", 100);
         if (every <= 0)
             throw std::invalid_argument("output.vtk_interval must be > 0");
@@ -221,14 +240,16 @@ void runCompressible(const Config& config)
                 log.info(std::format("step {}: residual {:.3e}", solver.iteration(), solver.residual()));
             if (solver.iteration() % every == 0)
                 writeUnfinished(solver, outDir);
+            autosave.step(solver, history);
         }
         if (solver.isConverged())
             log.info(std::format("Converged after {} steps", solver.iteration()));
         else if (Interrupt::requested())
             log.warn(std::format("Stopped with Ctrl+C after step {}", solver.iteration()));
         else
-            log.warn(std::format("Stopped at solver.max_iter = {} before converging", maxIter));
+            log.warn(std::format("Stopped after {} steps, solver.max_iter, before converging", maxIter));
     }
+    autosave.finish(solver);
 
     const auto&  mesh    = solver.mesh();
     const double fastest = writeGas(solver, outDir + "/result.vtk");
@@ -258,10 +279,12 @@ void runCompressible(const Config& config)
 }
 
 /** @brief Runs a 3D case, `mesh.dimensions` = 3. */
-void runVolume(const Config& config)
+void runVolume(const Config& config, bool resume)
 {
     VolumeNavierStokesSolver solver(config);
     solver.initialize();
+    if (resume)
+        goOn(solver, config);
     solver.run(config.get<int>("solver.max_iter", 1000));
 
     const std::string outDir = config.get<std::string>("output.dir", "output");
@@ -291,6 +314,7 @@ int exitCode() { return Interrupt::requested() ? 130 : 0; }
  * @brief Entry point for the LG-Flow solver.
  *
  * Usage: lgflow <config-file>
+ *        lgflow --continue <config-file>    go on from restart.lgf in output.dir
  *        lgflow --check    self-test; exit code = number of failed checks
  *        lgflow --help
  *
@@ -302,14 +326,20 @@ int main(int argc, char* argv[])
     Logger& log = Logger::get();
     log.info("LG-Flow");
 
-    const std::string usage = "Usage: lgflow <config-file> | --check | --help";
+    const std::string usage = "Usage: lgflow [--continue] <config-file> | --check | --help";
     if (argc < 2)
     {
         log.error(usage);
         return 1;
     }
 
-    const std::string configPath = argv[1];
+    const bool resume = std::string(argv[1]) == "--continue";
+    if (resume && argc < 3)
+    {
+        log.error("--continue needs the case file of the stopped run. " + usage);
+        return 1;
+    }
+    const std::string configPath = argv[resume ? 2 : 1];
 
     if (configPath == "--help")
     {
@@ -361,28 +391,30 @@ int main(int argc, char* argv[])
 
         if (CompressibleSolver::isNeeded(config))
         {
-            runCompressible<2>(config);
+            runCompressible<2>(config, resume);
             return exitCode();
         }
         if (VolumeCompressibleSolver::isNeeded(config))
         {
-            runCompressible<3>(config);
+            runCompressible<3>(config, resume);
             return exitCode();
         }
         if (VolumeNavierStokesSolver::isNeeded(config))
         {
-            runVolume(config);
+            runVolume(config, resume);
             return exitCode();
         }
         if (UnstructuredNavierStokesSolver::isNeeded(config))
         {
-            runUnstructured(config);
+            runUnstructured(config, resume);
             return exitCode();
         }
 
         // Construct and initialise solver
         NavierStokesSolver solver(config);
         solver.initialize();
+        if (resume)
+            goOn(solver, config);
 
         // Run SIMPLE loop
         const int maxIter = config.get<int>("solver.max_iter", 1000);

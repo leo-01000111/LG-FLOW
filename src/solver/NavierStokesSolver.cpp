@@ -1,16 +1,19 @@
 #include "solver/NavierStokesSolver.hpp"
 
+#include "io/RunFiles.hpp"
 #include "solver/Discretization.hpp"
 #include "solver/Turbulence.hpp"
 #include "utils/Interrupt.hpp"
 #include "utils/Logger.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -84,7 +87,7 @@ BoundaryCondition buildBoundaryConditions(const Config& config)
 
 // ── NavierStokesSolver ────────────────────────────────────────────────────────
 
-NavierStokesSolver::NavierStokesSolver(const Config& config)
+NavierStokesSolver::NavierStokesSolver(const Config& config) : m_config(config)
 {
     // Read mesh and solver parameters from config with safe defaults,
     // so that a default-constructed (empty) Config is still valid for testing.
@@ -216,6 +219,7 @@ void NavierStokesSolver::initialize()
     m_contResidual    = 1.0;
     m_contReference   = 0.0;
     m_stepCount       = 0;
+    m_resumed         = false;
     m_pressureResidual = 0.0;
 
 
@@ -236,6 +240,53 @@ void NavierStokesSolver::setMomentumSource(const Field<Eigen::Vector2d>& source)
 {
     checkInitialized("setMomentumSource");
     m_momentumSolver->setMomentumSource(source);
+}
+
+Checkpoint NavierStokesSolver::save() const
+{
+    checkInitialized("save");
+    Checkpoint c("box");
+    const int  cells = m_mesh.numCells();
+    c.set("mesh", {static_cast<double>(m_cfgNx), static_cast<double>(m_cfgNy), m_cfgLx, m_cfgLy});
+    std::vector<double> pressure(static_cast<std::size_t>(cells));
+    for (int k = 0; k < cells; ++k)
+        pressure[static_cast<std::size_t>(k)] = (*m_pressure)[k];
+    c.set("pressure", std::move(pressure));
+    c.set("velocity", flattened<2>(cells, [&](int k) { return (*m_velocity)[k]; }));
+    c.set("step", m_stepCount);
+    c.set("residual.velocity", m_velResidual);
+    c.set("residual.mass", m_contResidual);
+    c.set("residual.mass.reference", m_contReference);
+    c.set("residual.pressure", m_pressureResidual);
+    return c;
+}
+
+void NavierStokesSolver::resume(const Checkpoint& c)
+{
+    checkInitialized("resume");
+    if (c.kind() != "box")
+        throw std::runtime_error("the stopped run was of another kind, so it cannot go on. Start it again");
+    const std::vector<double>& mesh = c.list("mesh", 4);
+    const std::array<double, 4> mine{static_cast<double>(m_cfgNx), static_cast<double>(m_cfgNy), m_cfgLx, m_cfgLy};
+    for (std::size_t k = 0; k < mine.size(); ++k)
+        if (std::abs(mesh[k] - mine[k]) > 1e-9 * mine[k])
+            throw std::runtime_error("the mesh of the case is not the one of the stopped run, so it cannot go on. "
+                                     "Start it again");
+    const int                  cells    = m_mesh.numCells();
+    const std::vector<double>& pressure = c.list("pressure", static_cast<std::size_t>(cells));
+    const std::vector<double>& velocity = c.list("velocity", 2 * static_cast<std::size_t>(cells));
+    for (int k = 0; k < cells; ++k)
+    {
+        (*m_pressure)[k] = pressure[static_cast<std::size_t>(k)];
+        (*m_velocity)[k] = unflattened<Eigen::Vector2d>(velocity, k);
+    }
+    m_stepCount        = c.count("step");
+    m_velResidual      = c.number("residual.velocity");
+    m_contResidual     = c.number("residual.mass");
+    m_contReference    = c.number("residual.mass.reference");
+    m_pressureResidual = c.number("residual.pressure");
+    m_resumed          = true;
+    Logger::get().info("The run goes on from iteration " + std::to_string(m_stepCount));
 }
 
 void NavierStokesSolver::step(double dt)
@@ -375,19 +426,20 @@ void NavierStokesSolver::run(int maxIter)
     fs::create_directories(m_outputDir);
 
     const std::string histPath = m_outputDir + "/history.csv";
-    std::ofstream histFile(histPath);
-    if (!histFile.is_open())
-        throw std::runtime_error(
-            "NavierStokesSolver::run: cannot open history file: " + histPath);
-
-    histFile << "iter,vel_residual,cont_residual,pressure_residual\n";
+    Autosave autosave(m_config);
+    if (!m_resumed)
+        autosave.clear();
+    const int     done     = m_resumed ? m_stepCount : 0;
+    const int     last     = m_resumed ? lastStep(done, maxIter) : maxIter;
+    std::ofstream histFile = openTable(histPath, "iter,vel_residual,cont_residual,pressure_residual",
+                                       m_resumed ? std::optional(done + 0.5) : std::nullopt);
     histFile << std::scientific << std::setprecision(8);
 
     Logger::get().info(
         "NavierStokesSolver::run() - maxIter=" + std::to_string(maxIter)
         + " outputDir=" + m_outputDir);
 
-    for (int iter = 0; iter < maxIter; ++iter)
+    for (int iter = done; iter < last; ++iter)
     {
         step(m_dt);
 
@@ -421,6 +473,8 @@ void NavierStokesSolver::run(int maxIter)
                               m_pressure.value(), m_velocity.value());
         }
 
+        autosave.step(*this, histFile);
+
         // Convergence: velocity residual drives the check; the continuity
         // residual (div_RC of u*) is logged for diagnostics. With boundary-face
         // fluxes it converges for open-boundary flows too (the former ~0.15
@@ -431,18 +485,21 @@ void NavierStokesSolver::run(int maxIter)
                 "Converged at iteration " + std::to_string(iter + 1)
                 + " (vel=" + std::to_string(m_velResidual)
                 + " cont=" + std::to_string(m_contResidual) + ")");
+            autosave.finish(*this);
             return;
         }
         if (Interrupt::requested())
         {
             Logger::get().warn("Stopped with Ctrl+C after iteration " + std::to_string(iter + 1));
+            autosave.finish(*this);
             return;
         }
     }
+    autosave.finish(*this);
 
     if (maxIter > 0)
         Logger::get().warn(
-            "run() reached maxIter=" + std::to_string(maxIter)
+            "run() reached maxIter=" + std::to_string(last)
             + " without convergence");
 }
 

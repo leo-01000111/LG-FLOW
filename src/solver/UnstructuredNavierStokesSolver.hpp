@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/BoundaryCondition.hpp"
+#include "io/Checkpoint.hpp"
 #include "io/VTKWriter.hpp"
 #include "mesh/MeshAdaption.hpp"
 #include "mesh/MeshTraits.hpp"
@@ -135,6 +136,24 @@ public:
      */
     void setTemperature(const CellField<double>& temperature);
 
+    /** @brief The run can be stopped and continued: not on a mesh that refines itself. */
+    [[nodiscard]] bool canContinue() const { return !m_adaption; }
+    /**
+     * @brief The state of the run, for resume().
+     * @throws std::logic_error before initialize(), or if canContinue() is false.
+     */
+    [[nodiscard]] Checkpoint save() const;
+    /**
+     * @brief Goes on from a saved state. After initialize(), on the same mesh.
+     *
+     * Settings may have changed in between. A steady run can go on in time, and the other way round; the steps
+     * count from 0 then. With another `solver.dt` the first time step is of first order, as in a new run.
+     * @throws std::runtime_error if the state is not one of this solver and mesh.
+     */
+    void resume(const Checkpoint& checkpoint);
+    /** @brief Completed iterations of a steady run, or time steps. */
+    [[nodiscard]] int steps() const { return isTransient() ? m_timeStep : m_iteration; }
+
     /** @brief One SIMPLE iteration; within a time step when the scheme is bdf2. */
     void iterate();
 
@@ -149,8 +168,9 @@ public:
      * @brief Steady: iterates to convergence. bdf2: takes time steps.
      *
      * Writes history.csv and .vtk snapshots to `output.dir`; a bdf2 run also writes the wall
-     * forces of every time step to forces_history.csv.
-     * @param maxIter Largest number of iterations, or number of time steps.
+     * forces of every time step to forces_history.csv. Saves the state now and then, see Autosave. After
+     * resume() the files go on where they ended.
+     * @param maxIter Largest number of iterations, or number of time steps. See lastStep() for a resumed run.
      */
     void run(int maxIter);
 
@@ -282,6 +302,8 @@ private:
     bool   m_initialized{false};
     int    m_iteration{0};     ///< Since initialize() or the start of the time step.
     int    m_timeStep{0};      ///< Completed time steps.
+    double m_startTime{0.0};   ///< Time at step 0 [s]. Not 0 if `solver.dt` changed in a resumed run.
+    bool   m_resumed{false};
     double m_velResidual{1.0};
     double m_contResidual{1.0};
     double m_contReference{0.0};

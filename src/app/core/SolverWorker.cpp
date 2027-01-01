@@ -3,8 +3,10 @@
 #include "core/LogTap.hpp"
 
 #include "core/ShapeRaster.hpp"
+#include "io/RunFiles.hpp"
 #include "mesh/DrawingMesher.hpp"
 #include "mesh/ShapeMesher.hpp"
+#include "utils/Logger.hpp"
 #include "sketch/Sketch.hpp"
 #include "solver/NavierStokesSolver.hpp"
 #include "solver/CompressibleSolver.hpp"
@@ -35,17 +37,24 @@ QString explain(const std::string& what, int step)
 }
 
 /**
- * Steps a solver to the end of the run and sends snapshots.
+ * Steps a solver to the end of the run and sends snapshots, from the state in the request if it has one.
  * @param step       Counts the steps, also for the caller if a step throws.
  * @param fillFields Writes the size, the fields and the wall forces into a snapshot.
  * @param advance    Takes one step and returns the three residuals.
  * @param finished   Whether the run has converged.
  */
 template <typename Solver, typename Fill, typename Advance, typename Finished>
-void runLoop(SolverWorker& worker, const RunRequest& request, const Solver& solver, int& step,
+void runLoop(SolverWorker& worker, const RunRequest& request, Solver& solver, int& step,
              LogTap& log, const Fill& fillFields, const Advance& advance,
              const Finished& finished)
 {
+    int last = request.maxIterations;
+    if (request.start)
+    {
+        solver.resume(*request.start);
+        step = solver.steps();
+        last = lastStep(step, request.maxIterations);
+    }
     StreamFunction stream;
     const double nu = request.config.get<double>("solver.nu", 0.01);
     std::vector<std::array<double, 3>> residuals;
@@ -92,7 +101,7 @@ void runLoop(SolverWorker& worker, const RunRequest& request, const Solver& solv
     sendTimed();
 
     RunOutcome outcome = RunOutcome::STEP_LIMIT;
-    while (step < request.maxIterations)
+    while (step < last)
     {
         if (request.cancel && request.cancel->load())
         {
@@ -109,10 +118,19 @@ void runLoop(SolverWorker& worker, const RunRequest& request, const Solver& solv
         }
         const bool due = request.snapshotSteps > 0 ? step % request.snapshotSteps == 0
                                                    : sinceSnapshot.elapsed() >= interval;
-        if (due && step < request.maxIterations)
+        if (due && step < last)
             sendTimed();
     }
     send();
+    if (solver.canContinue())
+        try
+        {
+            emit worker.stateReady(request.run, std::make_shared<const Checkpoint>(solver.save()));
+        }
+        catch (const std::bad_alloc&)
+        {
+            Logger::get().warn("There is not enough memory to keep the state, so the run cannot be continued");
+        }
     emit worker.finished(request.run, outcome, step, {});
 }
 }  // namespace
@@ -121,6 +139,7 @@ SolverWorker::SolverWorker(QObject* parent) : QObject(parent)
 {
     qRegisterMetaType<PlaneMeshPtr>();
     qRegisterMetaType<SnapshotPtr>("SnapshotPtr");
+    qRegisterMetaType<CheckpointPtr>("CheckpointPtr");
     qRegisterMetaType<RunOutcome>("RunOutcome");
     LogTap::install();  // on the creating thread, before this one starts
 }

@@ -6,6 +6,12 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.12.1.
 
 ## [Unreleased]
 
+### Added
+
+- `lgflow --continue case.cfg` goes on with a run that was stopped or had too few steps. Its state is saved every 10
+  minutes (`output.restart_minutes`) and at the end, in `restart.lgf`.
+- The app has a Continue button (F6) for the last run, also after a change of settings on the same mesh.
+
 ## [0.12.1] - 2027-01-01
 
 ### Added

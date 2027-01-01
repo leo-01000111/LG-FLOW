@@ -118,6 +118,8 @@ std::vector<SearchEntry> MainWindow::searchEntries()
         command("Stop the run", [this] { stopRun(); });
     else
         command("Run the case", [this] { startRun(); }, "solve start");
+    if (canContinue())
+        command("Continue the run", [this] { continueRun(); }, "resume restart go on more steps");
     command("Undo the last change", [this] { undo(); });
     command("Redo the change", [this] { redo(); });
     if (!m_document.is3D())

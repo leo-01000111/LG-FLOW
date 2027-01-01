@@ -12,6 +12,7 @@ struct ConsoleRequest
         SET,    ///< key and value
         SHOW,   ///< key
         RUN,
+        CONTINUE,
         STOP,
         UNDO,
         REDO,

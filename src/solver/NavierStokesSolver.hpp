@@ -3,6 +3,7 @@
 #include "core/BoundaryCondition.hpp"
 #include "core/Field.hpp"
 #include "core/Mesh.hpp"
+#include "io/Checkpoint.hpp"
 #include "io/VTKWriter.hpp"
 #include "solver/MomentumSolver.hpp"
 #include "solver/PressureSolver.hpp"
@@ -96,6 +97,22 @@ public:
      */
     void setMomentumSource(const Field<Eigen::Vector2d>& source);
 
+    /** @brief Always true; the other solvers have cases they cannot continue. */
+    [[nodiscard]] bool canContinue() const { return true; }
+
+    /** @brief The state of the run, for resume(). @throws std::logic_error before initialize(). */
+    [[nodiscard]] Checkpoint save() const;
+
+    /**
+     * @brief Goes on from a saved state, after initialize(). Settings may have changed in between, apart from
+     *        the mesh.
+     * @throws std::runtime_error if the state is not one of this solver and mesh.
+     */
+    void resume(const Checkpoint& checkpoint);
+
+    /** @brief Steps since initialize(), with those before a resume(). */
+    [[nodiscard]] int steps() const { return m_stepCount; }
+
     /**
      * @brief Advances the solution by one SIMPLE iteration.
      *
@@ -119,7 +136,9 @@ public:
      * Writes history.csv in output.dir with one row per iteration.
      * Writes VTK snapshots every output.vtk_interval iterations.
      *
-     * @param maxIter Maximum number of SIMPLE iterations.
+     * Saves the state now and then, see Autosave. After resume() the files go on where they ended.
+     *
+     * @param maxIter Maximum number of SIMPLE iterations. See lastStep() for a resumed run.
      * @throws std::logic_error   if called before initialize().
      * @throws std::runtime_error if history.csv cannot be created.
      */
@@ -225,6 +244,8 @@ private:
     double m_contResidual{1.0};     ///< Relative continuity residual R_k / R_0
     double m_contReference{0.0};    ///< R_0: max ||∇·u*||_2 over the first reference steps
     int    m_stepCount{0};          ///< SIMPLE steps since initialize()
+    bool   m_resumed{false};
+    Config m_config;                ///< Kept for the restart file.
 
     /// Steps over which R_0 is taken as the maximum raw continuity residual.
     /// The first step from rest is often unrepresentative (ANSYS Fluent uses

@@ -275,8 +275,8 @@ once, see `HISTORY.md`. These are the larger ones, in order.
 
 - [x] **A limiter constant for every mesh.** `#limiter-constant` K is 30 away from shocks and falls to 5 at them. 31 of
       32 separated nozzles, 8 of 8 spheres and 30 of 30 cylinders settle; with 10 everywhere it was 23 nozzles. **S**
-- [ ] **Continue a run.** `#restart` Save the state of a run now and then and go on from it, in `lgflow` and with a
-      Continue button in the app. A long 3D run starts from zero today. **L**
+- [x] **Continue a run.** `#restart` `lgflow --continue` and a Continue button in the app. Left out: a mesh that refines
+      itself, and keeping the state when the app closes. **L**
 - [ ] **Compressible flow on all cores.** `#gas-threads` Assembly and ILU run on one core: 8 threads give 1.25 times
       the speed. **M**
 - [ ] **Try it on people.** `#first-users` *Needs Leon.* Three people outside do one tutorial while somebody watches, and
