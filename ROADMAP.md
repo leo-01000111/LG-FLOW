@@ -277,8 +277,8 @@ once, see `HISTORY.md`. These are the larger ones, in order.
       32 separated nozzles, 8 of 8 spheres and 30 of 30 cylinders settle; with 10 everywhere it was 23 nozzles. **S**
 - [x] **Continue a run.** `#restart` `lgflow --continue` and a Continue button in the app. Left out: a mesh that refines
       itself, and keeping the state when the app closes. **L**
-- [ ] **Compressible flow on all cores.** `#gas-threads` Assembly and ILU run on one core: 8 threads give 1.25 times
-      the speed. **M**
+- [x] **Compressible flow on all cores.** `#gas-threads` 8 threads give 3 to 4 times the speed of one. The turbulence
+      equations gain less. **M**
 - [ ] **Try it on people.** `#first-users` *Needs Leon.* Three people outside do one tutorial while somebody watches, and
       a lecturer sees it. **S**
 - [ ] **Keep the frames of a run in time.** `#app-frames` The app keeps only the last one. **L**

@@ -1,5 +1,6 @@
 #include "solver/BlockSystem.hpp"
 
+#include "solver/BlockAlgebra.hpp"
 #include "utils/Parallel.hpp"
 
 #include <algorithm>
@@ -9,15 +10,21 @@
 
 namespace
 {
+/// Rows that are factorised together: 16 blocks, for the threads to share, unless they get very short or long.
+/// Short blocks slow the convergence. Depends on the mesh alone, so that the threads do not change the result.
+int rowsPerBlock(std::size_t rows) { return std::clamp(static_cast<int>(rows / 16) + 1, 512, 8192); }
+
 std::size_t at(int i) { return static_cast<std::size_t>(i); }
 
 template <typename Unknown>
 double dot(const std::vector<Unknown>& a, const std::vector<Unknown>& b)
 {
-    double sum = 0.0;
-    for (std::size_t i = 0; i < a.size(); ++i)
-        sum += a[i].dot(b[i]);
-    return sum;
+    return BlockAlgebra::sumOver<1>(static_cast<int>(a.size()), [&](int first, int last) {
+        double sum = 0.0;
+        for (int i = first; i < last; ++i)
+            sum += a[at(i)].dot(b[at(i)]);
+        return std::array{sum};
+    })[0];
 }
 
 /// Numbers the cells from one end to the other, each after the cells it touches (Cuthill-McKee).
@@ -112,14 +119,15 @@ auto BlockSystemIn<Size>::ofOwner(int face) -> Block& { return m_value[at(m_lowe
 template <int Size>
 void BlockSystemIn<Size>::factorise()
 {
-    m_factor       = m_value;
-    const int rows = static_cast<int>(m_diagonal.size());
-    for (int r = 0; r < rows; ++r)
-    {
+    m_factor.resize(m_value.size());
+    const auto factoriseRow = [&](int r, int first) {
         const int end = m_start[at(r) + 1];
+        std::copy(m_value.begin() + m_start[at(r)], m_value.begin() + end, m_factor.begin() + m_start[at(r)]);
         for (int k = m_start[at(r)]; k < m_diagonal[at(r)]; ++k)
         {
             const int   pivot = m_column[at(k)];
+            if (pivot < first)
+                continue;
             const Block share = m_factor[at(k)] * m_factor[at(m_diagonal[at(pivot)])];
             m_factor[at(k)]   = share;
             // Both rows are sorted, so one pass finds the blocks they share.
@@ -134,27 +142,33 @@ void BlockSystemIn<Size>::factorise()
         }
         const Block inverse = m_factor[at(m_diagonal[at(r)])].inverse();
         m_factor[at(m_diagonal[at(r)])] = inverse;
-    }
+    };
+    BlockAlgebra::forBlocks(static_cast<int>(m_diagonal.size()), [&](int first, int last) {
+        for (int r = first; r < last; ++r)
+            factoriseRow(r, first);
+    }, rowsPerBlock(m_diagonal.size()));
 }
 
 template <int Size>
 void BlockSystemIn<Size>::precondition(std::span<const Unknown> in, std::vector<Unknown>& out) const
 {
-    const int rows = static_cast<int>(m_diagonal.size());
-    for (int r = 0; r < rows; ++r)
-    {
-        Unknown sum = in[at(r)];
-        for (int k = m_start[at(r)]; k < m_diagonal[at(r)]; ++k)
-            sum -= m_factor[at(k)] * out[at(m_column[at(k)])];
-        out[at(r)] = sum;
-    }
-    for (int r = rows - 1; r >= 0; --r)
-    {
-        Unknown sum = out[at(r)];
-        for (int k = m_diagonal[at(r)] + 1; k < m_start[at(r) + 1]; ++k)
-            sum -= m_factor[at(k)] * out[at(m_column[at(k)])];
-        out[at(r)] = m_factor[at(m_diagonal[at(r)])] * sum;
-    }
+    BlockAlgebra::forBlocks(static_cast<int>(m_diagonal.size()), [&](int from, int to) {
+        for (int r = from; r < to; ++r)
+        {
+            Unknown sum = in[at(r)];
+            for (int k = m_start[at(r)]; k < m_diagonal[at(r)]; ++k)
+                if (const int column = m_column[at(k)]; column >= from)
+                    sum -= m_factor[at(k)] * out[at(column)];
+            out[at(r)] = sum;
+        }
+        for (int r = to - 1; r >= from; --r)
+        {
+            Unknown sum = out[at(r)];
+            for (int k = m_diagonal[at(r)] + 1; k < m_start[at(r) + 1] && m_column[at(k)] < to; ++k)
+                sum -= m_factor[at(k)] * out[at(m_column[at(k)])];
+            out[at(r)] = m_factor[at(m_diagonal[at(r)])] * sum;
+        }
+    }, rowsPerBlock(m_diagonal.size()));
 }
 
 template <int Size>
@@ -181,6 +195,12 @@ auto BlockSystemIn<Size>::solve(std::span<const Unknown> rhs, double reduction, 
                          t = p, pHat = p, sHat = p;
     for (std::size_t c = 0; c < size; ++c)
         r[at(m_row[c])] = rhs[c];
+    const auto each = [&](const auto& change) {
+        Parallel::forRange(static_cast<int>(size), [&](int first, int last) {
+            for (int i = first; i < last; ++i)
+                change(at(i));
+        });
+    };
     const std::vector<Unknown> shadow = r;
     const double target = reduction * std::sqrt(dot(r, r));
     double       rho = 1.0, alpha = 1.0, omega = 1.0;
@@ -189,24 +209,21 @@ auto BlockSystemIn<Size>::solve(std::span<const Unknown> rhs, double reduction, 
         const double next = dot(shadow, r);
         const double beta = next / rho * (alpha / omega);
         rho               = next;
-        for (std::size_t i = 0; i < size; ++i)
-            p[i] = r[i] + beta * (p[i] - omega * v[i]);
+        each([&](std::size_t i) { p[i] = r[i] + beta * (p[i] - omega * v[i]); });
         precondition(p, pHat);
         multiply(pHat, v);
         alpha = rho / dot(shadow, v);
         if (!std::isfinite(alpha))
             break;
-        for (std::size_t i = 0; i < size; ++i)
-            s[i] = r[i] - alpha * v[i];
+        each([&](std::size_t i) { s[i] = r[i] - alpha * v[i]; });
         precondition(s, sHat);
         multiply(sHat, t);
         const double length = dot(t, t);
         omega               = length > 0.0 ? dot(t, s) / length : 0.0;
-        for (std::size_t i = 0; i < size; ++i)
-        {
+        each([&](std::size_t i) {
             x[i] += alpha * pHat[i] + omega * sHat[i];
             r[i] = s[i] - omega * t[i];
-        }
+        });
         if (!(std::abs(omega) > 0.0) || !(std::abs(rho) > 0.0))
             break;
     }

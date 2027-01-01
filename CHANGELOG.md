@@ -12,6 +12,10 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.12.1.
   minutes (`output.restart_minutes`) and at the end, in `restart.lgf`.
 - The app has a Continue button (F6) for the last run, also after a change of settings on the same mesh.
 
+### Changed
+
+- Compressible flow uses all cores for its matrix too. With 8 threads a run takes about half the time it did, or less.
+
 ## [0.12.1] - 2027-01-01
 
 ### Added

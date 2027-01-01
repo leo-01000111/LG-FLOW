@@ -11,7 +11,9 @@
  *        that share a face.
  *
  * Solved by BiCGSTAB with an incomplete block factorisation without fill (ILU(0)). The cells are
- * renumbered from front to back, which makes the factorisation a good one in thin cells at walls.
+ * renumbered from front to back, which makes the factorisation a good one in thin cells at walls. Blocks of
+ * successive rows are factorised on their own (block Jacobi), for the threads to share. Their size is fixed, so
+ * the result does not depend on the number of threads.
  * Reference: Saad (2003), Iterative Methods for Sparse Linear Systems, algorithms 7.7 and 10.4.
  */
 template <int Size>

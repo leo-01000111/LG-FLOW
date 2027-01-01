@@ -974,35 +974,26 @@ void CompressibleSolverIn<Dim>::iterate()
         }
     });
 
-    m_system.clear();
     std::vector<Conserved> change(cells, Conserved::Zero());  // minus what flows out
     std::vector<double>         inverseStep(cells, 0.0);                // volume over time step
     using Block     = typename GasIn<Dim>::Jacobian;
     const Block one = Block::Identity();
-    for (int f = 0; f < faces; ++f)
-    {
-        const Face&     face  = m_mesh.face(FaceId{f});
-        const double        area  = m_geometry[at(f)].area.norm();
-        const int           p     = toInt(face.owner);
-        const double        speed = 0.5 * wave[at(f)] + diffusion[at(f)];
-        change[at(p)] -= flux[at(f)];
-        inverseStep[at(p)] += speed;
-        const State& here = m_state[at(p)];
+    // Each face has blocks of its own in the matrix. What leaves a cell enters the other one, so the blocks on the
+    // diagonal are sums of these, gathered cell by cell.
+    std::vector<Block> atSide(at(faces - inner));
+    const auto         assembleFace = [&](int f) {
+        const Face&  face  = m_mesh.face(FaceId{f});
+        const double area  = m_geometry[at(f)].area.norm();
+        const double speed = 0.5 * wave[at(f)] + diffusion[at(f)];
+        const State& here  = m_state[at(toInt(face.owner))];
         if (f < inner)
         {
-            const int q = toInt(face.neighbour);
-            change[at(q)] += flux[at(f)];
-            inverseStep[at(q)] += speed;
-            const Block fromOwner =
-                0.5 * area * m_gas.fluxJacobian(here, face.normal) + speed * one;
-            const Block fromNeighbour =
-                0.5 * area * m_gas.fluxJacobian(m_state[at(q)], face.normal) - speed * one;
-            m_system.diagonal(p) += fromOwner;
-            m_system.ofNeighbour(f) += fromNeighbour;
-            m_system.diagonal(q) -= fromNeighbour;
-            m_system.ofOwner(f) -= fromOwner;
-            continue;
+            m_system.ofOwner(f) = -(0.5 * area * m_gas.fluxJacobian(here, face.normal) + speed * one);
+            m_system.ofNeighbour(f) =
+                0.5 * area * m_gas.fluxJacobian(m_state[at(toInt(face.neighbour))], face.normal) - speed * one;
+            return;
         }
+        Block& block = atSide[at(f - inner)];
         // The condition has many forms, so its derivative comes from small changes of each value.
         const Conserved u    = m_gas.conserved(here);
         const Conserved base = boundaryFlux(f, here);
@@ -1012,11 +1003,35 @@ void CompressibleSolverIn<Dim>::iterate()
             constexpr double SMALL = 1e-7;
             Conserved   moved = u;
             moved[k] += SMALL * size[k];
-            m_system.diagonal(p).col(k) +=
+            block.col(k) =
                 area * (boundaryFlux(f, m_gas.state(moved)) - base) / (SMALL * size[k]);
         }
-        m_system.diagonal(p) += diffusion[at(f)] * one;
-    }
+        block += diffusion[at(f)] * one;
+    };
+    Parallel::forRange(faces, [&](int first, int last) {
+        for (int f = first; f < last; ++f)
+            assembleFace(f);
+    });
+    Parallel::forRange(static_cast<int>(cells), [&](int first, int last) {
+        for (int c = first; c < last; ++c)
+        {
+            Block& diagonal = m_system.diagonal(c);
+            diagonal.setZero();
+            for (const FaceId id : m_mesh.cell(CellId{c}).faces)
+            {
+                const int  f    = toInt(id);
+                const bool mine = toInt(m_mesh.face(id).owner) == c;
+                change[at(c)] += mine ? Conserved(-flux[at(f)]) : flux[at(f)];
+                inverseStep[at(c)] += 0.5 * wave[at(f)] + diffusion[at(f)];
+                if (f >= inner)
+                    diagonal += atSide[at(f - inner)];
+                else if (mine)
+                    diagonal -= m_system.ofOwner(f);
+                else
+                    diagonal -= m_system.ofNeighbour(f);
+            }
+        }
+    });
     double imbalance = 0.0, inTime = 0.0;
     for (std::size_t c = 0; c < cells; ++c)
     {

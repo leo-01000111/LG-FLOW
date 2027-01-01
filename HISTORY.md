@@ -2289,3 +2289,21 @@ Rules:
     `sphere/case_mach2.cfg` after 150 steps, `cylinder/case_re100.cfg` after 60 time steps, `heated_block` (150),
     `airfoil` (200), `fan` (100) and `nozzle` (200). With the multigrid solver the drag of `doughnut` (40) and
     `delta_wing` (40) differs by less than 1e-6 of itself.
+
+## 2027-01-01 (Europe/Warsaw) - Compressible flow on all cores
+- Author: Claude Code
+- Status: committed, closes `#gas-threads`
+- Summary:
+  - `CompressibleSolver` fills its matrix in two shared loops: the blocks of every face, then the diagonal of every cell
+    as the sum of those.
+  - `BlockSystem` factorises blocks of successive rows on their own (block Jacobi with ILU(0)), as `TransportSolver` does.
+  - `BlockAlgebra::forBlocks` takes the size of a block.
+- Notes:
+  - There are 16 blocks, but none below 512 or above 8192 rows. Blocks of 512 rows on 96 000 cells left the residual
+    2.8 times as high after 40 steps. The size depends on the mesh alone, so the number of threads does not change the
+    result (`CompressibleSolver.Iterate_AnyNumberOfThreads_GivesTheSameNumbers`).
+  - Not done: the five turbulence steps in every step of the flow, which went from 9.1 to 5.3 s in 200 steps of `nozzle`.
+- Validation:
+  - Time with 8 threads, before and after: box of 96 000 cells, 120 steps, 276 and 128 s; `sphere/case_mach2.cfg`
+    until it settles, 12.5 and 4.6 s (188 and 189 steps); `nozzle`, 400 steps, 34 and 21 s.
+  - The force on the sphere changes by 1e-5 of itself. NozzleShock, BluntSphere and CompressibleFlatPlate pass.

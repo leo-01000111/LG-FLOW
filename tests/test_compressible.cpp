@@ -1,6 +1,7 @@
 #include "mesh/RectangleMesher.hpp"
 #include "solver/BlockSystem.hpp"
 #include "solver/CompressibleSolver.hpp"
+#include "utils/Parallel.hpp"
 
 #include <gtest/gtest.h>
 
@@ -104,7 +105,7 @@ int solve(CompressibleSolverIn<Dim>& solver, int most)
 
 TEST(BlockSystem, Solve_RandomDominantSystem_FindsTheSolution)
 {
-    const UnstructuredMesh          mesh = rectangleMesh(12, 9, 1.0, 1.0);
+    const UnstructuredMesh          mesh = rectangleMesh(60, 40, 1.0, 1.0);  // several blocks of the factorisation
     std::vector<std::array<int, 2>> links;
     for (int f = 0; f < mesh.numFaces(); ++f)
         links.push_back({toInt(mesh.face(FaceId{f}).owner), toInt(mesh.face(FaceId{f}).neighbour)});
@@ -132,6 +133,35 @@ TEST(BlockSystem, Solve_RandomDominantSystem_FindsTheSolution)
     const std::vector<Eigen::Vector4d> found = system.solve(b, 1e-12, 100);
     for (std::size_t c = 0; c < x.size(); ++c)
         EXPECT_NEAR((found[c] - x[c]).norm(), 0.0, 1e-9);
+}
+
+TEST(CompressibleSolver, Iterate_AnyNumberOfThreads_GivesTheSameNumbers)
+{
+    std::vector<std::vector<Eigen::Vector4d>> results;
+    for (const char* threads : {"1", "3", "8"})
+    {
+        Config c;
+        for (const auto& [key, value] : std::map<std::string, std::string>{
+                 {"mesh.Nx", "64"}, {"mesh.Ny", "40"}, {"solver.compressible", "true"}, {"solver.turbulence", "SST"},
+                 {"gas.viscosity", "1e-4"}, {"solver.threads", threads}, {"bc.left.type", "INLET"},
+                 {"bc.left.value_x", "200"}, {"bc.left.temperature", "300"}, {"bc.left.pressure", "100000"},
+                 {"bc.right.type", "OUTLET"}, {"bc.right.pressure", "100000"}, {"bc.bottom.type", "WALL"},
+                 {"bc.top.type", "SYMMETRY"}})
+            c.set(key, value);
+        CompressibleSolver solver(c);
+        solver.initialize();
+        for (int k = 0; k < 8; ++k)
+            solver.iterate();
+        std::vector<Eigen::Vector4d>& result = results.emplace_back();
+        for (int k = 0; k < solver.mesh().numCells(); ++k)
+        {
+            const CompressibleSolver::State& s = solver.state(CellId{k});
+            result.emplace_back(s.pressure, s.velocity.x(), s.velocity.y(), s.temperature);
+        }
+    }
+    Parallel::setThreads(0);
+    EXPECT_TRUE(results[0] == results[1]);
+    EXPECT_TRUE(results[0] == results[2]);
 }
 
 TEST(Gas, FluxJacobian_AnyState_IsTheDerivativeOfTheFlux)

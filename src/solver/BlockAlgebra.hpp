@@ -21,13 +21,13 @@ using Matrix = Eigen::SparseMatrix<double, Eigen::RowMajor>;
 
 constexpr int BLOCK = 4096;
 
-/** @brief Calls body(first, last) for every block of rows. */
+/** @brief Calls body(first, last) for every block of rows. @param block Rows in each. */
 template <typename Body>
-void forBlocks(int size, const Body& body)
+void forBlocks(int size, const Body& body, int block = BLOCK)
 {
-    const int blocks = (size + BLOCK - 1) / BLOCK;
+    const int blocks = (size + block - 1) / block;
     Parallel::run(blocks,
-                  [&](int k) { body(k * BLOCK, std::min(size, (k + 1) * BLOCK)); });
+                  [&](int k) { body(k * block, std::min(size, (k + 1) * block)); });
 }
 
 /** @brief Calls body(first, last) for every block and adds up what each returns, in order. */
