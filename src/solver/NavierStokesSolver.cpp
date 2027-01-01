@@ -263,7 +263,8 @@ Checkpoint NavierStokesSolver::save() const
 
 void NavierStokesSolver::resume(const Checkpoint& c)
 {
-    checkInitialized("resume");
+    if (!m_initialized)
+        initialize();
     if (c.kind() != "box")
         throw std::runtime_error("the stopped run was of another kind, so it cannot go on. Start it again");
     const std::vector<double>& mesh = c.list("mesh", 4);

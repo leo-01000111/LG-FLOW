@@ -171,7 +171,8 @@ in the last digits.
 - `solver.max_iter` counts from the start of the run. A run that had done all of its steps takes as many again.
 - `history.csv` and the other tables go on where the state was saved.
 - Settings may change in between: a smaller tolerance, second order after first, or `bdf2` from a steady flow, which then
-  starts at time 0. The mesh must stay the same. A turbulence model other than before starts anew.
+  starts at time 0. The mesh must stay the same. It is in
+  `restart.lgf`, as Gmsh does not always make the same one twice. A turbulence model other than before starts anew.
 - A run on a mesh that refines itself (`mesh.adapt`) cannot be continued.
 - A new run without `--continue` removes the state of the one before.
 

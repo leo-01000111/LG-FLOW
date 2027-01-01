@@ -105,7 +105,7 @@ public:
     /** @brief The state of the run, for resume(). @throws std::logic_error if canContinue() is false. */
     [[nodiscard]] Checkpoint save() const;
     /**
-     * @brief Goes on from a saved state, as SimpleSolver::resume() does. After initialize(), on the same mesh.
+     * @brief Goes on from a saved state, as SimpleSolver::resume() does.
      *        With another order of the scheme the CFL number grows from its start again.
      * @throws std::runtime_error if the state is not one of this solver and mesh.
      */

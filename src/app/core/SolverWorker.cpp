@@ -36,6 +36,16 @@ QString explain(const std::string& what, int step)
         .arg(QString::fromStdString(what));
 }
 
+/// Gets a solver ready, for a new run or from the state in the request.
+template <typename Solver>
+void start(Solver& solver, const RunRequest& request)
+{
+    if (request.start)
+        solver.resume(*request.start);
+    else
+        solver.initialize();
+}
+
 /**
  * Steps a solver to the end of the run and sends snapshots, from the state in the request if it has one.
  * @param step       Counts the steps, also for the caller if a step throws.
@@ -51,7 +61,6 @@ void runLoop(SolverWorker& worker, const RunRequest& request, Solver& solver, in
     int last = request.maxIterations;
     if (request.start)
     {
-        solver.resume(*request.start);
         step = solver.steps();
         last = lastStep(step, request.maxIterations);
     }
@@ -173,7 +182,7 @@ void SolverWorker::run(const RunRequest& request)
         if (VolumeCompressibleSolver::isNeeded(request.config))
         {
             VolumeCompressibleSolver solver(request.config);
-            solver.initialize();
+            start(solver, request);
             const auto mesh      = std::make_shared<const VolumeMesh>(solver.mesh());
             const auto surface   = std::make_shared<const VolumeSurface>(*mesh);
             const bool transient = solver.isTransient();
@@ -223,7 +232,7 @@ void SolverWorker::run(const RunRequest& request)
         if (VolumeNavierStokesSolver::isNeeded(request.config))
         {
             VolumeNavierStokesSolver solver(request.config);
-            solver.initialize();
+            start(solver, request);
             const auto mesh      = std::make_shared<const VolumeMesh>(solver.mesh());
             const auto surface   = std::make_shared<const VolumeSurface>(*mesh);
             const bool transient = solver.isTransient();
@@ -276,7 +285,7 @@ void SolverWorker::run(const RunRequest& request)
         if (CompressibleSolver::isNeeded(request.config))
         {
             CompressibleSolver solver(request.config);
-            solver.initialize();
+            start(solver, request);
             std::optional<ShapeRaster>                 raster;
             std::shared_ptr<const std::vector<QLineF>> edges;
             int                                        adaptions = -1;
@@ -323,7 +332,7 @@ void SolverWorker::run(const RunRequest& request)
         if (UnstructuredNavierStokesSolver::isNeeded(request.config))
         {
             UnstructuredNavierStokesSolver solver(request.config);
-            solver.initialize();
+            start(solver, request);
             std::optional<ShapeRaster>                 raster;
             std::shared_ptr<const std::vector<QLineF>> edges;
             int                                        adaptions = -1;
@@ -375,7 +384,7 @@ void SolverWorker::run(const RunRequest& request)
             return;
         }
         NavierStokesSolver solver(request.config);
-        solver.initialize();
+        start(solver, request);
         const double viscosity = request.config.get<double>("solver.nu", 0.01)
                                  * request.config.get<double>("solver.rho", 1.0);
         runLoop(

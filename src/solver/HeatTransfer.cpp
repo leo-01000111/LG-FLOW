@@ -363,8 +363,12 @@ void HeatTransferIn<Dim>::save(Checkpoint& checkpoint) const
         checkpoint.set(name, values(*region.temperature));
         for (std::size_t k = 0; k < region.old.size(); ++k)
             checkpoint.set(name + ".before." + std::to_string(k), values(region.old[k]));
-        if (!m_shared.empty())
-            checkpoint.set(name + ".faces", region.faceTemperature);
+        if (m_shared.empty())
+            return;
+        // The common faces start from the gradient before the last change.
+        checkpoint.set(name + ".faces", region.faceTemperature);
+        checkpoint.set(name + ".gradient",
+                       flattened<Dim>(region.gradient->size(), [&](int c) { return (*region.gradient)[CellId{c}]; }));
     };
     add("temperature", m_fluid);
     if (m_solid)
@@ -395,6 +399,12 @@ void HeatTransferIn<Dim>::resume(const Checkpoint& checkpoint, bool withOld)
                     region.faceTemperature[f] = faces[f];
         }
         *region.gradient = region.gradientOf->compute(*region.temperature, region.faceTemperature);
+        if (!m_shared.empty() && checkpoint.has(name + ".gradient"))
+        {
+            const std::vector<double>& values = checkpoint.list(name + ".gradient", at(region.gradient->size() * Dim));
+            for (int c = 0; c < region.gradient->size(); ++c)
+                (*region.gradient)[CellId{c}] = unflattened<Vector>(values, c);
+        }
     };
     take("temperature", m_fluid);
     if (m_solid)

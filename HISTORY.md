@@ -2276,11 +2276,16 @@ Rules:
 - Notes:
   - The state has the earlier time levels, the face fluxes, the waves at open outlets and the references of the residuals,
     so that nothing starts anew. The groups of the multigrid solver are not in it, which shows in the last digits.
-  - The mesh is made again from the case. The centres of its cells are in the file, to refuse another mesh.
+  - The mesh is in the state, with a number made from the `mesh.`, `shape.`, `sheet.` and `rotor.` settings and the files
+    they name. If that has changed, the mesh is made from the case and has to be the same one. Gmsh gives another mesh
+    each time for STL files and for most 2D cases with thin cells (airfoil, fan, nozzle), so at first these could
+    not go on at all.
+  - A body that conducts heat needs the temperature gradient before the last change for its common faces.
   - With another `solver.dt` the first step is implicit Euler, as the backward differences need equal steps.
   - Tables are flushed before each save. Otherwise a kill left `history.csv` behind the state.
   - Not done: runs with `mesh.adapt`, whose mesh the case does not give, and a state of the app that outlives it.
 - Validation:
-  - `lgflow` killed and continued, against a run without a break: `sphere/case_mach2.cfg` after 150 steps and
-    `cylinder/case_re100.cfg` after 60 time steps give the same digits in `forces.csv`; `delta_wing` after 40 iterations
-    differs by less than 1e-5.
+  - `lgflow` killed and continued, against a run without a break on the same mesh. Same digits in `forces.csv`:
+    `sphere/case_mach2.cfg` after 150 steps, `cylinder/case_re100.cfg` after 60 time steps, `heated_block` (150),
+    `airfoil` (200), `fan` (100) and `nozzle` (200). With the multigrid solver the drag of `doughnut` (40) and
+    `delta_wing` (40) differs by less than 1e-6 of itself.

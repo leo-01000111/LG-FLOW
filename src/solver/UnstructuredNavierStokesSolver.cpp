@@ -518,7 +518,9 @@ Checkpoint SimpleSolver<Dim>::save() const
     const auto    add   = [&](const std::string& name, const CellField<Vector>& field) {
         c.set(name, flattened<Dim>(cells, [&](int k) { return field[CellId{k}]; }));
     };
-    saveMesh<Dim>(c, m_mesh);
+    saveMesh<Dim>(c, m_mesh, m_config);
+    if (m_heat && m_heat->solidMesh())
+        saveMesh<Dim>(c, *m_heat->solidMesh(), m_config, "solid.mesh");
     std::vector<double> pressure(at(cells));
     for (int k = 0; k < cells; ++k)
         pressure[at(k)] = (*m_pressure)[CellId{k}];
@@ -559,12 +561,23 @@ Checkpoint SimpleSolver<Dim>::save() const
 template <int Dim>
 void SimpleSolver<Dim>::resume(const Checkpoint& c)
 {
-    checkInitialized("resume");
     if (!canContinue())
         throw std::runtime_error("a run on a mesh that refines itself (mesh.adapt) cannot be continued");
     if (c.kind() != (Dim == 2 ? "flow 2D" : "flow 3D"))
         throw std::runtime_error("the stopped run was of another kind, so it cannot go on. Start it again");
+    if (!m_initialized)
+    {
+        // Without making the mesh again: it takes its time, and Gmsh may not give the same one.
+        const auto mesh = savedMesh<Dim>(c, m_config);
+        const auto body = HeatTransfer::hasSolid(m_config) ? savedMesh<Dim>(c, m_config, "solid.mesh") : std::nullopt;
+        if (mesh && (body || !HeatTransfer::hasSolid(m_config)))
+            initialize(*mesh, body ? &*body : nullptr);
+        else
+            initialize();
+    }
     requireSameMesh<Dim>(c, m_mesh);
+    if (m_heat && m_heat->solidMesh() && c.has("solid"))
+        requireSameMesh<Dim>(c, *m_heat->solidMesh(), "solid.mesh");
     const int  cells = m_mesh.numCells();
     const auto take  = [&](const std::string& name, CellField<Vector>& field) {
         const std::vector<double>& values = c.list(name, at(cells * Dim));

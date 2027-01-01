@@ -751,7 +751,7 @@ Checkpoint CompressibleSolverIn<Dim>::save() const
         throw std::logic_error("CompressibleSolver::save: not initialized, or the mesh refines itself");
     Checkpoint c(Dim == 2 ? "gas 2D" : "gas 3D");
     const int  cells = m_mesh.numCells();
-    saveMesh<Dim>(c, m_mesh);
+    saveMesh<Dim>(c, m_mesh, m_config);
     c.set("state", flattened<Dim + 2>(cells, [&](int k) { return valuesOf(m_state[at(k)]); }));
     c.set("transient", isTransient() ? 1.0 : 0.0);
     c.set("order", m_secondOrder ? 2.0 : 1.0);
@@ -782,11 +782,19 @@ Checkpoint CompressibleSolverIn<Dim>::save() const
 template <int Dim>
 void CompressibleSolverIn<Dim>::resume(const Checkpoint& c)
 {
-    require(!m_state.empty(), "initialize() must be called before resume()");
     if (!canContinue())
         throw std::runtime_error("a run on a mesh that refines itself (mesh.adapt) cannot be continued");
     if (c.kind() != (Dim == 2 ? "gas 2D" : "gas 3D"))
         throw std::runtime_error("the stopped run was of another kind, so it cannot go on. Start it again");
+    if (m_state.empty())
+    {
+        // Without making the mesh again: it takes its time, and Gmsh may not give the same one.
+        const auto mesh = savedMesh<Dim>(c, m_config);
+        if (mesh)
+            initialize(*mesh);
+        else
+            initialize();
+    }
     requireSameMesh<Dim>(c, m_mesh);
     const int                  cells  = m_mesh.numCells();
     const std::vector<double>& values = c.list("state", at(cells * (Dim + 2)));

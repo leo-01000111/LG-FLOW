@@ -71,21 +71,22 @@ void reportFlow(const UnstructuredNavierStokesSolver& solver, const Config& conf
                                        -*torque * config.get<double>("rotor.speed")));
 }
 
-/** @brief Takes the state of the stopped run from `output.dir`. */
+/** @brief Gets the solver ready, for a new run or from the state of the stopped one in `output.dir`. */
 template <typename Solver>
-void goOn(Solver& solver, const Config& config)
+void start(Solver& solver, const Config& config, bool resume)
 {
-    solver.resume(Checkpoint::read(std::filesystem::path(config.get<std::string>("output.dir", "output"))
-                                   / RESTART_FILE));
+    if (!resume)
+        solver.initialize();
+    else
+        solver.resume(Checkpoint::read(std::filesystem::path(config.get<std::string>("output.dir", "output"))
+                                       / RESTART_FILE));
 }
 
 /** @brief Runs a case with a mesh file, a shape in the domain or heat. */
 void runUnstructured(const Config& config, bool resume)
 {
     UnstructuredNavierStokesSolver solver(config);
-    solver.initialize();
-    if (resume)
-        goOn(solver, config);
+    start(solver, config, resume);
     solver.run(config.get<int>("solver.max_iter", 1000));
 
     const std::string   outDir = config.get<std::string>("output.dir", "output");
@@ -209,9 +210,7 @@ void runCompressible(const Config& config, bool resume)
     constexpr int             REPORT = 100;
     Logger&                   log    = Logger::get();
     CompressibleSolverIn<Dim> solver(config);
-    solver.initialize();
-    if (resume)
-        goOn(solver, config);
+    start(solver, config, resume);
 
     const std::string outDir = config.get<std::string>("output.dir", "output");
     std::filesystem::create_directories(outDir);
@@ -282,9 +281,7 @@ void runCompressible(const Config& config, bool resume)
 void runVolume(const Config& config, bool resume)
 {
     VolumeNavierStokesSolver solver(config);
-    solver.initialize();
-    if (resume)
-        goOn(solver, config);
+    start(solver, config, resume);
     solver.run(config.get<int>("solver.max_iter", 1000));
 
     const std::string outDir = config.get<std::string>("output.dir", "output");
@@ -412,9 +409,7 @@ int main(int argc, char* argv[])
 
         // Construct and initialise solver
         NavierStokesSolver solver(config);
-        solver.initialize();
-        if (resume)
-            goOn(solver, config);
+        start(solver, config, resume);
 
         // Run SIMPLE loop
         const int maxIter = config.get<int>("solver.max_iter", 1000);

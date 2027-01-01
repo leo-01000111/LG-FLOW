@@ -1,9 +1,12 @@
 #include "io/Checkpoint.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <fstream>
+#include <iterator>
 #include <stdexcept>
+#include <unordered_map>
 
 namespace
 {
@@ -84,14 +87,20 @@ void Checkpoint::set(const std::string& name, double value) { m_lists[name] = {v
 
 bool Checkpoint::has(const std::string& name) const { return m_lists.contains(name); }
 
-const std::vector<double>& Checkpoint::list(const std::string& name, std::size_t length) const
+const std::vector<double>& Checkpoint::list(const std::string& name) const
 {
     const auto found = m_lists.find(name);
     if (found == m_lists.end())
         throw std::runtime_error("the restart file has no '" + name + "'");
-    if (found->second.size() != length)
-        throw std::runtime_error("the restart file does not suit the case: '" + name + "' has another length");
     return found->second;
+}
+
+const std::vector<double>& Checkpoint::list(const std::string& name, std::size_t length) const
+{
+    const std::vector<double>& values = list(name);
+    if (values.size() != length)
+        throw std::runtime_error("the restart file does not suit the case: '" + name + "' has another length");
+    return values;
 }
 
 double Checkpoint::number(const std::string& name) const { return list(name, 1).front(); }
@@ -139,31 +148,170 @@ Checkpoint Checkpoint::read(const std::filesystem::path& file)
     return checkpoint;
 }
 
-template <int Dim>
-void saveMesh(Checkpoint& checkpoint, const typename MeshTraits<Dim>::Mesh& mesh)
+namespace
 {
-    checkpoint.set("mesh.faces", mesh.numFaces());
-    checkpoint.set("mesh.centres", flattened<Dim>(mesh.numCells(), [&](int c) { return mesh.cell(CellId{c}).centre; }));
+/// Number that changes with the settings of the mesh and with what is in the files they name.
+double fingerprint(const Config& config)
+{
+    std::vector<std::string> keys = config.keys();
+    std::ranges::sort(keys);
+    std::uint64_t hash = 14695981039346656037ull;  // FNV-1a
+    const auto    add  = [&](const std::string& text) {
+        for (const char c : text + '\n')
+            hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+    };
+    for (const std::string& key : keys)
+    {
+        if (!key.starts_with("mesh.") && !key.starts_with("shape.") && !key.starts_with("sheet.")
+            && !key.starts_with("rotor."))
+            continue;
+        add(key);
+        const std::string value = config.get<std::string>(key, std::string());
+        std::ifstream     file;
+        if (key.ends_with("file"))
+            file.open(value, std::ios::binary);
+        // The folder of the case may have moved.
+        add(file.is_open() ? std::string(std::istreambuf_iterator<char>(file), {}) : value);
+    }
+    return static_cast<double>(hash >> 11);  // as many bits as a double keeps
+}
+
+/// The mesh in a state, whatever the case says.
+template <int Dim>
+typename MeshTraits<Dim>::Mesh meshIn(const Checkpoint& checkpoint, const std::string& name)
+{
+    using Mesh   = typename MeshTraits<Dim>::Mesh;
+    using Vector = typename MeshTraits<Dim>::Vector;
+    const auto require = [&](bool fine) {
+        if (!fine)
+            throw std::runtime_error("the mesh in the restart file is damaged");
+    };
+    Mesh                       mesh;
+    const std::vector<double>& points = checkpoint.list(name + ".nodes");
+    const int                  nodes  = static_cast<int>(points.size()) / Dim;
+    for (int n = 0; n < nodes; ++n)
+        if constexpr (Dim == 2)
+            (void)mesh.addNode(MeshNode{unflattened<Vector>(points, n)});
+        else
+            (void)mesh.addNode(unflattened<Vector>(points, n));
+
+    // Groups of nodes, each after their number.
+    const auto group = [&](const std::vector<double>& list, std::size_t& at) {
+        require(at < list.size() && list[at] >= 2.0 && list[at] <= static_cast<double>(list.size() - at - 1));
+        std::vector<NodeId> ids(static_cast<std::size_t>(list[at++]));
+        for (NodeId& id : ids)
+        {
+            require(list[at] >= 0.0 && list[at] < nodes);
+            id = NodeId{static_cast<int>(list[at++])};
+        }
+        return ids;
+    };
+    const std::vector<double>& cells = checkpoint.list(name + ".cells");
+    for (std::size_t at = 0; at < cells.size();)
+        (void)mesh.addCell(group(cells, at));
+
+    std::map<int, Vector> passages;
+    const int             patches = checkpoint.count(name + ".patches");
+    for (int p = 0; p < patches; ++p)
+    {
+        const std::string patch = name + ".patch." + std::to_string(p);
+        std::string       title;
+        for (const double c : checkpoint.list(patch))
+            title += static_cast<char>(static_cast<unsigned char>(c));
+        require(mesh.addPatch(title) == p);
+        if (checkpoint.has(patch + ".passage"))
+            passages[p] = unflattened<Vector>(checkpoint.list(patch + ".passage", Dim), 0);
+    }
+    const std::vector<double>& sides = checkpoint.list(name + ".sides");
+    const auto                 patchAfter = [&](std::size_t& at) {
+        require(at < sides.size() && sides[at] >= 0.0 && sides[at] < patches);
+        return static_cast<int>(sides[at++]);
+    };
+    if constexpr (Dim == 2)
+    {
+        std::unordered_map<std::pair<int, int>, int, PairHash> patchOf;
+        for (std::size_t at = 0; at < sides.size();)
+        {
+            const std::vector<NodeId> ends = group(sides, at);
+            const int                 a = toInt(ends[0]), b = toInt(ends[1]);
+            const std::pair<int, int> key(std::min(a, b), std::max(a, b));
+            patchOf[key] = patchAfter(at);
+        }
+        mesh.buildConnectivity(patchOf, {}, passages);
+    }
+    else
+    {
+        std::map<VolumeMesh::FaceKey, int> patchOf;
+        for (std::size_t at = 0; at < sides.size();)
+        {
+            const VolumeMesh::FaceKey key = VolumeMesh::keyOf(group(sides, at));
+            patchOf[key]                  = patchAfter(at);
+        }
+        mesh.buildConnectivity(patchOf, {}, passages);
+    }
+    require(mesh.numFaces() == checkpoint.count(name + ".faces"));
+    return mesh;
+}
+}  // namespace
+
+template <int Dim>
+void saveMesh(Checkpoint& checkpoint, const typename MeshTraits<Dim>::Mesh& mesh, const Config& config,
+              const std::string& name)
+{
+    const auto append = [](std::vector<double>& list, const auto& nodes) {
+        list.push_back(static_cast<double>(nodes.size()));
+        for (const NodeId n : nodes)
+            list.push_back(toInt(n));
+    };
+    std::vector<double> cells, sides;
+    for (int c = 0; c < mesh.numCells(); ++c)
+        append(cells, mesh.cell(CellId{c}).nodes);
+    for (int f = 0; f < mesh.numFaces(); ++f)
+        if (const auto& face = mesh.face(FaceId{f}); face.patchId >= 0)
+        {
+            append(sides, face.nodes);
+            sides.push_back(face.patchId);
+        }
+    checkpoint.set(name + ".settings", fingerprint(config));
+    checkpoint.set(name + ".nodes", flattened<Dim>(mesh.numNodes(), [&](int n) { return mesh.position(NodeId{n}); }));
+    checkpoint.set(name + ".cells", std::move(cells));
+    checkpoint.set(name + ".sides", std::move(sides));
+    checkpoint.set(name + ".faces", mesh.numFaces());
+    checkpoint.set(name + ".patches", mesh.numPatches());
+    for (int p = 0; p < mesh.numPatches(); ++p)
+    {
+        const std::string   patch = name + ".patch." + std::to_string(p);
+        std::vector<double> title;
+        for (const char c : mesh.patchName(p))
+            title.push_back(static_cast<unsigned char>(c));
+        checkpoint.set(patch, std::move(title));
+        if (const auto across = mesh.passage(p))
+            checkpoint.set(patch + ".passage", std::vector<double>(across->begin(), across->end()));
+    }
 }
 
 template <int Dim>
-void requireSameMesh(const Checkpoint& checkpoint, const typename MeshTraits<Dim>::Mesh& mesh)
+std::optional<typename MeshTraits<Dim>::Mesh> savedMesh(const Checkpoint& checkpoint, const Config& config,
+                                                        const std::string& name)
 {
-    const std::string other = "the mesh of the case is not the one of the stopped run, so it cannot go on. Start it "
-                              "again";
-    const auto        cells = static_cast<std::size_t>(mesh.numCells());
-    if (!checkpoint.has("mesh.centres") || checkpoint.count("mesh.faces") != mesh.numFaces())
-        throw std::runtime_error(other);
+    if (!checkpoint.has(name + ".settings")
+        || std::abs(checkpoint.number(name + ".settings") - fingerprint(config)) > 0.5)
+        return std::nullopt;
+    return meshIn<Dim>(checkpoint, name);
+}
+
+template <int Dim>
+void requireSameMesh(const Checkpoint& checkpoint, const typename MeshTraits<Dim>::Mesh& mesh, const std::string& name)
+{
     using Vector = typename MeshTraits<Dim>::Vector;
-    std::vector<double> centres;
-    try
-    {
-        centres = checkpoint.list("mesh.centres", cells * Dim);
-    }
-    catch (const std::runtime_error&)
-    {
-        throw std::runtime_error(other);
-    }
+    const auto require = [](bool same) {
+        if (!same)
+            throw std::runtime_error("the mesh of the case is not the one of the stopped run, so it cannot go on. "
+                                     "Start it again");
+    };
+    require(checkpoint.has(name + ".faces") && checkpoint.count(name + ".faces") == mesh.numFaces());
+    const typename MeshTraits<Dim>::Mesh before = meshIn<Dim>(checkpoint, name);
+    require(before.numCells() == mesh.numCells());
     Vector low = Vector::Constant(1e300), high = -low;
     for (int c = 0; c < mesh.numCells(); ++c)
     {
@@ -172,11 +320,14 @@ void requireSameMesh(const Checkpoint& checkpoint, const typename MeshTraits<Dim
     }
     const double most = SAME_PLACE * (high - low).norm();
     for (int c = 0; c < mesh.numCells(); ++c)
-        if (!((unflattened<Vector>(centres, c) - mesh.cell(CellId{c}).centre).norm() <= most))
-            throw std::runtime_error(other);
+        require((before.cell(CellId{c}).centre - mesh.cell(CellId{c}).centre).norm() <= most);
+    for (int f = 0; f < mesh.numFaces(); ++f)
+        require((before.face(FaceId{f}).centre - mesh.face(FaceId{f}).centre).norm() <= most);
 }
 
-template void saveMesh<2>(Checkpoint&, const UnstructuredMesh&);
-template void saveMesh<3>(Checkpoint&, const VolumeMesh&);
-template void requireSameMesh<2>(const Checkpoint&, const UnstructuredMesh&);
-template void requireSameMesh<3>(const Checkpoint&, const VolumeMesh&);
+template void saveMesh<2>(Checkpoint&, const UnstructuredMesh&, const Config&, const std::string&);
+template void saveMesh<3>(Checkpoint&, const VolumeMesh&, const Config&, const std::string&);
+template std::optional<UnstructuredMesh> savedMesh<2>(const Checkpoint&, const Config&, const std::string&);
+template std::optional<VolumeMesh>       savedMesh<3>(const Checkpoint&, const Config&, const std::string&);
+template void requireSameMesh<2>(const Checkpoint&, const UnstructuredMesh&, const std::string&);
+template void requireSameMesh<3>(const Checkpoint&, const VolumeMesh&, const std::string&);

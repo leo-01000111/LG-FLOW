@@ -1,5 +1,6 @@
 #include "io/Checkpoint.hpp"
 #include "io/RunFiles.hpp"
+#include "mesh/ShapeMesher.hpp"
 #include "solver/CompressibleSolver.hpp"
 #include "solver/NavierStokesSolver.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
@@ -72,7 +73,8 @@ Config gasInTime()
     return c;
 }
 
-/// What a run of `all` steps gives, and one that stops after `first`, is written, read and goes on.
+/// What a run of `all` steps gives, and one from its state after `first`, written and read. Both from one start, as
+/// Gmsh makes another mesh every time.
 template <typename Solver, typename Step>
 std::pair<Checkpoint, Checkpoint> wholeAndStopped(const Config& config, int first, int all, const Step& step,
                                                   const std::filesystem::path& folder)
@@ -80,16 +82,12 @@ std::pair<Checkpoint, Checkpoint> wholeAndStopped(const Config& config, int firs
     Solver whole(config);
     whole.initialize();
     for (int k = 0; k < all; ++k)
-        step(whole);
     {
-        Solver stopped(config);
-        stopped.initialize();
-        for (int k = 0; k < first; ++k)
-            step(stopped);
-        stopped.save().write(folder / RESTART_FILE);
+        if (k == first)
+            whole.save().write(folder / RESTART_FILE);
+        step(whole);
     }
     Solver again(config);
-    again.initialize();
     again.resume(Checkpoint::read(folder / RESTART_FILE));
     EXPECT_EQ(again.steps(), first);
     for (int k = first; k < all; ++k)
@@ -151,6 +149,102 @@ TEST(Checkpoint, Read_FileCutOffAnywhere_Throws)
         EXPECT_THROW((void)Checkpoint::read(folder.path / "a"), std::runtime_error) << left;
     }
     EXPECT_THROW((void)Checkpoint::read(folder.path / "none"), std::runtime_error);
+}
+
+/// A row of three squares or cubes; the walls between them are a fan and a sheet.
+template <int Dim>
+typename MeshTraits<Dim>::Mesh threeInARow()
+{
+    typename MeshTraits<Dim>::Mesh mesh;
+    if constexpr (Dim == 2)
+    {
+        for (int k = 0; k < 8; ++k)
+            (void)mesh.addNode(MeshNode{Eigen::Vector2d(k / 2, k % 2)});
+        for (int k = 0; k < 3; ++k)
+            (void)mesh.addCell(std::vector{NodeId{2 * k}, NodeId{2 * k + 2}, NodeId{2 * k + 3}, NodeId{2 * k + 1}});
+        const int fan = mesh.addPatch("fan"), sheet = mesh.addPatch("sheet"), left = mesh.addPatch("left");
+        mesh.buildConnectivity({{{2, 3}, fan}, {{4, 5}, sheet}, {{0, 1}, left}}, {sheet},
+                               {{fan, Eigen::Vector2d::UnitX()}});
+    }
+    else
+    {
+        for (int k = 0; k < 16; ++k)
+            (void)mesh.addNode(Eigen::Vector3d(k / 4, k % 4 == 1 || k % 4 == 2, k % 4 > 1));
+        const auto corners = [](int k) {
+            return std::vector{NodeId{4 * k}, NodeId{4 * k + 1}, NodeId{4 * k + 2}, NodeId{4 * k + 3}};
+        };
+        for (int k = 0; k < 3; ++k)
+        {
+            std::vector<NodeId> nodes = corners(k);
+            for (const NodeId n : corners(k + 1))
+                nodes.push_back(n);
+            (void)mesh.addCell(nodes);
+        }
+        const int fan = mesh.addPatch("fan"), sheet = mesh.addPatch("sheet"), left = mesh.addPatch("left");
+        mesh.buildConnectivity({{VolumeMesh::keyOf(corners(1)), fan}, {VolumeMesh::keyOf(corners(2)), sheet},
+                                {VolumeMesh::keyOf(corners(0)), left}},
+                               {sheet}, {{fan, Eigen::Vector3d::UnitX()}});
+    }
+    return mesh;
+}
+
+template <int Dim>
+void expectTheSameMeshBack()
+{
+    const auto mesh = threeInARow<Dim>();
+    Checkpoint c("kind");
+    saveMesh<Dim>(c, mesh, box());
+    const auto back = savedMesh<Dim>(c, box());
+    ASSERT_TRUE(back.has_value());
+    ASSERT_EQ(back->numFaces(), mesh.numFaces());
+    EXPECT_EQ(back->numInteriorFaces(), mesh.numInteriorFaces());
+    EXPECT_EQ(back->numNodes(), mesh.numNodes());
+    for (int f = 0; f < mesh.numFaces(); ++f)
+    {
+        const auto &a = mesh.face(FaceId{f}), &b = back->face(FaceId{f});
+        EXPECT_EQ(a.owner, b.owner);
+        EXPECT_EQ(a.neighbour, b.neighbour);
+        EXPECT_EQ(a.patchId, b.patchId);
+        EXPECT_LT((a.centre - b.centre).norm() + (a.normal - b.normal).norm(), 1e-15);
+    }
+    ASSERT_EQ(back->numPatches(), 3);
+    for (int p = 0; p < 3; ++p)
+    {
+        EXPECT_EQ(back->patchName(p), mesh.patchName(p));
+        EXPECT_EQ(back->patchFaces(p), mesh.patchFaces(p));
+        EXPECT_EQ(back->passage(p).has_value(), p == 0);
+    }
+    EXPECT_EQ(back->patchFaces("sheet").size(), 2u);
+}
+
+TEST(Checkpoint, SavedMesh_FanAndSheetInside_GivesTheSameNumbers)
+{
+    expectTheSameMeshBack<2>();
+    expectTheSameMeshBack<3>();
+}
+
+TEST(Checkpoint, SavedMesh_OtherSettingsOrShape_GivesNothing)
+{
+    const Folder folder("settings");
+    std::ofstream(folder.path / "a.txt") << "1 2";
+    Config c = box();
+    c.set("shape.file", (folder.path / "a.txt").string());
+    Checkpoint state("kind");
+    saveMesh<2>(state, threeInARow<2>(), c);
+    c.set("solver.nu", 3.0);
+    EXPECT_TRUE(savedMesh<2>(state, c).has_value());
+    std::filesystem::copy_file(folder.path / "a.txt", folder.path / "moved.txt");
+    c.set("shape.file", (folder.path / "moved.txt").string());
+    EXPECT_TRUE(savedMesh<2>(state, c).has_value());
+    std::ofstream(folder.path / "moved.txt") << "1 3";
+    EXPECT_FALSE(savedMesh<2>(state, c).has_value());
+    c.set("shape.file", (folder.path / "a.txt").string());
+    c.set("mesh.Nx", 13);
+    EXPECT_FALSE(savedMesh<2>(state, c).has_value());
+
+    state.set("mesh.cells", std::vector<double>{4, 0, 1, 2, 99});
+    c.set("mesh.Nx", 12);
+    EXPECT_THROW((void)savedMesh<2>(state, c), std::runtime_error);
 }
 
 TEST(RunFiles, LastStep_StoppedAndFinishedRun_EndsAtTheLimitOrTakesAsManyAgain)
@@ -237,6 +331,20 @@ TEST(UnstructuredNavierStokesSolver, Resume_HeatInTime_EndsLikeAWholeOne)
     EXPECT_LT(difference(runs, "velocity", 240), 1e-9);
     EXPECT_LT(difference(runs, "temperature", 120), 1e-9);
     EXPECT_NEAR(runs.second.number("time"), 0.14, 1e-12);
+}
+
+TEST(UnstructuredNavierStokesSolver, Resume_BodyThatConductsHeat_EndsLikeAWholeOne)
+{
+    if (!ShapeMesher::isAvailable())
+        GTEST_SKIP() << "built without Gmsh";
+    const Folder folder("body");
+    Config       c = heatedInTime();
+    set(c, {{"solver.time_scheme", "steady"}, {"shape.type", "circle"}, {"shape.width", "0.3"},
+            {"bc.shape.type", "WALL"}, {"bc.shape.thermal", "solid"}, {"solid.conductivity", "5"}});
+    const auto runs =
+        wholeAndStopped<UnstructuredNavierStokesSolver>(c, 5, 12, [](auto& s) { s.iterate(); }, folder.path);
+    for (const char* name : {"velocity", "temperature", "solid"})
+        EXPECT_LT(difference(runs, name, runs.first.list(name).size()), 1e-9) << name;
 }
 
 TEST(UnstructuredNavierStokesSolver, Resume_OtherTimeStep_GoesOnFromTheSameTime)

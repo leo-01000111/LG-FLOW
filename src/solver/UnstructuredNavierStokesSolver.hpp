@@ -144,7 +144,10 @@ public:
      */
     [[nodiscard]] Checkpoint save() const;
     /**
-     * @brief Goes on from a saved state. After initialize(), on the same mesh.
+     * @brief Goes on from a saved state.
+     *
+     * Takes the place of initialize(), with the mesh of the state unless the case asks for another one. After
+     * initialize() the mesh has to be the same.
      *
      * Settings may have changed in between. A steady run can go on in time, and the other way round; the steps
      * count from 0 then. With another `solver.dt` the first time step is of first order, as in a new run.

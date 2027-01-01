@@ -1,10 +1,12 @@
 #pragma once
 
 #include "mesh/MeshTraits.hpp"
+#include "utils/Config.hpp"
 
 #include <cstddef>
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -14,8 +16,7 @@
  * @brief The state of a run, to go on from it later as if it had never stopped.
  *
  * Named lists of numbers. What they mean is up to the solver that fills them with its save() and takes
- * them back with its resume(). The mesh is not in it, as the case makes it again; the centres of the cells
- * are, to notice when that mesh is another one.
+ * them back with its resume(). The mesh is in it too, as Gmsh does not make the same one twice.
  */
 class Checkpoint
 {
@@ -29,6 +30,8 @@ public:
     void set(const std::string& name, double value);
 
     [[nodiscard]] bool has(const std::string& name) const;
+    /** @brief A list of any length. @throws std::runtime_error if it is missing. */
+    [[nodiscard]] const std::vector<double>& list(const std::string& name) const;
     /** @brief A list. @throws std::runtime_error if it is missing or has another length. */
     [[nodiscard]] const std::vector<double>& list(const std::string& name, std::size_t length) const;
     /** @brief A single number. @throws std::runtime_error if it is missing. */
@@ -75,10 +78,26 @@ template <typename Vector>
     return v;
 }
 
-/** @brief Notes which mesh a state belongs to. */
+/**
+ * @brief Adds a mesh to a state.
+ * @param config Of the case, for savedMesh() to notice when it asks for another mesh.
+ * @param name   Of the mesh in the state.
+ */
 template <int Dim>
-void saveMesh(Checkpoint& checkpoint, const typename MeshTraits<Dim>::Mesh& mesh);
+void saveMesh(Checkpoint& checkpoint, const typename MeshTraits<Dim>::Mesh& mesh, const Config& config,
+              const std::string& name = "mesh");
+
+/**
+ * @brief The mesh of a state, with the same numbers for nodes, faces and cells.
+ * @return Nothing if there is none, or if the settings of the mesh or the files it is made from are others by now.
+ * @throws std::runtime_error if it is damaged.
+ */
+template <int Dim>
+[[nodiscard]] std::optional<typename MeshTraits<Dim>::Mesh> savedMesh(const Checkpoint& checkpoint,
+                                                                      const Config&     config,
+                                                                      const std::string& name = "mesh");
 
 /** @brief Compares a mesh with the one of a state. @throws std::runtime_error if it is another one. */
 template <int Dim>
-void requireSameMesh(const Checkpoint& checkpoint, const typename MeshTraits<Dim>::Mesh& mesh);
+void requireSameMesh(const Checkpoint& checkpoint, const typename MeshTraits<Dim>::Mesh& mesh,
+                     const std::string& name = "mesh");

@@ -104,7 +104,7 @@ public:
     [[nodiscard]] Checkpoint save() const;
 
     /**
-     * @brief Goes on from a saved state, after initialize(). Settings may have changed in between, apart from
+     * @brief Goes on from a saved state, in place of initialize() or after it. Settings may have changed in between, apart from
      *        the mesh.
      * @throws std::runtime_error if the state is not one of this solver and mesh.
      */
