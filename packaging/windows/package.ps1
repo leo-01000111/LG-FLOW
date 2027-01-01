@@ -94,10 +94,10 @@ if (Test-Path "$BuildDir/Release/lgflow_ui.exe") {
     # By name, so that no library slips in without its licence.
     $ports = [ordered]@{ sfml = 'sfml-*.dll'; freetype = 'freetype.dll'; harfbuzz = 'harfbuzz.dll'
                          sheenbidi = 'SheenBidi.dll'; brotli = 'brotli*.dll'; bzip2 = 'bz2.dll'
-                         libpng = 'libpng16.dll'; zlib = 'z*.dll' }
+                         libpng = 'libpng16.dll'; zlib = 'z*.dll', 'libz.dll' }  # zlib 1.4 has the second name
     $share = (Resolve-Path (Join-Path $vtkDir '..')).Path
     foreach ($port in $ports.Keys) {
-        $dlls = Get-ChildItem "$BuildDir/Release" -Filter $ports[$port]
+        $dlls = $ports[$port] | ForEach-Object { Get-ChildItem "$BuildDir/Release" -Filter $_ }
         if (-not $dlls) { continue }
         $dlls | Copy-Item -Destination $stage
         Copy-Item "$share/$port/copyright" "$stage/licenses/$port.txt" -ErrorAction Stop

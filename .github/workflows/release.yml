@@ -82,6 +82,15 @@ jobs:
             choco install innosetup --yes --no-progress
             if ($LASTEXITCODE -ne 0) { throw "Inno Setup could not be installed" }
           }
+      # A tag cannot be repaired when the libraries of the runner change under it, but how it is packed can.
+      - name: Take the packaging script from the branch this was started on
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        run: |
+          git fetch --depth 1 origin $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw "git fetch failed" }
+          git checkout $env:GITHUB_SHA -- packaging/windows/package.ps1
+          if ($LASTEXITCODE -ne 0) { throw "git checkout failed" }
       - name: Package
         shell: pwsh
         run: |
