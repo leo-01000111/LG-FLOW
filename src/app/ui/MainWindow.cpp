@@ -17,6 +17,7 @@
 #include "ui/Updater.hpp"
 #include "ui/Widgets.hpp"
 
+#include "utils/KnownKeys.hpp"
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -570,6 +571,11 @@ bool MainWindow::openCase(const QString& path)
         setStage(Stage::GEOMETRY);
     m_form->showStage(m_stage, m_object);
     documentChanged();
+    QStringList unknown;
+    for (const UnknownKey& key : unknownKeys(m_document.toConfig()))
+        unknown << QString::fromStdString(describe(key));
+    if (!unknown.isEmpty())
+        showError(unknown.join('\n'));
     return true;
 }
 

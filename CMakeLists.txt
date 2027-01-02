@@ -117,6 +117,7 @@ set(FLOWCORE_SOURCES
     src/utils/Interrupt.cpp
     src/utils/Logger.cpp
     src/utils/Config.cpp
+    src/utils/KnownKeys.cpp
     src/utils/Parallel.cpp
     src/validate/CavityCentrelines.cpp
     src/validate/SelfCheck.cpp

@@ -6,6 +6,7 @@ add_executable(lgflow_tests
     test_discretization.cpp
     test_bc.cpp
     test_config.cpp
+    test_known_keys.cpp
     test_logger.cpp
     test_solver_init.cpp
     test_pressure_solver.cpp

@@ -5,6 +5,7 @@
 #include "solver/NavierStokesSolver.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
 #include "utils/Config.hpp"
+#include "utils/KnownKeys.hpp"
 #include "utils/Interrupt.hpp"
 #include "utils/Logger.hpp"
 #include "validate/SelfCheck.hpp"
@@ -365,6 +366,8 @@ int main(int argc, char* argv[])
         Config config;
         config.load(configPath);
         log.info("Config loaded from: " + configPath);
+        for (const UnknownKey& unknown : unknownKeys(config))
+            log.warn(describe(unknown));
         // An outline, a mesh or a profile may lie beside its case file.
         std::vector<std::string> keys{"shape.file", "mesh.file"};
         for (const std::string& key : config.keys())

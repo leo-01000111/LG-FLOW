@@ -4,6 +4,7 @@
 #include "solver/CompressibleSolver.hpp"
 #include "solver/NavierStokesSolver.hpp"
 #include "solver/UnstructuredNavierStokesSolver.hpp"
+#include "utils/KnownKeys.hpp"
 
 #include <gtest/gtest.h>
 
@@ -120,6 +121,16 @@ TEST(SettingsTable, Settings_EveryDefaultAndChoice_IsAcceptedByTheSolver)
             EXPECT_TRUE(SettingsTable::validate(s, value).isEmpty()) << s.key.toStdString();
         }
     }
+}
+
+TEST(SettingsTable, Settings_EveryKey_IsKnown)
+{
+    Config config;
+    for (const Setting& s : SettingsTable::settings())
+        if (s.type != SettingType::DERIVED)
+            config.set<std::string>(s.key.toStdString(), "1");
+    for (const UnknownKey& unknown : unknownKeys(config))
+        ADD_FAILURE() << unknown.key;
 }
 
 TEST(SettingsTable, Settings_ValueOutsideRange_IsRejectedByTableAndSolver)

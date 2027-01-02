@@ -2339,3 +2339,14 @@ Rules:
   - A drawn shape has no named sides yet when the case is made, so its pressures are still to be set by hand.
 - Validation:
   - The steady cases it writes settle with `lgflow`: rectangle in 417 steps (laminar) and 299 (SST), box in 268 and 115.
+
+## 2027-01-02 (Europe/Warsaw) - Misspelt keys are named
+- Author: Claude Code
+- Status: committed, closes `#unknown-keys`
+- Summary:
+  - `unknownKeys()` compares a case with a list of all keys and of the endings of `bc.*`, `sheet.*`, `mesh.region.*` and
+    `colours.*`, and looks for the nearest one by Levenshtein distance. `lgflow` logs a warning for each, and the app
+    shows them above the picture when it opens the case.
+- Notes:
+  - A new key has to be added to the list in `KnownKeys.cpp`. A test searches the sources for keys that are missing there.
+  - A misspelt side is only found without a mesh file, as the file may have sides of any name.

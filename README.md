@@ -242,7 +242,8 @@ Both values are written to `history.csv` and the log.
 
 Config files are plain text, one `key = value` per line. Lines starting with `#`
 are comments, and a comment may follow a number. A number that cannot be read as
-a whole is an error, so `solver.max_iter = 1e5` is refused (write `100000`). Keys not listed below are ignored.
+a whole is an error, so `solver.max_iter = 1e5` is refused (write `100000`). A key that nothing reads has no
+effect; `lgflow` and the app name it, with the one that was probably meant.
 
 Case files are plain text and stay readable:
 

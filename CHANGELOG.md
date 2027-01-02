@@ -13,6 +13,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.12.1.
 - The app has a Continue button (F6) for the last run, also after a change of settings on the same mesh.
 - The app keeps the frames of a run in time. They can be played and moved through under the picture, and exported for
   ParaView as one animation.
+- `lgflow` and the app name the keys of a case file that nothing reads, such as misspelt ones, with the nearest one
+  that exists.
 - New case has fast air, for about 100 m/s and more.
 - The app says what to do with a steady run that used up its steps before it settled.
 
