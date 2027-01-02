@@ -172,7 +172,7 @@ std::vector<Setting> buildSettings()
         choice("mesh.adapt", "mesh", "While it runs", "Refine by itself", "false",
                {{"false", "Off"}, {"true", "On"}},
                "Splits cells where the flow changes much, and joins them again where it does not. "
-               "For steady flow in 2D, without a rotor or a solid that conducts heat."),
+               "For steady flow in 2D, without a rotor or a solid that conducts heat, and for a steady gas in 3D."),
         choice("mesh.adapt_by", "mesh", "While it runs", "Look at", "auto",
                {{"auto", "Automatic"},
                 {"pressure", "Pressure"},
@@ -183,7 +183,7 @@ std::vector<Setting> buildSettings()
         integer("mesh.adapt_every", "mesh", "While it runs", "Every", "steps", "100", 1, 1000000,
                 "The flow needs some steps to settle on the new cells."),
         integer("mesh.adapt_levels", "mesh", "While it runs", "Split up to", "times", "2", 1, 5,
-                "Each time makes a cell half as large."),
+                "Each time makes a cell half as large. In 3D one cell then becomes eight."),
         positive("mesh.adapt_refine", "mesh", "While it runs", "Split above", "", "2",
                  "Change across a cell, over its mean. Smaller gives more cells."),
         real("mesh.adapt_coarsen", "mesh", "While it runs", "Join below", "", "0.5", 0.0, UNBOUNDED,
@@ -192,6 +192,10 @@ std::vector<Setting> buildSettings()
                 "The sharpest corner of all cells in the mesh shown. Flat triangles make a result "
                 "less accurate: 60 is the best, and below 15 is worth a look. Worst cells in the "
                 "Show menu marks ten of them. Make the mesh counts the thin cells at walls too."),
+        derived("=steepest", "mesh", "Quality", "Steepest face", "°",
+                "The line from cell to cell should go straight through the face between them. This is the "
+                "largest angle between the two: 0 is the best, and above 75 a result becomes inaccurate. The console "
+                "says where it is when a run starts."),
         derived("=aspect", "mesh", "Quality", "Aspect ratio", "", "Cell width over cell height."),
         derived("=peclet", "mesh", "Quality", "Cell Péclet number", "",
                 "Largest boundary speed times cell width over viscosity. Central convection "

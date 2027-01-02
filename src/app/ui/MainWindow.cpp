@@ -719,10 +719,11 @@ void MainWindow::updateStatus()
     else if (m_document.is3D())
         mesh += " × " + m_document.value("mesh.Nz");
     mesh += " cells";
-    // The mesh around a shape is known once the solver has made it.
+    // The mesh around a shape is known once the solver has made it, and one that refines itself keeps changing.
     if (m_snapshot && m_snapshot->meshCells > 0
-        && (m_snapshot->meshEdges || m_document.hasShape())
-        && (m_document.usesDrawing() || !m_document.usesMeshFile()))
+        && (m_document.adapts()
+            || ((m_snapshot->meshEdges || m_document.hasShape())
+                && (m_document.usesDrawing() || !m_document.usesMeshFile()))))
         mesh = QString("%1 cells shown").arg(m_snapshot->meshCells);
     else if (m_document.hasShape())
         mesh += " before refining";
@@ -774,7 +775,7 @@ void MainWindow::updateStages(bool stale)
     if (m_document.is3D())
         mesh += " × " + m_document.value("mesh.Nz");
     if (m_snapshot && m_snapshot->meshCells > 0 && !stale
-        && (m_snapshot->meshEdges || m_document.hasShape()))
+        && (m_snapshot->meshEdges || m_document.hasShape() || m_document.adapts()))
         mesh = QLocale(QLocale::English).toString(m_snapshot->meshCells) + " cells";
     else if (m_document.hasFreeMesh())
         mesh = m_document.value("=cells") + " cells";

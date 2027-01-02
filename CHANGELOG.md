@@ -15,6 +15,8 @@ single source: `project(... VERSION ...)` in `CMakeLists.txt`, currently 0.12.1.
   ParaView as one animation.
 - `lgflow` and the app name the keys of a case file that nothing reads, such as misspelt ones, with the nearest one
   that exists.
+- The mesh of a steady 3D run with a gas can refine itself at shocks (`mesh.adapt`).
+- 3D runs report the steepest face of their mesh, and the app shows it for mesh files.
 - New case has fast air, for about 100 m/s and more.
 - The app says what to do with a steady run that used up its steps before it settled.
 

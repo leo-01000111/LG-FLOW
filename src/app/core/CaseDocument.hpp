@@ -196,6 +196,8 @@ public:
     /** @brief Height of the domain, or of the rectangle around a 2D mesh file [m]. */
     [[nodiscard]] double height() const;
 
+    /** @brief True if the mesh refines itself during the run. */
+    [[nodiscard]] bool adapts() const;
     /** @brief Number of cells of the mesh file; 0 without one. */
     [[nodiscard]] int meshFileCells() const;
 
@@ -242,8 +244,6 @@ private:
     [[nodiscard]] bool namesShape() const;
     /// The unstructured solver runs this case: 3D, a mesh file, a shape, heat or turbulence.
     [[nodiscard]] bool usesUnstructured() const;
-    /// The mesh refines itself during the run.
-    [[nodiscard]] bool adapts() const;
     /// The case is of a kind for which that works.
     [[nodiscard]] bool canAdapt() const;
     /** @brief True for a flow around the line y = 0. */
@@ -285,6 +285,7 @@ private:
         std::vector<QString>                 patches;
         std::vector<QString>                 thin;     ///< Those that are thin lines of a drawing.
         int                                  cells{0};
+        double                               steepest{0.0};  ///< Angle of VolumeQuality, in 3D.
         bool                                 drawing{false};
         QString                              drawingProblem;  ///< With the cells or the rotor.
     };

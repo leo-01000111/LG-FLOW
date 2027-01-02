@@ -285,8 +285,10 @@ once, see `HISTORY.md`. These are the larger ones, in order.
       ended, and exported for ParaView. **L**
 - [x] **Gas in New case.** `#new-gas-case` Fast air is one of the fluids, and the app says when a result has not settled
       and what to try. **M**
-- [ ] **Fine cells at a shock in 3D.** `#shock-cells-3d` Only a refined Gmsh file does it today. Also a report on the
-      quality of 3D meshes. **M**
+- [x] **Fine cells at a shock in 3D.** `#shock-cells-3d` The mesh of a steady 3D gas refines itself, and every 3D run
+      reports the quality of its mesh. **M**
+- [ ] **Shocks on fine tetrahedra settle.** `#shock-tets` A second-order run stops improving at a residual of about
+      0.003 there. Hexahedra and first order settle. **M**
 - [x] **Say when a key is misspelt.** `#unknown-keys` `lgflow` and the app name keys that nothing reads, with the
       nearest one that exists. **M**
 - [ ] **How compressible flow is solved.** `#gas-theory` A page on the equations and schemes, and a 3D tutorial. **M**

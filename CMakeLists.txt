@@ -73,6 +73,8 @@ set(FLOWCORE_SOURCES
     src/mesh/BoxMesher.cpp
     src/mesh/RectangleMesher.cpp
     src/mesh/MeshRefinement.cpp
+    src/mesh/VolumeRefinement.cpp
+    src/mesh/VolumeQuality.cpp
     src/mesh/MeshAdaption.cpp
     src/mesh/DrawingMesher.cpp
     src/mesh/FineRegion.cpp

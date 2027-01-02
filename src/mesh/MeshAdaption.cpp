@@ -28,14 +28,16 @@ void require(bool ok, const std::string& message)
 }
 }  // namespace
 
-bool MeshAdaption::isEnabled(const Config& config)
+template <int Dim>
+bool MeshAdaptionIn<Dim>::isEnabled(const Config& config)
 {
     const std::string value = lower(config.get<std::string>("mesh.adapt", std::string("false")));
     require(value == "true" || value == "false", "mesh.adapt must be true or false");
     return value == "true";
 }
 
-MeshAdaption::MeshAdaption(const Config& config, Quantity usual)
+template <int Dim>
+MeshAdaptionIn<Dim>::MeshAdaptionIn(const Config& config, Quantity usual)
 {
     const std::string by = lower(config.get<std::string>("mesh.adapt_by", std::string("auto")));
     require(by == "auto" || by == "pressure" || by == "velocity" || by == "temperature",
@@ -54,20 +56,22 @@ MeshAdaption::MeshAdaption(const Config& config, Quantity usual)
             "mesh.adapt_refine must be above mesh.adapt_coarsen, which must be >= 0");
 }
 
-void MeshAdaption::start(const UnstructuredMesh& mesh)
+template <int Dim>
+void MeshAdaptionIn<Dim>::start(const Mesh& mesh)
 {
-    m_refinement = std::make_unique<MeshRefinement>(mesh, m_levels);
+    m_refinement = std::make_unique<Refinement>(mesh, m_levels);
     m_mesh       = m_refinement->mesh();
     m_count = m_last = 0;
 }
 
-bool MeshAdaption::isTime(int step, bool settled) const
+template <int Dim>
+bool MeshAdaptionIn<Dim>::isTime(int step, bool settled) const
 {
     return isActive() && step > m_last && (settled || step - m_last >= m_every);
 }
 
-std::optional<std::vector<MeshAdaption::Source>> MeshAdaption::change(int                     step,
-                                                                      std::span<const double> gradient)
+template <int Dim>
+auto MeshAdaptionIn<Dim>::change(int step, std::span<const double> gradient) -> std::optional<std::vector<Source>>
 {
     const std::size_t old = at(m_mesh.numCells());
     require(isActive() && gradient.size() == old, "one gradient per cell of an active mesh is needed");
@@ -76,8 +80,8 @@ std::optional<std::vector<MeshAdaption::Source>> MeshAdaption::change(int       
     for (std::size_t c = 0; c < old; ++c)
     {
         const double size = m_mesh.cell(CellId{static_cast<int>(c)}).volume;
-        change[c]         = std::sqrt(size) * gradient[c];
-        // Over the area: thin cells at walls are many and would pull the mean down.
+        change[c]         = (Dim == 2 ? std::sqrt(size) : std::cbrt(size)) * gradient[c];
+        // Over the area or volume: thin cells at walls are many and would pull the mean down.
         mean += size * change[c];
         area += size;
     }
@@ -115,3 +119,6 @@ std::optional<std::vector<MeshAdaption::Source>> MeshAdaption::change(int       
                        + std::to_string(step) + ")");
     return sources;
 }
+
+template class MeshAdaptionIn<2>;
+template class MeshAdaptionIn<3>;

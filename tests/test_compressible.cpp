@@ -807,9 +807,6 @@ TEST(VolumeCompressibleSolver, Construct_SettingsFor2DOnly_Throws)
     EXPECT_TRUE(VolumeCompressibleSolver::isNeeded(c));
     EXPECT_FALSE(CompressibleSolver::isNeeded(c));
     EXPECT_NO_THROW(VolumeCompressibleSolver{c});
-    c.set("mesh.adapt", std::string("true"));
-    EXPECT_THROW(VolumeCompressibleSolver{c}, std::invalid_argument);
-    c.set("mesh.adapt", std::string("false"));
     c.set("mesh.axis", std::string("x"));
     EXPECT_THROW(VolumeCompressibleSolver{c}, std::invalid_argument);
 }

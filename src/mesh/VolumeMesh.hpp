@@ -56,6 +56,13 @@ public:
      * @throws std::invalid_argument unless there are 3 or 4 nodes.
      */
     [[nodiscard]] static FaceKey keyOf(std::span<const NodeId> nodes);
+    /// Faces that are divided into smaller ones, each as its nodes, in the direction of the cell with the whole face.
+    using DividedFaces = std::map<FaceKey, std::vector<std::vector<NodeId>>>;
+    /**
+     * @brief Faces of a cell shape as positions in its node list, seen from outside.
+     * @throws std::invalid_argument unless there are 4, 5, 6 or 8 nodes.
+     */
+    [[nodiscard]] static const std::vector<std::vector<int>>& facesOfShape(std::size_t numNodes);
 
     /** @brief Total number of nodes. */
     [[nodiscard]] int numNodes() const;
@@ -112,11 +119,13 @@ public:
      * @param sheets      Patches that divide the fluid.
      * @param passages    Patches that keep their faces inside the fluid as those of a patch, see
      *                    passage(), and the direction in which the flow goes through them.
+     * @param divided     Faces that a cell has in common with several smaller cells. It gets a face for each.
      * @throws std::runtime_error if three cells share a face, or a cell has no volume.
      */
     void buildConnectivity(const std::map<FaceKey, int>&         patchOfFace,
                            const std::set<int>&                  sheets   = {},
-                           const std::map<int, Eigen::Vector3d>& passages = {});
+                           const std::map<int, Eigen::Vector3d>& passages = {},
+                           const DividedFaces&                   divided  = {});
 
     /** @brief Unit vector through a patch inside the fluid; nothing for any other patch. */
     [[nodiscard]] std::optional<Eigen::Vector3d> passage(int patchIndex) const;
@@ -125,7 +134,8 @@ private:
     /// Doubles the nodes of faces of `sheets` for the cells that only meet across them.
     void splitNodes(std::vector<VolumeFace>& faces, const std::set<int>& sheets);
     void computeFace(VolumeFace& face) const;
-    void computeCell(VolumeCell& cell, int index) const;
+    /// @param faces Nodes of its faces, seen from outside.
+    void computeCell(VolumeCell& cell, int index, std::span<const std::vector<NodeId>> faces) const;
 
     std::vector<Eigen::Vector3d>         m_nodes;
     std::vector<VolumeFace>              m_faces;

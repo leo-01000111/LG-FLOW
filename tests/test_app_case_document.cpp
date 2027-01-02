@@ -757,14 +757,15 @@ TEST(CaseDocument, IsVisible_GasIn3D_ShowsWhatTheCompressibleSolverReads)
         return setting && document.isVisible(*setting);
     };
     for (const char* key : {"solver.compressible", "gas.gamma", "solver.cfl", "bc.inlet.temperature",
-                            "bc.inlet.pressure", "bc.inlet.value_z", "bc.outlet.pressure"})
+                            "bc.inlet.pressure", "bc.inlet.value_z", "bc.outlet.pressure", "mesh.adapt", "=steepest"})
         EXPECT_TRUE(shown(key)) << key;
-    for (const char* key : {"solver.rho", "solver.nu", "solver.alpha_u", "mesh.axis", "mesh.adapt", "heat.enabled"})
+    for (const char* key : {"solver.rho", "solver.nu", "solver.alpha_u", "mesh.axis", "heat.enabled"})
         EXPECT_FALSE(shown(key)) << key;
     EXPECT_TRUE(document.blockingProblems().empty());
     document.setValue("solver.compressible", "false");
     EXPECT_TRUE(shown("solver.compressible"));
     EXPECT_TRUE(shown("solver.rho"));
+    EXPECT_FALSE(shown("mesh.adapt"));
 }
 
 TEST(CaseDocument, IsVisible_Gas_ShowsWhatTheCompressibleSolverReads)

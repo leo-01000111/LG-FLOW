@@ -5,6 +5,7 @@
 #include "mesh/FineRegion.hpp"
 #include "mesh/ShapeMesher.hpp"
 #include "mesh/Sheet.hpp"
+#include "mesh/VolumeQuality.hpp"
 #include "mesh/SheetMesher.hpp"
 #include "mesh/SolidMesher.hpp"
 #include "mesh/VolumeMesh.hpp"
@@ -430,6 +431,7 @@ void CaseDocument::refreshMesh()
         reader.read(name, mesh);
         m_mesh.surface = std::make_shared<const VolumeSurface>(mesh);
         m_mesh.cells   = mesh.numCells();
+        m_mesh.steepest = VolumeQuality::of(mesh).angle;
         for (const VolumeSurface::Side& side : m_mesh.surface->sides())
             m_mesh.patches.push_back(QString::fromStdString(side.name));
     }
@@ -824,6 +826,8 @@ bool CaseDocument::isVisible(const Setting& setting) const
         return shape != "none" && (round || name != "radius")
                && (shape == "box" || (name != "width" && name != "height" && name != "depth"));
     }
+    if (setting.key == "=steepest")
+        return is3D() && m_mesh.surface != nullptr;
     if (setting.key == "=angle")
         return m_mesh.plane != nullptr;
     if (setting.objectId == "colours")
@@ -1020,7 +1024,7 @@ QString CaseDocument::problem(const Setting& setting) const
                    "for second order.";
     }
     if (setting.key == "mesh.adapt" && adapts() && !canAdapt())
-        return "Only works for steady flow in 2D, without a rotor or a solid that conducts heat. "
+        return "Only works for steady flow in 2D, without a rotor or a solid that conducts heat, and for a steady gas in 3D. "
                "Turn it off.";
     if (setting.key == "mesh.adapt_by" && !offers(setting, current))
         return "There is no temperature without heat.";
@@ -1486,6 +1490,8 @@ QString CaseDocument::derived(const QString& key) const
     }
     if (key == "=cells")
         return QString::number(static_cast<qint64>(nx * ny * (is3D() ? number("mesh.Nz") : 1.0)));
+    if (key == "=steepest")
+        return QString::number(m_mesh.steepest, 'f', 0);
     if (key == "=angle")
     {
         const auto mesh = planeMesh();
@@ -1658,7 +1664,7 @@ bool CaseDocument::adapts() const
 bool CaseDocument::canAdapt() const
 {
     const bool solid = hasHeat() && hasShape() && value("bc.shape.thermal") == "solid";
-    return !is3D() && (isCompressible() || (!hasRotor() && !solid))
+    return (isCompressible() || (!is3D() && !hasRotor() && !solid))
            && value("solver.time_scheme").compare("bdf2", Qt::CaseInsensitive) != 0;
 }
 

@@ -39,7 +39,7 @@
  *   pressure and the total energy, and the turbulent Prandtl number is 0.9.
  * - The implicit side has the first-order fluxes of Rusanov, and is solved by a BlockSystem.
  *
- * With `mesh.adapt` = true a 2D mesh refines itself (see MeshAdaption).
+ * With `mesh.adapt` = true the mesh refines itself (see MeshAdaption).
  *
  * `solver.time_scheme` = bdf2 follows the flow in time, in steps of `solver.dt` [s], with second-order
  * backward differences (the first step is implicit Euler). Each of these steps is solved with the
@@ -65,6 +65,7 @@ class CompressibleSolverIn
 {
 public:
     using Mesh   = typename MeshTraits<Dim>::Mesh;
+    using Adaption = MeshAdaptionIn<Dim>;
     using Face   = typename MeshTraits<Dim>::Face;
     using Cell   = typename MeshTraits<Dim>::Cell;
     using Vector = typename MeshTraits<Dim>::Vector;
@@ -183,8 +184,7 @@ private:
     /// Prepares everything that belongs to a mesh, with the gas at rest or as it comes in.
     void setUp(const Mesh& mesh);
     /// Refines the mesh where the pressure changes much, and carries the flow over.
-    void adapt()
-        requires(Dim == 2);
+    void adapt();
     /// Looks for the steady flow, for a run in time to start from.
     void settle();
     /// Notes the waves that come in through the outlets which let sound out, after a time step.
@@ -243,7 +243,7 @@ private:
     std::unique_ptr<TurbulenceModelIn<Dim>> m_turbulence;
     double                           m_referenceDensity{1.0};  ///< For the turbulence model.
 
-    std::optional<MeshAdaption> m_adaption;
+    std::optional<Adaption> m_adaption;
 
     double m_timeStep{0.0};  ///< 0 in a steady run [s].
     int    m_maxInner{50};

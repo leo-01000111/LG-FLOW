@@ -11,9 +11,10 @@ std::size_t at(int index) { return static_cast<std::size_t>(index); }
 
 using Corners = std::vector<int>;
 
-/// Faces of each cell shape as positions in its node list, seen from outside.
+}  // namespace
+
 /// Node order: Gmsh reference manual, "Node ordering".
-const std::vector<Corners>& facesOfShape(std::size_t numNodes)
+const std::vector<std::vector<int>>& VolumeMesh::facesOfShape(std::size_t numNodes)
 {
     static const std::vector<Corners> tetrahedron{{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {0, 3, 2}};
     static const std::vector<Corners> pyramid{
@@ -32,7 +33,6 @@ const std::vector<Corners>& facesOfShape(std::size_t numNodes)
             throw std::invalid_argument("VolumeMesh: a cell must have 4, 5, 6 or 8 nodes");
     }
 }
-}  // namespace
 
 VolumeMesh::FaceKey VolumeMesh::keyOf(std::span<const NodeId> nodes)
 {
@@ -125,7 +125,7 @@ void VolumeMesh::computeFace(VolumeFace& face) const
     face.centre = middle + shift / face.area;
 }
 
-void VolumeMesh::computeCell(VolumeCell& cell, int index) const
+void VolumeMesh::computeCell(VolumeCell& cell, int index, std::span<const std::vector<NodeId>> faces) const
 {
     // Tetrahedra from a point inside to the triangles of every face.
     const Eigen::Vector3d inside = [&] {
@@ -136,10 +136,10 @@ void VolumeMesh::computeCell(VolumeCell& cell, int index) const
     }();
     double          volume = 0.0;
     Eigen::Vector3d moment = Eigen::Vector3d::Zero();
-    for (const Corners& corners : facesOfShape(cell.nodes.size()))
+    for (const std::vector<NodeId>& corners : faces)
     {
         const auto corner = [&](std::size_t k) -> Eigen::Vector3d {
-            return position(cell.nodes[at(corners[k % corners.size()])]) - inside;
+            return position(corners[k % corners.size()]) - inside;
         };
         Eigen::Vector3d middle = Eigen::Vector3d::Zero();
         for (std::size_t k = 0; k < corners.size(); ++k)
@@ -215,7 +215,8 @@ void VolumeMesh::splitNodes(std::vector<VolumeFace>& faces, const std::set<int>&
 
 void VolumeMesh::buildConnectivity(const std::map<FaceKey, int>&         patchOfFace,
                                    const std::set<int>&                  sheets,
-                                   const std::map<int, Eigen::Vector3d>& passages)
+                                   const std::map<int, Eigen::Vector3d>& passages,
+                                   const DividedFaces&                   divided)
 {
     m_passages = passages;
     std::vector<VolumeFace> found;
@@ -223,15 +224,23 @@ void VolumeMesh::buildConnectivity(const std::map<FaceKey, int>&         patchOf
     for (int c = 0; c < numCells(); ++c)
     {
         VolumeCell& cell = m_cells[at(c)];
-        computeCell(cell, c);
-        const bool mirrored = cell.volume < 0.0;
-        cell.volume         = std::abs(cell.volume);
-        cell.faces.clear();
+        std::vector<std::vector<NodeId>> outside;
         for (const Corners& corners : facesOfShape(cell.nodes.size()))
         {
             std::vector<NodeId> nodes;
             for (int k : corners)
                 nodes.push_back(cell.nodes[at(k)]);
+            if (const auto parts = divided.find(keyOf(nodes)); parts != divided.end())
+                outside.insert(outside.end(), parts->second.begin(), parts->second.end());
+            else
+                outside.push_back(std::move(nodes));
+        }
+        computeCell(cell, c, outside);
+        const bool mirrored = cell.volume < 0.0;
+        cell.volume         = std::abs(cell.volume);
+        cell.faces.clear();
+        for (std::vector<NodeId>& nodes : outside)
+        {
             if (mirrored)
                 std::reverse(nodes.begin(), nodes.end());
             const FaceKey key          = keyOf(nodes);

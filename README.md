@@ -413,8 +413,8 @@ outlet. An outlet holds its pressure, so sound that arrives there is reflected. 
 
 #### A mesh that refines itself
 
-In a steady 2D run, with a gas or without, the mesh can follow the flow. It does not work with a rotor or
-a solid that conducts heat.
+In a steady run, the mesh can follow the flow: in 2D with a gas or without, and in 3D with a gas that can be squeezed.
+It does not work with a rotor or a solid that conducts heat.
 
 | Key | Default | Description |
 |---|---|---|
@@ -426,6 +426,14 @@ a solid that conducts heat.
 
 A split triangle or quadrilateral becomes four cells. The thin cells at a wall are only halved along it,
 through the whole layer. New points on a curved wall lie on a curve through the points of the first mesh.
+
+In 3D a cell becomes eight, or ten if it is a pyramid, so two levels can make a mesh many times as large. A curved
+wall stays as coarse as in the first mesh. Thin cells at a wall are split in all directions, through the whole layer. On
+fine meshes of tetrahedra a second-order run with a shock often stops improving before it reaches `solver.tolerance`,
+also without `mesh.adapt`; the forces are steady by then. `upwind` settles, and so do meshes of hexahedra.
+
+Every 3D run says how steep the worst face of its mesh is: the angle between the face and the line through the two
+cells beside it, 0 at best. Above 75 degrees it warns and says where.
 
 ### Inlet profiles
 

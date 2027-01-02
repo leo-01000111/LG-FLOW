@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mesh/CellChange.hpp"
 #include "mesh/UnstructuredMesh.hpp"
 
 #include <array>
@@ -8,14 +9,6 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
-
-/** @brief What a cell of a mesh is to become. */
-enum class CellChange
-{
-    KEEP,
-    REFINE,
-    COARSEN
-};
 
 /**
  * @brief A mesh whose cells can be split, and put together again.

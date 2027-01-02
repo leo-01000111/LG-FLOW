@@ -94,6 +94,15 @@ Config airAtMach2()
     c.set("bc.outlet.pressure", PRESSURE);
     return c;
 }
+
+/// The highest pressure on the sphere.
+double atNose(const VolumeCompressibleSolver& solver)
+{
+    double nose = 0.0;
+    for (const FaceId f : solver.mesh().patchFaces("sphere"))
+        nose = std::max(nose, solver.stateAt(solver.mesh().face(f).owner, solver.mesh().face(f).centre).pressure);
+    return nose;
+}
 }  // namespace
 
 TEST(BluntSphere, Mach2_NosePressureAndShock_MatchRayleighAndPrust)
@@ -105,9 +114,7 @@ TEST(BluntSphere, Mach2_NosePressureAndShock_MatchRayleighAndPrust)
     for (int k = 0; k < 800 && !solver.isConverged(); ++k)
         solver.iterate();
 
-    double nose = 0.0;
-    for (FaceId f : solver.mesh().patchFaces("sphere"))
-        nose = std::max(nose, solver.stateAt(solver.mesh().face(f).owner, solver.mesh().face(f).centre).pressure);
+    const double nose = atNose(solver);
     // The shock is where the pressure passes the middle of its jump, on the cells next to the axis.
     const double middle = PRESSURE * 0.5 * (1.0 + 4.5);
     double       shock  = 0.0;
@@ -127,6 +134,28 @@ TEST(BluntSphere, Mach2_NosePressureAndShock_MatchRayleighAndPrust)
     EXPECT_TRUE(solver.isConverged());
     EXPECT_NEAR(nose / PRESSURE, 5.640, 0.03 * 5.640);
     EXPECT_NEAR(shock, COMPUTED, 0.03 * COMPUTED);
+}
+
+TEST(BluntSphere, Mach2_MeshThatAdapts_ComesCloserToRayleigh)
+{
+    // From 24 x 10 x 10 cells, each split once where the pressure changes much.
+    Config config = airAtMach2();
+    config.set<std::string>("mesh.adapt", "true");
+    config.set("mesh.adapt_levels", 1);
+    VolumeCompressibleSolver solver(config);
+    solver.initialize(front(24, 10));
+    int steps = 0;
+    while (!solver.isConverged() && steps < 1000)
+    {
+        solver.iterate();
+        ++steps;
+    }
+    const double nose = atNose(solver) / PRESSURE;
+    std::printf("adapted: %d steps, residual %.1e, %d cells, nose %.4f (5.640)\n", steps, solver.residual(),
+                solver.mesh().numCells(), nose);
+    EXPECT_TRUE(solver.isConverged());
+    EXPECT_LT(solver.mesh().numCells(), 8 * 24 * 10 * 10);
+    EXPECT_NEAR(nose, 5.640, 0.02 * 5.640);  // 5.40 without, 4 % off
 }
 
 TEST(BluntSphere, Mach2_CellsMuchWiderThanDeep_Settle)

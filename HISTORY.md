@@ -2350,3 +2350,21 @@ Rules:
 - Notes:
   - A new key has to be added to the list in `KnownKeys.cpp`. A test searches the sources for keys that are missing there.
   - A misspelt side is only found without a mesh file, as the file may have sides of any name.
+
+## 2027-01-02 (Europe/Warsaw) - The mesh of a 3D gas refines itself, quality of 3D meshes
+- Author: Claude Code
+- Status: committed, closes `#shock-cells-3d`, opens `#shock-tets`
+- Summary:
+  - `VolumeRefinement` splits tetrahedra, prisms and hexahedra into 8 and pyramids into 10, and joins them again. A cell
+    beside split ones keeps its shape and has four faces there (`DividedFaces` in `VolumeMesh::buildConnectivity()`).
+  - `MeshAdaption` is now `MeshAdaptionIn<Dim>`, used by `CompressibleSolverIn` in 2D and 3D. The incompressible 3D
+    solver does not use it.
+  - `VolumeQuality` finds the largest angle between a face and the line through its two cells. 3D runs log it.
+- Notes:
+  - New nodes lie on the straight edges. Moving them onto a curved wall would open gaps at cells that are not split.
+  - The sphere at Mach 2 on tetrahedra (`cases/sphere`) does not settle with second order once it is refined. It is the
+    same with every cell split, so without divided faces; upwind settles in 279 steps.
+- Validation:
+  - Cells fill the same space and are closed for all four shapes, and an even flow stays even across divided faces.
+  - `BluntSphere`: from 24 x 10 x 10 cells, 15 112 cells give 5.55 times the free-stream pressure at the nose, where
+    Rayleigh has 5.640. The same mesh without refinement gives 5.40, and 48 x 20 x 20 cells 5.57.

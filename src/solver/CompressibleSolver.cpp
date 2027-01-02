@@ -106,9 +106,8 @@ CompressibleSolverIn<Dim>::CompressibleSolverIn(const Config& config)
     m_tolerance   = config.get<double>("solver.tolerance", m_tolerance);
     require(m_cfl > 0.0, "solver.cfl must be > 0");
     require(m_tolerance > 0.0, "solver.tolerance must be > 0");
-    require(Dim == 2 || !MeshAdaption::isEnabled(config), "mesh.adapt only works in 2D");
-    if (MeshAdaption::isEnabled(config))
-        m_adaption.emplace(config, MeshAdaption::Quantity::PRESSURE);
+    if (Adaption::isEnabled(config))
+        m_adaption.emplace(config, Adaption::Quantity::PRESSURE);
     const TurbulenceKind model = turbulenceKind(config);
     require(model == TurbulenceKind::LAMINAR || model == TurbulenceKind::SST,
             "solver.turbulence must be none or SST in compressible flow");
@@ -141,9 +140,8 @@ void CompressibleSolverIn<Dim>::initialize()
 template <int Dim>
 void CompressibleSolverIn<Dim>::initialize(const Mesh& mesh)
 {
-    if constexpr (Dim == 2)
-        if (m_adaption)
-            m_adaption->start(mesh);
+    if (m_adaption)
+        m_adaption->start(mesh);
     m_turbulenceResidual = 0.0;
     m_collapsedFor = 0;
     m_iteration   = 0;
@@ -694,7 +692,6 @@ bool CompressibleSolverIn<Dim>::isSettled() const
 
 template <int Dim>
 void CompressibleSolverIn<Dim>::adapt()
-    requires(Dim == 2)
 {
     const std::size_t   old = m_state.size();
     std::vector<double> size(old), gradient(old);
@@ -702,8 +699,8 @@ void CompressibleSolverIn<Dim>::adapt()
     for (std::size_t c = 0; c < old; ++c)
     {
         const auto& g = m_gradient[c];
-        gradient[c]   = m_adaption->quantity() == MeshAdaption::Quantity::PRESSURE ? g.row(0).norm()
-                        : m_adaption->quantity() == MeshAdaption::Quantity::VELOCITY
+        gradient[c]   = m_adaption->quantity() == Adaption::Quantity::PRESSURE ? g.row(0).norm()
+                        : m_adaption->quantity() == Adaption::Quantity::VELOCITY
                             ? g.template middleRows<Dim>(1).norm()
                             : g.row(Dim + 1).norm();
         size[c]       = m_mesh.cell(CellId{static_cast<int>(c)}).volume;
@@ -715,7 +712,7 @@ void CompressibleSolverIn<Dim>::adapt()
         m_turbulence ? m_turbulence->unknowns() : std::vector<std::vector<double>>{};
     std::vector<std::vector<double>> after(before.size());
     std::vector<State>          state;
-    for (const MeshAdaption::Source& source : *sources)
+    for (const typename Adaption::Source& source : *sources)
     {
         for (std::size_t q = 0; q < before.size(); ++q)
             after[q].push_back(meanOf(source, size, 0.0, [&](CellId k) { return before[q][at(toInt(k))]; }));
@@ -934,9 +931,8 @@ void CompressibleSolverIn<Dim>::iterate()
     require(!m_state.empty(), "initialize() must be called before iterate()");
     if (isTransient() && m_before.empty())
         beginStep();
-    if constexpr (Dim == 2)
-        if (m_adaption && m_adaption->isTime(m_iteration, isSettled()))
-            adapt();
+    if (m_adaption && m_adaption->isTime(m_iteration, isSettled()))
+        adapt();
     computeGradients();
 
     const std::size_t           cells = m_state.size();

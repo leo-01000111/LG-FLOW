@@ -202,12 +202,18 @@ void SolverWorker::run(const RunRequest& request)
         {
             VolumeCompressibleSolver solver(request.config);
             start(solver, request);
-            const auto mesh      = std::make_shared<const VolumeMesh>(solver.mesh());
-            const auto surface   = std::make_shared<const VolumeSurface>(*mesh);
+            std::shared_ptr<const VolumeMesh>    mesh;
+            std::shared_ptr<const VolumeSurface> surface;
+            int                                  adaptions = -1;
             const bool transient = solver.isTransient();
             runLoop(
                 *this, request, solver, step, log,
                 [&](FlowSnapshot& snapshot) {
+                    if (std::exchange(adaptions, solver.adaptions()) != solver.adaptions())
+                    {
+                        mesh    = std::make_shared<const VolumeMesh>(solver.mesh());
+                        surface = std::make_shared<const VolumeSurface>(*mesh);
+                    }
                     auto result     = std::make_shared<VolumeResult>();
                     result->mesh    = mesh;
                     result->surface = surface;

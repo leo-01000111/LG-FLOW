@@ -9,8 +9,11 @@
 #include "mesh/Sheet.hpp"
 #include "mesh/SheetMesher.hpp"
 #include "mesh/SolidMesher.hpp"
+#include "mesh/VolumeQuality.hpp"
 #include "sketch/Sketch.hpp"
+#include "utils/Logger.hpp"
 
+#include <format>
 #include <string>
 
 UnstructuredMesh caseMesh(const Config& config)
@@ -28,7 +31,9 @@ UnstructuredMesh caseMesh(const Config& config)
     return mesh;
 }
 
-VolumeMesh volumeCaseMesh(const Config& config)
+namespace
+{
+VolumeMesh makeVolumeMesh(const Config& config)
 {
     if (!config.has("mesh.file"))
     {
@@ -42,4 +47,19 @@ VolumeMesh volumeCaseMesh(const Config& config)
     GmshReader reader;
     reader.read(config.get<std::string>("mesh.file"), mesh);
     return inSpatialOrder(mesh);
+}
+}  // namespace
+
+VolumeMesh volumeCaseMesh(const Config& config)
+{
+    VolumeMesh          mesh    = makeVolumeMesh(config);
+    const VolumeQuality quality = VolumeQuality::of(mesh);
+    Logger::get().info(std::format("Steepest face of the mesh: {:.0f} degrees (0 is the best, 90 the worst)",
+                                   quality.angle));
+    if (quality.steep > 0)
+        Logger::get().warn(std::format("{} faces of the mesh are steeper than {:.0f} degrees, which makes the result "
+                                       "less accurate; the worst is at x {:.4g}, y {:.4g}, z {:.4g}",
+                                       quality.steep, VolumeQuality::STEEP, quality.worst.x(), quality.worst.y(),
+                                       quality.worst.z()));
+    return mesh;
 }
