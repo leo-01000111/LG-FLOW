@@ -2368,3 +2368,9 @@ Rules:
   - Cells fill the same space and are closed for all four shapes, and an even flow stays even across divided faces.
   - `BluntSphere`: from 24 x 10 x 10 cells, 15 112 cells give 5.55 times the free-stream pressure at the nose, where
     Rayleigh has 5.640. The same mesh without refinement gives 5.40, and 48 x 20 x 20 cells 5.57.
+
+## 2027-01-02 (Europe/Warsaw) - Release 0.13.0
+- Author: Claude Code
+- Summary:
+  - Version 0.13.0: stopped runs go on, frames of a run in time, fast air in New case, compressible flow on all cores,
+    meshes of a 3D gas that refine themselves, and warnings for misspelt keys.
